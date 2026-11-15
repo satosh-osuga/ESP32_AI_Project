@@ -31,6 +31,12 @@ const int LED_PIN = 48;
 const uint8_t LED_BRIGHTNESS = 32;                // 0-255（255は非常に眩しい）
 const unsigned long LED_BLINK_INTERVAL_MS = 500;  // WiFi接続中の点滅間隔
 
+// ========== 時刻同期（NTP） ==========
+const char* NTP_SERVER1 = "ntp.nict.jp";              // 情報通信研究機構（NICT）の標準時サーバー
+const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";
+const char* NTP_TIMEZONE = "JST-9";                   // 日本標準時（UTC+9）
+const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;        // 再同期の間隔（1時間）
+
 // ========== その他の設定 ==========
 const int SERIAL_BAUDRATE = 115200;
 

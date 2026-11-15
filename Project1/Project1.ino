@@ -1,7 +1,13 @@
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <esp_arduino_version.h>
+#include <esp_sntp.h>
+#include <time.h>
+#include <utime.h>
+#include <map>
 #include "config.h"
+
+#define LITTLEFS_MOUNT_POINT "/littlefs"
 #include "TlsServer.h"
 
 // ========== 状態 ==========
@@ -60,6 +66,35 @@ void updateLed() {
   }
 }
 
+// ========== 時刻同期（NTP） ==========
+volatile bool timeSyncEvent = false;
+bool ntpStarted = false;
+
+void onTimeSync(struct timeval* tv) {
+  timeSyncEvent = true;
+}
+
+void startNtp() {
+  if (ntpStarted) return;
+  ntpStarted = true;
+  sntp_set_time_sync_notification_cb(onTimeSync);
+  sntp_set_sync_interval(NTP_SYNC_INTERVAL_MS);
+  configTzTime(NTP_TIMEZONE, NTP_SERVER1, NTP_SERVER2);
+  Serial.printf("NTP started: %s, %s (sync every %lu min)\n", NTP_SERVER1, NTP_SERVER2,
+                (unsigned long)(NTP_SYNC_INTERVAL_MS / 60000));
+}
+
+void reportTimeSync() {
+  if (!timeSyncEvent) return;
+  timeSyncEvent = false;
+  struct tm t;
+  if (getLocalTime(&t, 0)) {
+    char buf[40];
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S JST", &t);
+    Serial.printf("Time synchronized: %s\n", buf);
+  }
+}
+
 // ========== WiFi ==========
 void startWiFi() {
   Serial.print("Connecting to WiFi: ");
@@ -87,6 +122,7 @@ void handleWiFi() {
         Serial.print("Signal Strength: ");
         Serial.print(WiFi.RSSI());
         Serial.println(" dBm");
+        startNtp();
         if (!serversStarted) {
           ftpServer.begin();
           dataServer.begin();
@@ -158,6 +194,143 @@ bool isDirectory(const String& path) {
   bool dir = f && f.isDirectory();
   if (f) f.close();
   return dir;
+}
+
+// ========== 日時変換 ==========
+const char* MONTH_NAMES[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+// UTCの年月日時分秒からエポック秒へ変換（暦アルゴリズム）
+time_t utcToEpoch(int y, int mo, int d, int h, int mi, int s) {
+  y -= mo <= 2;
+  long era = (y >= 0 ? y : y - 399) / 400;
+  long yoe = y - era * 400;
+  long doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long days = era * 146097 + doe - 719468;
+  return (time_t)(days * 86400L + h * 3600L + mi * 60L + s);
+}
+
+String formatUtc14(time_t t) {
+  struct tm tmv;
+  gmtime_r(&t, &tmv);
+  char buf[16];
+  strftime(buf, sizeof(buf), "%Y%m%d%H%M%S", &tmv);
+  return String(buf);
+}
+
+// LIST用の日時（ls -l形式）。半年以内は「Mon dd HH:MM」、それ以外は「Mon dd  YYYY」
+String formatListDate(time_t t) {
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  time_t now = time(nullptr);
+  char buf[24];
+  bool recent = now > 1000000000L && t <= now + 86400L && (now - t) < 15552000L;
+  if (recent) snprintf(buf, sizeof(buf), "%s %2d %02d:%02d", MONTH_NAMES[tmv.tm_mon], tmv.tm_mday, tmv.tm_hour, tmv.tm_min);
+  else snprintf(buf, sizeof(buf), "%s %2d  %04d", MONTH_NAMES[tmv.tm_mon], tmv.tm_mday, tmv.tm_year + 1900);
+  return String(buf);
+}
+
+// ========== パーミッション ==========
+// LittleFSにはパーミッションが無いため、既定値と異なるモードだけを /.perms に保存する。
+// 判定は所有者ビット（r=0400 / w=0200 / x=0100）のみ。
+const char* PERM_FILE = "/.perms";
+const uint16_t DEFAULT_FILE_MODE = 0644;
+const uint16_t DEFAULT_DIR_MODE = 0755;
+std::map<String, uint16_t> permMap;
+
+String parentOf(const String& path) {
+  int k = path.lastIndexOf('/');
+  return (k <= 0) ? String("/") : path.substring(0, k);
+}
+
+String childPath(const String& dir, const String& name) {
+  return (dir == "/") ? "/" + name : dir + "/" + name;
+}
+
+uint16_t getMode(const String& path, bool isDir) {
+  auto it = permMap.find(path);
+  if (it != permMap.end()) return it->second;
+  return isDir ? DEFAULT_DIR_MODE : DEFAULT_FILE_MODE;
+}
+
+String modeString(uint16_t m, bool isDir) {
+  String s = isDir ? "d" : "-";
+  const char* rwx = "rwxrwxrwx";
+  for (int i = 0; i < 9; i++) s += (m & (0400 >> i)) ? rwx[i] : '-';
+  return s;
+}
+
+void savePerms() {
+  File f = LittleFS.open(PERM_FILE, FILE_WRITE);
+  if (!f) return;
+  for (auto& kv : permMap) f.print(String(kv.second, OCT) + " " + kv.first + "\n");
+  f.close();
+}
+
+void loadPerms() {
+  permMap.clear();
+  if (!LittleFS.exists(PERM_FILE)) return;
+  File f = LittleFS.open(PERM_FILE, FILE_READ);
+  if (!f) return;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    int sp = line.indexOf(' ');
+    if (sp < 1) continue;
+    permMap[line.substring(sp + 1)] = (uint16_t)strtol(line.substring(0, sp).c_str(), nullptr, 8);
+  }
+  f.close();
+}
+
+void setMode(const String& path, uint16_t mode, bool isDir) {
+  mode &= 0777;
+  if (mode == (isDir ? DEFAULT_DIR_MODE : DEFAULT_FILE_MODE)) permMap.erase(path);
+  else permMap[path] = mode;
+  savePerms();
+}
+
+void forgetPerms(const String& path) {
+  bool changed = permMap.erase(path) > 0;
+  String prefix = path + "/";
+  for (auto it = permMap.begin(); it != permMap.end();) {
+    if (it->first.startsWith(prefix)) {
+      it = permMap.erase(it);
+      changed = true;
+    } else {
+      ++it;
+    }
+  }
+  if (changed) savePerms();
+}
+
+void movePerms(const String& from, const String& to) {
+  std::map<String, uint16_t> moved;
+  String prefix = from + "/";
+  for (auto it = permMap.begin(); it != permMap.end();) {
+    if (it->first == from) {
+      moved[to] = it->second;
+      it = permMap.erase(it);
+    } else if (it->first.startsWith(prefix)) {
+      moved[to + "/" + it->first.substring(prefix.length())] = it->second;
+      it = permMap.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (moved.empty()) return;
+  for (auto& kv : moved) permMap[kv.first] = kv.second;
+  savePerms();
+}
+
+// ========== 更新日時の設定 ==========
+void setMtime(const String& path, time_t t) {
+  struct utimbuf times = {t, t};
+  utime((String(LITTLEFS_MOUNT_POINT) + path).c_str(), &times);
+}
+
+// フォルダ内の増減があったとき、通常のファイルシステムと同様にフォルダの更新日時を現在時刻にする
+void touchDir(const String& dir) {
+  setMtime(dir, time(nullptr));
 }
 
 // ========== FTPセッション ==========
@@ -236,6 +409,10 @@ void handleFtp() {
 void cmdCwd(const String& arg) {
   String path = resolvePath(arg);
   if (isDirectory(path)) {
+    if (!(getMode(path, true) & 0100)) {
+      reply(550, "Permission denied");
+      return;
+    }
     cwd = path;
     reply(250, "Directory changed to " + path);
   } else {
@@ -270,6 +447,10 @@ void cmdList(const String& arg, bool namesOnly) {
     reply(550, "Directory not found");
     return;
   }
+  if (!(getMode(path, true) & 0400)) {
+    reply(550, "Permission denied");
+    return;
+  }
   reply(150, "Opening data connection for directory listing");
   if (!openDataConnection()) {
     reply(425, "Can't open data connection (use PASV)");
@@ -280,11 +461,15 @@ void cmdList(const String& arg, bool namesOnly) {
   File f = dir.openNextFile();
   while (f) {
     String name = baseName(f.name());
-    if (namesOnly) {
+    bool isDir = f.isDirectory();
+    if (childPath(path, name) == PERM_FILE) {
+      // 内部管理ファイルは見せない
+    } else if (namesOnly) {
       data.print(name + "\r\n");
     } else {
-      String entry = f.isDirectory() ? "drwxr-xr-x" : "-rw-r--r--";
-      entry += " 1 owner group " + String((unsigned long)f.size()) + " Jan  1 00:00 " + name + "\r\n";
+      String entry = modeString(getMode(childPath(path, name), isDir), isDir);
+      entry += " 1 " + String(FTP_USER) + " " + String(FTP_USER) + " " + String((unsigned long)f.size()) + " " +
+               formatListDate(f.getLastWrite()) + " " + name + "\r\n";
       data.print(entry);
     }
     f.close();
@@ -299,6 +484,10 @@ void cmdRetr(const String& arg) {
   String path = resolvePath(arg);
   if (arg.length() == 0 || !LittleFS.exists(path) || isDirectory(path)) {
     reply(550, "File not found");
+    return;
+  }
+  if (!(getMode(path, false) & 0400)) {
+    reply(550, "Permission denied");
     return;
   }
   File f = LittleFS.open(path, FILE_READ);
@@ -345,6 +534,12 @@ void cmdStor(const String& arg) {
     reply(550, "Is a directory");
     return;
   }
+  bool existed = LittleFS.exists(path);
+  bool allowed = existed ? (getMode(path, false) & 0200) : (getMode(parentOf(path), true) & 0200);
+  if (!allowed) {
+    reply(550, "Permission denied");
+    return;
+  }
   File f = LittleFS.open(path, FILE_WRITE);
   if (!f) {
     reply(550, "Cannot create file");
@@ -384,6 +579,7 @@ void cmdStor(const String& arg) {
 
   if (ok) {
     Serial.printf("Received %s (%u bytes)\n", path.c_str(), (unsigned)total);
+    if (!existed) touchDir(parentOf(path));
     reply(226, "Transfer complete");
   } else {
     LittleFS.remove(path);
@@ -433,12 +629,27 @@ void processCommand(const String& line) {
     return;
   }
   if (cmd == "FEAT") {
-    ctrl.print("211-Features:\r\n SIZE\r\n UTF8\r\n PASV\r\n EPSV\r\n PBSZ\r\n PROT\r\n211 End\r\n");
+    ctrl.print("211-Features:\r\n SIZE\r\n MDTM\r\n MFMT\r\n UTF8\r\n PASV\r\n EPSV\r\n PBSZ\r\n PROT\r\n211 End\r\n");
     return;
   }
 
   if (!loggedIn) {
     reply(530, "Please login with USER and PASS");
+    return;
+  }
+
+  // 内部管理ファイル(/.perms)への操作は拒否する
+  String pathArg = arg;
+  if (cmd == "MFMT") {
+    int k = arg.indexOf(' ');
+    pathArg = (k < 0) ? "" : arg.substring(k + 1);
+  } else if (cmd == "SITE") {
+    int k1 = arg.indexOf(' ');
+    int k2 = (k1 < 0) ? -1 : arg.indexOf(' ', k1 + 1);
+    pathArg = (k2 < 0) ? "" : arg.substring(k2 + 1);
+  }
+  if (pathArg.length() > 0 && resolvePath(pathArg) == PERM_FILE) {
+    reply(550, "Permission denied");
     return;
   }
 
@@ -468,16 +679,38 @@ void processCommand(const String& line) {
     cmdStor(arg);
   } else if (cmd == "DELE") {
     String path = resolvePath(arg);
-    if (!isDirectory(path) && LittleFS.remove(path)) reply(250, "File deleted");
-    else reply(550, "Delete failed");
+    if (!(getMode(parentOf(path), true) & 0200)) {
+      reply(550, "Permission denied");
+    } else if (!isDirectory(path) && LittleFS.remove(path)) {
+      forgetPerms(path);
+      touchDir(parentOf(path));
+      reply(250, "File deleted");
+    } else {
+      reply(550, "Delete failed");
+    }
   } else if (cmd == "MKD" || cmd == "XMKD") {
     String path = resolvePath(arg);
-    if (LittleFS.mkdir(path)) reply(257, "\"" + path + "\" created");
-    else reply(550, "Create directory failed");
+    if (!(getMode(parentOf(path), true) & 0200)) {
+      reply(550, "Permission denied");
+    } else if (LittleFS.mkdir(path)) {
+      forgetPerms(path);
+      setMtime(path, time(nullptr));
+      touchDir(parentOf(path));
+      reply(257, "\"" + path + "\" created");
+    } else {
+      reply(550, "Create directory failed");
+    }
   } else if (cmd == "RMD" || cmd == "XRMD") {
     String path = resolvePath(arg);
-    if (path != "/" && LittleFS.rmdir(path)) reply(250, "Directory removed");
-    else reply(550, "Remove directory failed (not empty?)");
+    if (!(getMode(parentOf(path), true) & 0200)) {
+      reply(550, "Permission denied");
+    } else if (path != "/" && LittleFS.rmdir(path)) {
+      forgetPerms(path);
+      touchDir(parentOf(path));
+      reply(250, "Directory removed");
+    } else {
+      reply(550, "Remove directory failed (not empty?)");
+    }
   } else if (cmd == "RNFR") {
     String path = resolvePath(arg);
     if (LittleFS.exists(path)) {
@@ -490,9 +723,69 @@ void processCommand(const String& line) {
     if (renameFrom.length() == 0) {
       reply(503, "RNFR required first");
     } else {
-      if (LittleFS.rename(renameFrom, resolvePath(arg))) reply(250, "Rename successful");
-      else reply(550, "Rename failed");
+      String to = resolvePath(arg);
+      if (to == PERM_FILE || !(getMode(parentOf(renameFrom), true) & 0200) || !(getMode(parentOf(to), true) & 0200)) {
+        reply(550, "Permission denied");
+      } else if (LittleFS.rename(renameFrom, to)) {
+        movePerms(renameFrom, to);
+        touchDir(parentOf(renameFrom));
+        touchDir(parentOf(to));
+        reply(250, "Rename successful");
+      } else {
+        reply(550, "Rename failed");
+      }
       renameFrom = "";
+    }
+  } else if (cmd == "SITE") {
+    // SITE CHMOD <8進数モード> <path>
+    String sub = arg;
+    int s1 = sub.indexOf(' ');
+    String subCmd = (s1 < 0) ? sub : sub.substring(0, s1);
+    subCmd.toUpperCase();
+    String rest = (s1 < 0) ? "" : sub.substring(s1 + 1);
+    rest.trim();
+    int s2 = rest.indexOf(' ');
+    String modeStr = (s2 < 0) ? "" : rest.substring(0, s2);
+    String target = (s2 < 0) ? "" : rest.substring(s2 + 1);
+    bool octal = modeStr.length() >= 3 && modeStr.length() <= 4;
+    for (unsigned i = 0; i < modeStr.length(); i++) {
+      if (modeStr[i] < '0' || modeStr[i] > '7') octal = false;
+    }
+    if (subCmd != "CHMOD") {
+      reply(502, "SITE command not implemented");
+    } else if (!octal || target.length() == 0) {
+      reply(501, "Usage: SITE CHMOD <octal mode> <path>");
+    } else {
+      String path = resolvePath(target);
+      if (!LittleFS.exists(path)) {
+        reply(550, "File not found");
+      } else {
+        setMode(path, (uint16_t)strtol(modeStr.c_str(), nullptr, 8), isDirectory(path));
+        reply(200, "CHMOD successful");
+      }
+    }
+  } else if (cmd == "MDTM") {
+    String path = resolvePath(arg);
+    if (LittleFS.exists(path) && !isDirectory(path)) {
+      File f = LittleFS.open(path, FILE_READ);
+      time_t t = f.getLastWrite();
+      f.close();
+      reply(213, formatUtc14(t));
+    } else {
+      reply(550, "File not found");
+    }
+  } else if (cmd == "MFMT") {
+    // MFMT YYYYMMDDHHMMSS path（時刻はUTC）。クライアント側の元ファイルの更新日時を保存する
+    int sp2 = arg.indexOf(' ');
+    String stamp = (sp2 < 0) ? "" : arg.substring(0, sp2);
+    String path = (sp2 < 0) ? "" : resolvePath(arg.substring(sp2 + 1));
+    if (stamp.length() < 14 || path.length() == 0 || !LittleFS.exists(path)) {
+      reply(550, "MFMT failed");
+    } else {
+      time_t t = utcToEpoch(stamp.substring(0, 4).toInt(), stamp.substring(4, 6).toInt(), stamp.substring(6, 8).toInt(),
+                            stamp.substring(8, 10).toInt(), stamp.substring(10, 12).toInt(), stamp.substring(12, 14).toInt());
+      setMtime(path, t);
+      reply(213, "Modify=" + stamp.substring(0, 14) + "; " + path);
     }
   } else if (cmd == "SIZE") {
     String path = resolvePath(arg);
@@ -528,6 +821,7 @@ void setup() {
   Serial.printf("LittleFS: %u KB used / %u KB total\n",
                 (unsigned)(LittleFS.usedBytes() / 1024),
                 (unsigned)(LittleFS.totalBytes() / 1024));
+  loadPerms();
 
   if (!tlsInit(certFingerprint)) {
     Serial.println("TLS initialization failed");
@@ -547,6 +841,7 @@ void loop() {
     return;
   }
   handleWiFi();
+  reportTimeSync();
   if (wifiPhase == WIFI_PHASE_CONNECTED) handleFtp();
   delay(1);
 }
