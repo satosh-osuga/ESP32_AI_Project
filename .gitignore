@@ -1,0 +1,8 @@
+# 認証情報を含む設定ファイル（config.example.h をコピーして作成）
+config.h
+
+# ビルド成果物
+build/
+*.bin
+*.elf
+*.map
