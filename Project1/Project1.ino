@@ -2,6 +2,7 @@
 #include <LittleFS.h>
 #include <esp_arduino_version.h>
 #include "config.h"
+#include "TlsServer.h"
 
 // ========== 状態 ==========
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -10,18 +11,19 @@ unsigned long wifiPhaseStartMs = 0;
 bool fatalError = false;
 bool serversStarted = false;
 uint32_t lastLedColor = 0xFFFFFFFF;
+String certFingerprint;
 
-// ========== FTP ==========
+// ========== FTPS（暗黙的TLS） ==========
 WiFiServer ftpServer(FTP_PORT);
 WiFiServer dataServer(FTP_PASV_PORT);
-WiFiClient ctrlClient;
-WiFiClient dataClient;
-bool ctrlActive = false;
+TlsStream ctrl;
+TlsStream data;
 bool userAccepted = false;
 bool loggedIn = false;
 bool passiveRequested = false;
 String cwd = "/";
 String renameFrom = "";
+String rxLine = "";
 uint8_t transferBuffer[4096];
 
 // ========== LED ==========
@@ -47,7 +49,7 @@ void updateLed() {
     bool on = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
     if (on) writeLed(255, 0, 0);  // 赤点滅：WiFi接続中
     else writeLed(0, 0, 0);
-  } else if (ctrlActive) {
+  } else if (ctrl.connected()) {
     writeLed(0, 0, 255);  // 青：FTPクライアント接続中
   } else {
     writeLed(0, 0, 0);  // 消灯
@@ -85,7 +87,9 @@ void handleWiFi() {
           ftpServer.begin();
           dataServer.begin();
           serversStarted = true;
-          Serial.printf("FTP Server started on port %u (passive data port %u)\n", FTP_PORT, FTP_PASV_PORT);
+          Serial.printf("FTPS (implicit TLS) server started on port %u (passive data port %u)\n", FTP_PORT, FTP_PASV_PORT);
+          Serial.print("Certificate SHA-256: ");
+          Serial.println(certFingerprint);
         }
       } else if (millis() - wifiPhaseStartMs > WIFI_CONNECT_TIMEOUT_MS) {
         Serial.println("WiFi connection timed out. Retrying later...");
@@ -154,7 +158,7 @@ bool isDirectory(const String& path) {
 
 // ========== FTPセッション ==========
 void reply(int code, const String& message) {
-  ctrlClient.print(String(code) + " " + message + "\r\n");
+  ctrl.print(String(code) + " " + message + "\r\n");
 }
 
 void resetSession() {
@@ -163,13 +167,13 @@ void resetSession() {
   passiveRequested = false;
   cwd = "/";
   renameFrom = "";
+  rxLine = "";
 }
 
 void closeSession() {
-  if (dataClient) dataClient.stop();
-  if (ctrlActive) Serial.println("FTP client disconnected");
-  ctrlClient.stop();
-  ctrlActive = false;
+  data.stop();
+  if (ctrl.connected()) Serial.println("FTP client disconnected");
+  ctrl.stop();
   resetSession();
 }
 
@@ -180,8 +184,7 @@ bool openDataConnection() {
   unsigned long start = millis();
   while (millis() - start < FTP_DATA_CONNECT_TIMEOUT_MS) {
     if (dataServer.hasClient()) {
-      dataClient = dataServer.available();
-      return true;
+      return data.accept(dataServer.accept(), TLS_HANDSHAKE_TIMEOUT_MS);
     }
     delay(5);
   }
@@ -190,30 +193,38 @@ bool openDataConnection() {
 
 void handleFtp() {
   if (ftpServer.hasClient()) {
-    WiFiClient incoming = ftpServer.available();
-    if (ctrlActive && ctrlClient.connected()) {
-      incoming.print("421 Only one connection allowed\r\n");
-      incoming.stop();
-    } else {
-      ctrlClient = incoming;
-      ctrlActive = true;
+    WiFiClient incoming = ftpServer.accept();
+    if (ctrl.connected()) {
+      incoming.stop();  // TLS確立前は平文の拒否応答を送れないため、そのまま切断する
+    } else if (ctrl.accept(incoming, TLS_HANDSHAKE_TIMEOUT_MS)) {
       resetSession();
       Serial.print("FTP client connected: ");
-      Serial.println(ctrlClient.remoteIP());
-      reply(220, "Welcome to ESP32-S3 FTP Server");
+      Serial.println(incoming.remoteIP());
+      reply(220, "Welcome to ESP32-S3 FTPS Server");
     }
   }
 
-  if (!ctrlActive) return;
-  if (!ctrlClient.connected()) {
-    closeSession();
-    return;
-  }
+  if (!ctrl.connected()) return;
 
-  while (ctrlActive && ctrlClient.available()) {
-    String line = ctrlClient.readStringUntil('\n');
-    line.trim();
-    if (line.length() > 0) processCommand(line);
+  uint8_t buf[128];
+  while (ctrl.connected()) {
+    int n = ctrl.read(buf, sizeof(buf));
+    if (n < 0) {
+      closeSession();
+      return;
+    }
+    if (n == 0) break;
+    for (int i = 0; i < n && ctrl.connected(); i++) {
+      char c = (char)buf[i];
+      if (c == '\n') {
+        rxLine.trim();
+        String line = rxLine;
+        rxLine = "";
+        if (line.length() > 0) processCommand(line);
+      } else if (c != '\r' && rxLine.length() < 512) {
+        rxLine += c;
+      }
+    }
   }
 }
 
@@ -229,8 +240,8 @@ void cmdCwd(const String& arg) {
 }
 
 void cmdPasv(bool extended) {
-  if (dataClient) dataClient.stop();
-  while (dataServer.hasClient()) dataServer.available().stop();
+  data.stop();
+  while (dataServer.hasClient()) dataServer.accept().stop();
   passiveRequested = true;
 
   if (extended) {
@@ -255,28 +266,28 @@ void cmdList(const String& arg, bool namesOnly) {
     reply(550, "Directory not found");
     return;
   }
+  reply(150, "Opening data connection for directory listing");
   if (!openDataConnection()) {
     reply(425, "Can't open data connection (use PASV)");
     return;
   }
-  reply(150, "Opening data connection for directory listing");
 
   File dir = LittleFS.open(path);
   File f = dir.openNextFile();
   while (f) {
     String name = baseName(f.name());
     if (namesOnly) {
-      dataClient.print(name + "\r\n");
+      data.print(name + "\r\n");
     } else {
       String entry = f.isDirectory() ? "drwxr-xr-x" : "-rw-r--r--";
       entry += " 1 owner group " + String((unsigned long)f.size()) + " Jan  1 00:00 " + name + "\r\n";
-      dataClient.print(entry);
+      data.print(entry);
     }
     f.close();
     f = dir.openNextFile();
   }
   dir.close();
-  dataClient.stop();
+  data.stop();
   reply(226, "Transfer complete");
 }
 
@@ -286,31 +297,31 @@ void cmdRetr(const String& arg) {
     reply(550, "File not found");
     return;
   }
-  if (!openDataConnection()) {
-    reply(425, "Can't open data connection (use PASV)");
-    return;
-  }
   File f = LittleFS.open(path, FILE_READ);
   if (!f) {
-    dataClient.stop();
     reply(550, "Cannot open file");
     return;
   }
   reply(150, "Opening data connection for " + arg + " (" + String((unsigned long)f.size()) + " bytes)");
+  if (!openDataConnection()) {
+    f.close();
+    reply(425, "Can't open data connection (use PASV)");
+    return;
+  }
 
   bool ok = true;
   size_t total = 0;
   while (f.available()) {
     size_t n = f.read(transferBuffer, sizeof(transferBuffer));
     if (n == 0) break;
-    if (dataClient.write(transferBuffer, n) != n) {
+    if (data.write(transferBuffer, n, FTP_DATA_IDLE_TIMEOUT_MS) != n) {
       ok = false;
       break;
     }
     total += n;
   }
   f.close();
-  dataClient.stop();
+  data.stop();
 
   if (ok) {
     Serial.printf("Sent %s (%u bytes)\n", path.c_str(), (unsigned)total);
@@ -330,34 +341,33 @@ void cmdStor(const String& arg) {
     reply(550, "Is a directory");
     return;
   }
-  if (!openDataConnection()) {
-    reply(425, "Can't open data connection (use PASV)");
-    return;
-  }
   File f = LittleFS.open(path, FILE_WRITE);
   if (!f) {
-    dataClient.stop();
     reply(550, "Cannot create file");
     return;
   }
   reply(150, "Ready to receive " + arg);
+  if (!openDataConnection()) {
+    f.close();
+    LittleFS.remove(path);
+    reply(425, "Can't open data connection (use PASV)");
+    return;
+  }
 
   bool ok = true;
   size_t total = 0;
   unsigned long lastRecvMs = millis();
-  while (dataClient.connected() || dataClient.available()) {
-    int avail = dataClient.available();
-    if (avail > 0) {
-      size_t want = (avail < (int)sizeof(transferBuffer)) ? avail : sizeof(transferBuffer);
-      int n = dataClient.read(transferBuffer, want);
-      if (n > 0) {
-        if (f.write(transferBuffer, n) != (size_t)n) {
-          ok = false;  // 容量不足など
-          break;
-        }
-        total += n;
-        lastRecvMs = millis();
+  while (true) {
+    int n = data.read(transferBuffer, sizeof(transferBuffer));
+    if (n > 0) {
+      if (f.write(transferBuffer, n) != (size_t)n) {
+        ok = false;  // 容量不足など
+        break;
       }
+      total += n;
+      lastRecvMs = millis();
+    } else if (n < 0) {
+      break;  // クライアントが切断＝転送終了
     } else if (millis() - lastRecvMs > FTP_DATA_IDLE_TIMEOUT_MS) {
       ok = false;
       break;
@@ -366,7 +376,7 @@ void cmdStor(const String& arg) {
     }
   }
   f.close();
-  dataClient.stop();
+  data.stop();
 
   if (ok) {
     Serial.printf("Received %s (%u bytes)\n", path.c_str(), (unsigned)total);
@@ -411,8 +421,15 @@ void processCommand(const String& line) {
   if (cmd == "SYST") { reply(215, "UNIX Type: L8"); return; }
   if (cmd == "NOOP") { reply(200, "OK"); return; }
   if (cmd == "OPTS") { reply(200, "OK"); return; }
+  if (cmd == "AUTH") { reply(534, "Already using TLS (implicit FTPS)"); return; }
+  if (cmd == "PBSZ") { reply(200, "PBSZ=0"); return; }
+  if (cmd == "PROT") {
+    if (arg.equalsIgnoreCase("P")) reply(200, "Data channel protection level set to Private");
+    else reply(534, "Only protection level P is supported");
+    return;
+  }
   if (cmd == "FEAT") {
-    ctrlClient.print("211-Features:\r\n SIZE\r\n UTF8\r\n PASV\r\n EPSV\r\n211 End\r\n");
+    ctrl.print("211-Features:\r\n SIZE\r\n UTF8\r\n PASV\r\n EPSV\r\n PBSZ\r\n PROT\r\n211 End\r\n");
     return;
   }
 
@@ -494,7 +511,7 @@ void setup() {
   delay(500);
 
   Serial.println();
-  Serial.println("=== ESP32-S3 FTP Server Start ===");
+  Serial.println("=== ESP32-S3 FTPS Server Start ===");
   Serial.printf("Flash: %u MB, PSRAM: %u MB\n",
                 (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
                 (unsigned)(ESP.getPsramSize() / (1024 * 1024)));
@@ -507,6 +524,12 @@ void setup() {
   Serial.printf("LittleFS: %u KB used / %u KB total\n",
                 (unsigned)(LittleFS.usedBytes() / 1024),
                 (unsigned)(LittleFS.totalBytes() / 1024));
+
+  if (!tlsInit(certFingerprint)) {
+    Serial.println("TLS initialization failed");
+    fatalError = true;
+    return;
+  }
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);

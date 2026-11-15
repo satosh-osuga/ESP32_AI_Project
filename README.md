@@ -4,7 +4,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ## Project1 - WiFi + FTPサーバー
 
-固定IPでWiFiに接続し、内蔵Flash（LittleFS）上のファイルをFTPで読み書きできるようにする。
+固定IPでWiFiに接続し、内蔵Flash（LittleFS）上のファイルをFTPS（暗黙的TLS）で読み書きできるようにする。
 
 ### セットアップ
 
@@ -16,11 +16,13 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 `partitions.csv` により、アプリ領域 3MB×2、ファイル領域 約9.9MB を確保する。
 
-### FTP接続
+### FTPS接続（暗黙的TLS）
 
-- ホスト: config.h の `LOCAL_IP`（初期値 192.168.1.223）、ポート21
-- 平文FTP、パッシブモードのみ対応（データポート 50009）
-- 同時接続は1クライアントまで
+- ホスト: config.h の `LOCAL_IP`（初期値 192.168.1.223）、ポート990
+- WinSCP: プロトコル「FTP」、暗号化「TLS/SSL 暗黙的な暗号化」、ポート990
+- パッシブモードのみ対応（データポート 50009）。同時接続は1クライアントまで
+- 自己署名証明書（ECDSA P-256）を初回起動時に自動生成してNVSに保存する。初回接続時に表示される証明書の警告は、シリアルモニタに出力される SHA-256 フィンガープリントと一致することを確認して承認する
+- 証明書を作り直したいときは、Arduino IDEの「Erase All Flash Before Sketch Upload」を有効にして書き込む
 
 ### LED（WS2812 / GPIO48）
 

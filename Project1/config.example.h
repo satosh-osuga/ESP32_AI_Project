@@ -20,7 +20,8 @@ const IPAddress SECONDARY_DNS(8, 8, 8, 8);
 // ========== FTPサーバー設定 ==========
 const char* FTP_USER = "admin";
 const char* FTP_PASSWORD = "change_me";
-const uint16_t FTP_PORT = 21;
+const uint16_t FTP_PORT = 990;                            // 暗黙的TLS（FTPS）の標準ポート
+const unsigned long TLS_HANDSHAKE_TIMEOUT_MS = 10000;     // TLSハンドシェイクのタイムアウト
 const uint16_t FTP_PASV_PORT = 50009;                     // パッシブモードのデータ転送ポート
 const unsigned long FTP_DATA_CONNECT_TIMEOUT_MS = 5000;   // データ接続待ちタイムアウト
 const unsigned long FTP_DATA_IDLE_TIMEOUT_MS = 10000;     // 転送中の無通信タイムアウト
