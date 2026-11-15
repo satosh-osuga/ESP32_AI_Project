@@ -42,17 +42,21 @@ void writeLed(uint8_t r, uint8_t g, uint8_t b) {
 #endif
 }
 
+void blinkLed(uint8_t r, uint8_t g, uint8_t b) {
+  bool on = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
+  if (on) writeLed(r, g, b);
+  else writeLed(0, 0, 0);
+}
+
 void updateLed() {
   if (fatalError || wifiPhase == WIFI_PHASE_FAILED) {
-    writeLed(255, 80, 0);  // オレンジ：エラー
+    blinkLed(255, 80, 0);  // オレンジ点滅：エラー
   } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
-    bool on = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
-    if (on) writeLed(255, 0, 0);  // 赤点滅：WiFi接続中
-    else writeLed(0, 0, 0);
+    blinkLed(255, 0, 0);  // 赤点滅：WiFi接続中
   } else if (ctrl.connected()) {
-    writeLed(0, 0, 255);  // 青：FTPクライアント接続中
+    blinkLed(0, 255, 0);  // 緑点滅：FTPクライアント接続中
   } else {
-    writeLed(0, 0, 0);  // 消灯
+    blinkLed(0, 0, 255);  // 青点滅：WiFi接続済み・FTP未接続
   }
 }
 
