@@ -73,3 +73,36 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 | WiFi接続済み・SFTP未接続 | 青点滅 |
 | SFTPクライアント接続中 | 緑点滅 |
 | エラー（FATFSマウント失敗、SSH初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+## Project3 - WiFi + 簡易Webサーバー（FATFS）
+
+固定IPでWiFiに接続し、`WebServer` ライブラリで簡易Webサーバー（ポート80）とSFTPサーバー（ポート22、Project2と同じ実装）を動かす。`/index.html` はFATFSに格納し、NTPで時刻を取得してWS2812で状態を表示する。
+
+### セットアップ
+
+1. `Project3/config.example.h` を `Project3/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.225）
+2. Arduino IDE で Project2 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI）にし、Partition Scheme は `Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
+3. ブラウザで `http://192.168.1.225/` を開く
+
+### 動作
+
+- FATFS: 起動時にマウントし、`/index.html` が無ければ初期内容で自動作成する。`/` と `/index.html` でこのファイルを返す（中身を差し替えれば表示が変わる）
+- 時刻: WiFi接続後にNTP（ntp.nict.jp 等、JST）で同期し、1時間ごとに再同期する。同期時にシリアルへ出力する
+- `/api/status` : IP・RSSI・稼働時間・空きヒープ・現在時刻のJSON（初期の index.html が1秒ごとに取得して表示）
+
+### LED（WS2812 / GPIO48、Project2と同じ定義）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・Webアクセス無し | 青点滅 |
+| Webクライアントがアクセス中（直近3秒以内にリクエスト） | 緑点滅 |
+| エラー（FATFS初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+### SFTP
+
+- Project2 の `SshServer.h` / `Sftp.h` をそのまま流用。ホスト: IP（初期 192.168.1.225）、ポート22、初期ユーザー `admin` / `change_me`
+- IP・ユーザー名・パスワードは FATFS の `/ipconfig.txt` で変更できる（無ければ初期値で自動作成、編集後に再起動で反映）
+- SFTPで `/index.html` を上書きアップロードすれば、Webの表示内容を差し替えられる
+- LED: SFTPクライアント接続中も緑点滅
