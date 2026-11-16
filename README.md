@@ -38,7 +38,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ## Project2 - WiFi + SFTPサーバー（FATFS）
 
-固定IP（192.168.1.234）でWiFiに接続し、内蔵Flash上のFATFSをSFTPで読み書きできるようにする。時刻はNTP（JST）で取得する。
+固定IP（192.168.1.224）でWiFiに接続し、内蔵Flash上のFATFSをSFTPで読み書きできるようにする。時刻はNTP（JST）で取得する。
 
 ### セットアップ
 
@@ -58,8 +58,8 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ### SFTP接続
 
-- ホスト: `192.168.1.234`、ポート22、ユーザー/パスワードは config.h の `SFTP_USER` / `SFTP_PASSWORD`
-- 例: `sftp admin@192.168.1.234`、WinSCP はプロトコル「SFTP」
+- ホスト: `192.168.1.224`、ポート22、ユーザー/パスワードは config.h の `SFTP_USER` / `SFTP_PASSWORD`
+- 例: `sftp admin@192.168.1.224`、WinSCP はプロトコル「SFTP」
 - SSHはmbedTLSで自前実装（鍵交換 ecdh-sha2-nistp256 / ホスト鍵 ecdsa-sha2-nistp256 / aes128-ctr / hmac-sha2-256 / パスワード認証）。同時接続は1クライアントまで
 - ホスト鍵は初回起動時に生成してNVSに保存し、シリアルモニタに `SHA256:...` のフィンガープリントを出力する。初回接続時の警告はこれと照合して承認する
 - 対応操作: 一覧・読み書き・削除・名前変更・フォルダ作成/削除・更新日時の設定。FATにはパーミッションや所有者が無いため固定値を返す。名前変更は変更先が既に存在すると失敗する

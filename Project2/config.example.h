@@ -12,7 +12,7 @@ const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;   // 失敗後の再接続�
 
 // ========== 固定IP設定 ==========
 // IP・ユーザー名・パスワードは、FATFSに ipconfig.txt が無いときの初期値（作成時に書き込まれる）
-const IPAddress LOCAL_IP(192, 168, 1, 234);
+const IPAddress LOCAL_IP(192, 168, 1, 224);
 const IPAddress GATEWAY(192, 168, 1, 1);
 const IPAddress SUBNET(255, 255, 255, 0);
 const IPAddress PRIMARY_DNS(192, 168, 1, 1);
