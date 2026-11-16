@@ -32,13 +32,16 @@ struct Wr {
   size_t cap;
   size_t n = 0;
   bool err = false;
+  // バッファへ書き込む
   Wr(uint8_t* buf, size_t capacity) : p(buf), cap(capacity) {}
+  // 生バイト列を追記（容量超過ならerr）
   void bytes(const void* d, size_t len) {
     if (n + len > cap) { err = true; return; }
     memcpy(p + n, d, len);
     n += len;
   }
   void u8(uint8_t v) { bytes(&v, 1); }
+  // 32bit整数をbig-endianで追記
   void u32(uint32_t v) {
     uint8_t b[4] = {(uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
     bytes(b, 4);
@@ -55,6 +58,7 @@ struct Wr {
     if (pad) u8(0);
     bytes(be, len);
   }
+  // 書き込み済み位置の32bit値を書き換え（長さ確定用）
   void patchU32(size_t at, uint32_t v) {
     p[at] = v >> 24; p[at + 1] = v >> 16; p[at + 2] = v >> 8; p[at + 3] = v;
   }
@@ -65,23 +69,28 @@ struct Rd {
   size_t n;
   size_t pos = 0;
   bool err = false;
+  // バッファから読み出す
   Rd(const uint8_t* buf, size_t len) : p(buf), n(len) {}
   size_t left() const { return n - pos; }
+  // 1バイト読み出し
   uint8_t u8() {
     if (pos + 1 > n) { err = true; return 0; }
     return p[pos++];
   }
+  // 32bit整数をbig-endianで読み出し
   uint32_t u32() {
     if (pos + 4 > n) { err = true; pos = n; return 0; }
     uint32_t v = ((uint32_t)p[pos] << 24) | ((uint32_t)p[pos + 1] << 16) | ((uint32_t)p[pos + 2] << 8) | p[pos + 3];
     pos += 4;
     return v;
   }
+  // 64bit整数を読み出し
   uint64_t u64() {
     uint64_t hi = u32();
     uint64_t lo = u32();
     return (hi << 32) | lo;
   }
+  // 長さ付きデータを読み出し（ポインタと長さを返す）
   const uint8_t* str(size_t& len) {
     uint32_t l = u32();
     if (err || pos + l > n) { err = true; len = 0; return nullptr; }
@@ -90,6 +99,7 @@ struct Rd {
     len = l;
     return r;
   }
+  // 長さ付きデータをStringとして読み出し
   String strS() {
     size_t l;
     const uint8_t* s = str(l);
@@ -116,6 +126,10 @@ enum {
   SSH_MSG_CHANNEL_SUCCESS = 99, SSH_MSG_CHANNEL_FAILURE = 100
 };
 
+// 認証情報（既定はconfig.h、ipconfig.txt があればその値で上書きされる）
+static String sftpUser = SFTP_USER;
+static String sftpPassword = SFTP_PASSWORD;
+
 static const char* SSH_VERSION_STRING = "SSH-2.0-ESP32SFTP_1.0";
 static const char* SSH_KEX_NAME = "ecdh-sha2-nistp256";
 static const char* SSH_HOSTKEY_NAME = "ecdsa-sha2-nistp256";
@@ -137,12 +151,14 @@ static mbedtls_ecp_point sshHostQ;
 static uint8_t sshHostBlob[160];
 static size_t sshHostBlobLen = 0;
 
+// mbedTLSのエラーをシリアルに出力
 static void sshLogError(const char* what, int ret) {
   char buf[100];
   mbedtls_strerror(ret, buf, sizeof(buf));
   Serial.printf("SSH: %s failed: -0x%04X %s\n", what, (unsigned)-ret, buf);
 }
 
+// PSRAMがあればそこから、無ければ通常ヒープから確保
 static void* sshAlloc(size_t n) {
   void* p = nullptr;
   if (psramFound()) p = ps_malloc(n);
@@ -252,6 +268,7 @@ class SshSession {
   uint8_t* chBuf = nullptr;
   size_t chLen = 0;
 
+  // 送受信・チャネル用バッファと暗号コンテキストを確保
   bool allocBuffers() {
     rx_ = (uint8_t*)sshAlloc(SSH_RX_CAP);
     tx_ = (uint8_t*)sshAlloc(SSH_TX_CAP);
@@ -271,6 +288,7 @@ class SshSession {
     return true;
   }
 
+  // 新しい接続でセッションを開始（バージョン文字列とKEXINITを送信）
   void begin(WiFiClient client) {
     end();
     cli_ = client;
@@ -298,6 +316,7 @@ class SshSession {
     sendKexInit();
   }
 
+  // 接続を閉じる
   void end() {
     if (cli_) cli_.stop();
     active_ = false;
@@ -367,10 +386,12 @@ class SshSession {
 
   size_t chCapacity() const { return chCap_; }
 
+  // 異常終了として接続を閉じる
   void fail() {
     end();
   }
 
+  // DISCONNECTを送って切断
   void disconnect(uint32_t reason, const char* msg) {
     if (!active_) return;
     Wr w(pl_, SSH_TX_CAP);
@@ -388,6 +409,7 @@ class SshSession {
   bool closing() const { return !active_; }
 
   // ---------- 低レベル送受信 ----------
+  // 全バイト送信（無通信タイムアウトあり）
   bool writeAll(const uint8_t* d, size_t len) {
     size_t off = 0;
     unsigned long lastProgress = millis();
@@ -406,6 +428,7 @@ class SshSession {
     return true;
   }
 
+  // HMAC-SHA256（シーケンス番号＋データ）を計算
   void macCompute(const uint8_t* key, uint32_t seq, const uint8_t* d, size_t len, uint8_t* out) {
     uint8_t s[4] = {(uint8_t)(seq >> 24), (uint8_t)(seq >> 16), (uint8_t)(seq >> 8), (uint8_t)seq};
     mbedtls_md_hmac_starts(&md_, key, 32);
@@ -414,6 +437,7 @@ class SshSession {
     mbedtls_md_hmac_finish(&md_, out);
   }
 
+  // SSHパケットを組み立てて送信（暗号化・MAC付与）
   bool sendPacket(const uint8_t* payload, size_t len) {
     if (!active_) return false;
     size_t blk = encOut_ ? 16 : 8;
@@ -472,6 +496,7 @@ class SshSession {
   }
 
   // 戻り値: 1=パケット処理した / 0=データ不足 / -1=エラー
+  // SSHパケットを1つ受信・復号・検証して処理（1=処理済/0=不足/-1=エラー）
   int readPacket() {
     if (!active_) return -1;
     int avail = cli_.available();
@@ -536,6 +561,7 @@ class SshSession {
   }
 
   // ---------- 鍵交換 ----------
+  // カンマ区切りのリストに名前が含まれるか
   static bool listHas(const uint8_t* s, size_t len, const char* name) {
     size_t nl = strlen(name);
     size_t i = 0;
@@ -548,6 +574,7 @@ class SshSession {
     return false;
   }
 
+  // リスト先頭が指定の名前か
   static bool listFirstIs(const uint8_t* s, size_t len, const char* name) {
     size_t nl = strlen(name);
     size_t j = 0;
@@ -555,6 +582,7 @@ class SshSession {
     return j == nl && memcmp(s, name, nl) == 0;
   }
 
+  // こちらのKEXINIT（対応アルゴリズム一覧）を送信
   void sendKexInit() {
     Wr w(kexS_, sizeof(kexS_));
     w.u8(SSH_MSG_KEXINIT);
@@ -578,6 +606,7 @@ class SshSession {
     sendPacket(kexS_, kexSLen_);
   }
 
+  // クライアントのKEXINITを検証
   bool handleKexInit(const uint8_t* d, size_t len) {
     if (len > SSH_KEXINIT_CAP) return false;
     memcpy(kexC_, d, len);
@@ -609,12 +638,14 @@ class SshSession {
     return true;
   }
 
+  // 長さ付きデータをハッシュに追加
   static void hashStr(mbedtls_sha256_context* c, const uint8_t* d, size_t len) {
     uint8_t l[4] = {(uint8_t)(len >> 24), (uint8_t)(len >> 16), (uint8_t)(len >> 8), (uint8_t)len};
     mbedtls_sha256_update(c, l, 4);
     mbedtls_sha256_update(c, d, len);
   }
 
+  // ECDH鍵交換：共有鍵・交換ハッシュ・署名を計算して応答、鍵を導出
   bool handleEcdhInit(const uint8_t* d, size_t len) {
     Rd r(d, len);
     r.u8();
@@ -723,6 +754,7 @@ class SshSession {
     return true;
   }
 
+  // 共有鍵から用途別（IV・暗号鍵・MAC鍵）の鍵を導出
   void derive(char x, const uint8_t* H, uint8_t* out) {
     mbedtls_sha256_context sc;
     mbedtls_sha256_init(&sc);
@@ -736,6 +768,7 @@ class SshSession {
   }
 
   // ---------- メッセージ処理 ----------
+  // 処理済み分のウィンドウ拡大をクライアントへ通知
   void flushAdjust() {
     if (pendingAdjust_ == 0 || !chOpen_) return;
     Wr w(pl_, 32);
@@ -747,6 +780,7 @@ class SshSession {
     pendingAdjust_ = 0;
   }
 
+  // 受信パケットをメッセージ種別ごとに処理
   bool handlePacket(const uint8_t* d, size_t len) {
     uint8_t type = d[0];
 
@@ -865,6 +899,7 @@ class SshSession {
     }
   }
 
+  // 文字列の定時間比較
   static bool constEq(const String& a, const char* b) {
     size_t la = a.length(), lb = strlen(b);
     uint8_t diff = (la != lb);
@@ -873,6 +908,7 @@ class SshSession {
     return diff == 0;
   }
 
+  // パスワード認証の処理
   bool handleAuth(const uint8_t* d, size_t len) {
     Rd r(d, len);
     r.u8();
@@ -887,8 +923,8 @@ class SshSession {
       r.u8();  // 変更フラグ
       String pw = r.strS();
       if (r.err) return false;
-      bool u = constEq(user, SFTP_USER);
-      bool p = constEq(pw, SFTP_PASSWORD);
+      bool u = constEq(user, sftpUser.c_str());
+      bool p = constEq(pw, sftpPassword.c_str());
       ok = u && p;
     }
     if (ok) {
@@ -911,6 +947,7 @@ class SshSession {
     return sendPacket(pl_, w.n);
   }
 
+  // チャネルを開く（sessionを1本だけ許可）
   bool handleChannelOpen(const uint8_t* d, size_t len) {
     Rd r(d, len);
     r.u8();
@@ -945,6 +982,7 @@ class SshSession {
     return sendPacket(pl_, w.n);
   }
 
+  // チャネル要求の処理（subsystem "sftp" のみ許可）
   bool handleChannelRequest(const uint8_t* d, size_t len) {
     Rd r(d, len);
     r.u8();

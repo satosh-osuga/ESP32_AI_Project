@@ -35,11 +35,13 @@ struct SftpHandle {
 static SftpHandle sftpHandles[SFTP_MAX_HANDLES];
 static uint8_t* sftpOut = nullptr;
 
+// 応答用バッファを確保
 static bool sftpInit() {
   sftpOut = (uint8_t*)sshAlloc(SFTP_OUT_CAP);
   return sftpOut != nullptr;
 }
 
+// 開いているハンドルをすべて閉じる
 static void sftpReset() {
   for (int i = 0; i < SFTP_MAX_HANDLES; i++) {
     if (sftpHandles[i].used) sftpHandles[i].file.close();
@@ -48,6 +50,7 @@ static void sftpReset() {
 }
 
 // ========== パス操作 ==========
+// パスを正規化（"." ".." と重複スラッシュの除去）
 static String sftpNormalize(const String& path) {
   String out = "";
   int i = 0, n = path.length();
@@ -66,6 +69,7 @@ static String sftpNormalize(const String& path) {
   return out.length() > 0 ? out : "/";
 }
 
+// パスの末尾の名前だけを返す
 static String sftpBaseName(const char* name) {
   String s(name);
   int k = s.lastIndexOf('/');
@@ -79,6 +83,7 @@ struct SftpStat {
   time_t mtime;
 };
 
+// ファイル・フォルダの種別、サイズ、更新日時を取得
 static bool sftpStat(const String& path, SftpStat& st) {
   File f = FFat.open(path.c_str(), "r");
   if (!f) {
@@ -96,6 +101,7 @@ static bool sftpStat(const String& path, SftpStat& st) {
   return true;
 }
 
+// SFTP属性（サイズ・権限・日時）を書き込む
 static void putAttrs(Wr& w, bool isDir, uint64_t size, time_t mtime) {
   w.u32(ATTR_SIZE | ATTR_UIDGID | ATTR_PERMS | ATTR_TIME);
   w.u64(size);
@@ -106,6 +112,7 @@ static void putAttrs(Wr& w, bool isDir, uint64_t size, time_t mtime) {
   w.u32((uint32_t)mtime);
 }
 
+// 一覧用の ls -l 形式の文字列を作る
 static String sftpLongName(const String& name, bool isDir, uint64_t size, time_t mtime) {
   static const char* MON[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
   struct tm t;
@@ -117,12 +124,14 @@ static String sftpLongName(const String& name, bool isDir, uint64_t size, time_t
 }
 
 // ========== 応答 ==========
+// SFTPパケットの長さを確定してチャネルへ送信
 static bool sftpSend(SshSession& s, Wr& w) {
   if (w.err) return false;
   w.patchU32(0, (uint32_t)(w.n - 4));
   return s.sendChannelData(w.p, w.n);
 }
 
+// STATUS応答を送る
 static bool sftpStatus(SshSession& s, uint32_t id, uint32_t code, const char* msg = "") {
   Wr w(sftpOut, SFTP_OUT_CAP);
   w.u32(0);
@@ -140,6 +149,7 @@ static bool sftpFsError(SshSession& s, uint32_t id, const String& path) {
   return sftpStatus(s, id, sftpStat(path, st) ? FX_FAILURE : FX_NO_SUCH_FILE);
 }
 
+// HANDLE応答を送る
 static bool sftpHandleReply(SshSession& s, uint32_t id, int idx) {
   Wr w(sftpOut, SFTP_OUT_CAP);
   w.u32(0);
@@ -150,6 +160,7 @@ static bool sftpHandleReply(SshSession& s, uint32_t id, int idx) {
   return sftpSend(s, w);
 }
 
+// 空きハンドルの番号を返す（無ければ-1）
 static int sftpAllocHandle() {
   for (int i = 0; i < SFTP_MAX_HANDLES; i++) {
     if (!sftpHandles[i].used) return i;
@@ -157,6 +168,7 @@ static int sftpAllocHandle() {
   return -1;
 }
 
+// 要求内のハンドルから有効なハンドル情報を引く
 static SftpHandle* sftpFindHandle(Rd& r) {
   size_t len;
   const uint8_t* h = r.str(len);
@@ -189,12 +201,14 @@ static bool sftpParseAttrs(Rd& r, bool& hasMtime, time_t& mtime) {
   return !r.err;
 }
 
+// 更新日時を設定（非対応なら無視）
 static void sftpSetMtime(const String& path, time_t t) {
   struct utimbuf times = {t, t};
   utime((String(FFAT_MOUNT_POINT) + path).c_str(), &times);  // FATは2秒精度。非対応でも無視する
 }
 
 // ========== 各要求の処理 ==========
+// OPEN：フラグに応じたモードでファイルを開く
 static bool sftpOpen(SshSession& s, uint32_t id, Rd& r) {
   String path = sftpNormalize(r.strS());
   uint32_t pflags = r.u32();
@@ -228,6 +242,7 @@ static bool sftpOpen(SshSession& s, uint32_t id, Rd& r) {
   return sftpHandleReply(s, id, idx);
 }
 
+// OPENDIR：フォルダを開く
 static bool sftpOpenDir(SshSession& s, uint32_t id, Rd& r) {
   String path = sftpNormalize(r.strS());
   if (r.err) return sftpStatus(s, id, FX_BAD_MESSAGE);
@@ -245,6 +260,7 @@ static bool sftpOpenDir(SshSession& s, uint32_t id, Rd& r) {
   return sftpHandleReply(s, id, idx);
 }
 
+// READDIR：フォルダ内の項目を最大64件ずつ返す
 static bool sftpReadDir(SshSession& s, uint32_t id, Rd& r) {
   SftpHandle* h = sftpFindHandle(r);
   if (!h || !h->isDir) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
@@ -275,6 +291,7 @@ static bool sftpReadDir(SshSession& s, uint32_t id, Rd& r) {
   return sftpSend(s, w);
 }
 
+// READ：指定位置から読み出して返す
 static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   SftpHandle* h = sftpFindHandle(r);
   uint64_t off = r.u64();
@@ -296,6 +313,7 @@ static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   return s.sendChannelData(sftpOut, w.n);
 }
 
+// WRITE：指定位置へ書き込む
 static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   SftpHandle* h = sftpFindHandle(r);
   uint64_t off = r.u64();
@@ -308,6 +326,7 @@ static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   return sftpStatus(s, id, FX_OK);
 }
 
+// STAT系：ATTRS応答を返す
 static bool sftpStatReply(SshSession& s, uint32_t id, const String& path) {
   SftpStat st;
   if (!sftpStat(path, st)) return sftpStatus(s, id, FX_NO_SUCH_FILE);
@@ -319,6 +338,7 @@ static bool sftpStatReply(SshSession& s, uint32_t id, const String& path) {
   return sftpSend(s, w);
 }
 
+// REALPATH：正規化したパスを返す
 static bool sftpRealPath(SshSession& s, uint32_t id, Rd& r) {
   String path = sftpNormalize(r.strS());
   if (r.err) return sftpStatus(s, id, FX_BAD_MESSAGE);
@@ -333,6 +353,7 @@ static bool sftpRealPath(SshSession& s, uint32_t id, Rd& r) {
   return sftpSend(s, w);
 }
 
+// SFTP要求1件を種別ごとに処理
 static bool sftpProcess(SshSession& s, const uint8_t* d, size_t n) {
   Rd r(d, n);
   uint8_t type = r.u8();
