@@ -348,11 +348,6 @@ void setup() {
   Serial.printf("FATFS: %u KB used / %u KB total\n",
                 (unsigned)((FFat.totalBytes() - FFat.freeBytes()) / 1024),
                 (unsigned)(FFat.totalBytes() / 1024));
-  if (!ensureIndexFile()) {
-    Serial.println("Failed to create index.html");
-    fatalError = true;
-    return;
-  }
   loadIpConfig();  // ipconfig.txt からIP・認証情報を設定
 
   if (!sshInit(hostKeyFingerprint) || !session.allocBuffers() || !sftpInit()) {
@@ -364,6 +359,14 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
   startWiFi();
+
+  if (!ensureIndexFile()) {
+    Serial.println("Failed to create index.html");
+    fatalError = true;
+    return;
+  }
+
+
 }
 
 // メインループ
