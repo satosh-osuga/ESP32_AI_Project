@@ -106,3 +106,49 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 - IP・ユーザー名・パスワードは FATFS の `/ipconfig.txt` で変更できる（無ければ初期値で自動作成、編集後に再起動で反映）
 - SFTPで `/index.html` を上書きアップロードすれば、Webの表示内容を差し替えられる
 - LED: SFTPクライアント接続中も緑点滅
+
+## Project4 - ネットワーク音楽プレーヤー（PCM5102A / I2S）
+
+Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インターネット上のMP3をHTTP/HTTPSで取得し、PCM5102A DACでステレオ再生する。再生リスト（URL一覧）はFATFSの `/playlist.txt` で、SFTPで差し替えられる。
+
+### 配線（PCM5102Aモジュール）
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO5 |
+| LCK (LRCK) | GPIO6 |
+| DIN | GPIO7 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND（SCKをGNDに落とすと内蔵PLLでクロック生成） |
+| XSMT | 3.3V（ミュート解除） |
+
+ピンは `config.h` の `I2S_*_PIN` で変更できる（GPIO26〜37はPSRAM/Flashで使用、48はLED）。
+
+### セットアップ
+
+1. `Project4/config.example.h` を `Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
+2. Arduino IDE は Project3 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / `partitions.csv`）で書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
+3. SFTPで `/playlist.txt` を編集してアップロードする（初回起動時に雛形を自動作成）
+4. `http://192.168.1.226/` で再生状態の確認・操作ができる
+
+### プレイリスト（/playlist.txt）
+
+- 1行1URL（`http://` または `https://`）。`#` で始まる行と空行は無視。最大100曲、末尾まで再生したら先頭に戻る
+- SFTPでアップロードすると約2〜4秒後に自動で読み直し、先頭の曲から再生し直す（再起動不要）
+- HTTPSは証明書を検証しない（自己署名・期限切れでも接続する）。リダイレクトは追従する
+
+### 再生仕様
+
+- 対応形式: MP3（MPEG-1/2/2.5 Layer III、CBR/VBR、モノラルは両チャンネルに複製）。ID3v2タグは読み飛ばす
+- 受信バッファ128KB（PSRAM）。1/4溜まってから再生を開始し、10秒無受信・HTTPエラー・接続失敗の曲は5秒後に次へ進む
+- 再生は専用タスク（core 1）で動くため、Web/SFTP操作中も途切れにくい
+- 音量は0〜100（2乗カーブ、初期値60）
+
+### Web API
+
+`/api/status`（状態＋プレイヤー情報のJSON）、`/api/next`、`/api/prev`、`/api/pause`（再生/一時停止の切替）、`/api/volume?v=0-100`
+
+### 注意
+
+- FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
+- LED・SFTP・`/ipconfig.txt` は Project3 と同じ
