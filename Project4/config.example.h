@@ -34,9 +34,9 @@ const char* INDEX_FILE = "/index.html";  // 無ければ初期内容で自動作
 
 // ========== 音楽再生（PCM5102A / I2S） ==========
 // PCM5102Aモジュール側: SCK=GND, FLT=GND, DEMP=GND, FMT=GND, XSMT=3.3V
-const int I2S_BCLK_PIN = 5;                        // PCM5102A BCK
-const int I2S_LRCK_PIN = 6;                        // PCM5102A LRCK(LCK)
-const int I2S_DOUT_PIN = 7;                        // PCM5102A DIN
+const int I2S_BCLK_PIN = 4;                        // PCM5102A BCK
+const int I2S_LRCK_PIN = 5;                        // PCM5102A LRCK(LCK)
+const int I2S_DOUT_PIN = 6;                        // PCM5102A DIN
 const char* PLAYLIST_FILE = "/playlist.txt";       // プレイリスト（1行1URL、#はコメント。無ければ雛形を自動作成）
 const uint8_t DEFAULT_VOLUME = 60;                 // 初期音量 0-100
 const size_t STREAM_BUFFER_SIZE = 128 * 1024;      // 受信バッファ（PSRAMがあればPSRAMに確保）

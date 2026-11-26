@@ -115,9 +115,9 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 
 | PCM5102A | ESP32-S3 |
 |---|---|
-| BCK | GPIO5 |
-| LCK (LRCK) | GPIO6 |
-| DIN | GPIO7 |
+| BCK | GPIO4 |
+| LCK (LRCK) | GPIO5 |
+| DIN | GPIO6 |
 | VIN / GND | 3V3 / GND |
 | SCK, FLT, DEMP, FMT | GND（SCKをGNDに落とすと内蔵PLLでクロック生成） |
 | XSMT | 3.3V（ミュート解除） |
