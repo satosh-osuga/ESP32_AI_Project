@@ -151,4 +151,4 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 ### 注意
 
 - FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
-- LED・SFTP・`/ipconfig.txt` は Project3 と同じ
+- LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ。ただし `SshServer.h` の暗号処理は、esp32コア4.x（mbedTLS 4）でコンパイルできるようPSA Crypto APIに置き換えている
