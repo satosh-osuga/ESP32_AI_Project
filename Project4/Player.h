@@ -195,9 +195,13 @@ static bool playTrack(const String& url) {
     Serial.println("HTTP begin failed");
     return false;
   }
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+  // コア4.x以降は指定しないとHTTPS接続が拒否される（3.xは指定なしで検証なし）。begin()の後に呼ぶこと
+  http.setInsecure();
+#endif
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
-    Serial.printf("HTTP error %d: %s\n", code, url.c_str());
+    Serial.printf("HTTP error %d (%s): %s\n", code, HTTPClient::errorToString(code).c_str(), url.c_str());
     http.end();
     return false;
   }
