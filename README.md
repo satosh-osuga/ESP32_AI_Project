@@ -152,3 +152,53 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 
 - FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
 - LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ。ただし `SshServer.h` の暗号処理は、esp32コア4.x（mbedTLS 4）でコンパイルできるようPSA Crypto APIに置き換えている
+
+## Project5 - Wi-Fiスピーカー（PCM5102A / I2S）
+
+PCの再生音をWi-Fi（TCP）で受け取り、PCM5102A DACで鳴らす。ESP32-S3はBluetooth Classic（A2DP）に対応していないため、BluetoothではなくWi-Fiを使う。
+
+### 配線（PCM5102Aモジュール）
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO5 |
+| LCK (LRCK) | GPIO6 |
+| DIN | GPIO7 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND |
+| XSMT | 3.3V（ミュート解除） |
+
+### セットアップ
+
+1. `Project5/config.example.h` を `Project5/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.227）
+2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI にして書き込む
+
+### PCの音を鳴らす（Windows）
+
+```
+powershell -ExecutionPolicy Bypass -File Project5\send-audio.ps1 -HostName 192.168.1.227
+```
+
+- 既定の再生デバイスの音を取り込んで送る（追加インストール不要）。停止は Ctrl+C。既定の再生デバイスを変えたときは起動し直す
+- PC側のスピーカーからも同じ音が出る
+- 切断されたときは3秒後に自動で再接続する
+
+### 受信仕様
+
+- TCPポート5000に、ヘッダなしの生PCM（48000Hz / 16bit LE / ステレオ）を送る
+- 接続は1つだけで、新しい接続が来たら切り替える。認証・暗号化はないので、信頼できるLAN内で使う
+- 約100ms溜まってから再生する
+
+### 音量・状態
+
+`http://192.168.1.227/` で状態表示と音量（0〜100、初期値60）の操作ができる。APIは `/api/status`、`/api/volume?v=0-100`
+
+### LED（WS2812 / GPIO48）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・接続待ち | 青点滅 |
+| 音声の送信元が接続中 | 緑点滅 |
+| エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
