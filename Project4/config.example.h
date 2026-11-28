@@ -50,9 +50,8 @@ const uint8_t LED_BRIGHTNESS = 32;                // 0-255（255は非常に眩�
 const unsigned long LED_BLINK_INTERVAL_MS = 500;  // 点滅間隔
 
 // ========== 状態表示LED（白色、HIGHで点灯） ==========
-// GPIO19/20はUSB(D-/D+)と兼用。使用中はUSB端子での通信ができないため、UART端子を使う
-const int PLAY_LED_PIN = 19;                      // 音楽再生中に点滅（間隔はLED_BLINK_INTERVAL_MS）
-const int WIFI_LED_PIN = 20;                      // WiFi接続中は点灯
+const int PLAY_LED_PIN = 1;                       // 音楽再生中に点滅（間隔はLED_BLINK_INTERVAL_MS）
+const int WIFI_LED_PIN = 2;                       // WiFi接続中は点灯
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";

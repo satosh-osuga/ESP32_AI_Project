@@ -135,12 +135,10 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 
 | LED | ピン | 表示 |
 |---|---|---|
-| 再生中 | GPIO19 | 再生中は点滅（500ms点灯・500ms消灯）。停止・一時停止・読み込み中は消灯 |
-| WiFi | GPIO20 | WiFi接続中は点灯、それ以外は消灯 |
+| 再生中 | GPIO1 | 再生中は点滅（500ms点灯・500ms消灯）。停止・一時停止・読み込み中は消灯 |
+| WiFi | GPIO2 | WiFi接続中は点灯、それ以外は消灯 |
 
 配線: GPIO → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GND。
-
-**注意**: GPIO19/20はUSB（D-/D+）と兼用のため、書き込みとシリアルモニタはUART端子を使い、Arduino IDEの「USB CDC On Boot」は Disabled にする。
 
 ### プレイリスト（/playlist.txt）
 
