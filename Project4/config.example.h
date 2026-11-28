@@ -49,9 +49,12 @@ const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38
 const uint8_t LED_BRIGHTNESS = 32;                // 0-255（255は非常に眩しい）
 const unsigned long LED_BLINK_INTERVAL_MS = 500;  // 点滅間隔
 
-// ========== 状態表示LED（白色、HIGHで点灯） ==========
+// ========== 状態表示LED（白色、LOWで点灯） ==========
+// 配線: 3.3V → 抵抗 → LED → GPIO
 const int PLAY_LED_PIN = 1;                       // 音楽再生中に点滅（間隔はLED_BLINK_INTERVAL_MS）
 const int WIFI_LED_PIN = 2;                       // WiFi接続中は点灯
+const uint8_t STATUS_LED_ON = LOW;                // 点灯するときの出力レベル
+const uint8_t STATUS_LED_OFF = HIGH;              // 消灯するときの出力レベル
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";

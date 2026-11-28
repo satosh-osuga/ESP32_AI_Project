@@ -105,8 +105,8 @@ void blinkLed(uint8_t r, uint8_t g, uint8_t b) {
 // 白色LED：再生中は点滅、WiFi接続中は点灯
 void updateStatusLeds() {
   bool blinkOn = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
-  digitalWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING && blinkOn ? HIGH : LOW);
-  digitalWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? HIGH : LOW);
+  digitalWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING && blinkOn ? STATUS_LED_ON : STATUS_LED_OFF);
+  digitalWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? STATUS_LED_ON : STATUS_LED_OFF);
 }
 
 // 現在の状態に応じたLED表示を更新
@@ -384,8 +384,8 @@ void setup() {
   writeLed(0, 0, 0);  // 初期状態：黒
   pinMode(PLAY_LED_PIN, OUTPUT);
   pinMode(WIFI_LED_PIN, OUTPUT);
-  digitalWrite(PLAY_LED_PIN, LOW);
-  digitalWrite(WIFI_LED_PIN, LOW);
+  digitalWrite(PLAY_LED_PIN, STATUS_LED_OFF);
+  digitalWrite(WIFI_LED_PIN, STATUS_LED_OFF);
   delay(500);
 
   Serial.println();

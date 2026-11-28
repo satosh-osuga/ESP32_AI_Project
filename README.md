@@ -138,7 +138,7 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 | 再生中 | GPIO1 | 再生中は点滅（500ms点灯・500ms消灯）。停止・一時停止・読み込み中は消灯 |
 | WiFi | GPIO2 | WiFi接続中は点灯、それ以外は消灯 |
 
-配線: GPIO → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GND。
+配線: 3.3V → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GPIO。GPIOがLOWで点灯する。
 
 ### プレイリスト（/playlist.txt）
 
