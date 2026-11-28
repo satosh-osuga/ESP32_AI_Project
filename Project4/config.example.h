@@ -56,6 +56,16 @@ const int WIFI_LED_PIN = 2;                       // WiFi接続中は点灯
 const uint8_t STATUS_LED_ON = LOW;                // 点灯するときの出力レベル
 const uint8_t STATUS_LED_OFF = HIGH;              // 消灯するときの出力レベル
 
+// ========== 操作スイッチ（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
+// GPIO35〜37はOPI PSRAMが使用するため使えない
+const uint8_t SW_VOL_DOWN_PIN = 15;               // 音量下げ
+const uint8_t SW_VOL_UP_PIN = 16;                 // 音量上げ
+const uint8_t SW_PLAY_PIN = 17;                   // 再生/一時停止
+const int SW_VOLUME_STEP = 5;                     // 1回の音量変化
+const unsigned long SW_DEBOUNCE_MS = 30;          // チャタリング除去時間
+const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が始まるまで
+const unsigned long SW_REPEAT_INTERVAL_MS = 200;  // 連続入力の間隔
+
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";
 const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";

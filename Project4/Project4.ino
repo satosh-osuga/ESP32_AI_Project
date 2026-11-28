@@ -8,6 +8,7 @@
 #include "SshServer.h"
 #include "Sftp.h"
 #include "Player.h"
+#include "Buttons.h"
 
 // ========== 状態 ==========
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -386,6 +387,7 @@ void setup() {
   pinMode(WIFI_LED_PIN, OUTPUT);
   digitalWrite(PLAY_LED_PIN, STATUS_LED_OFF);
   digitalWrite(WIFI_LED_PIN, STATUS_LED_OFF);
+  buttonsInit();
   delay(500);
 
   Serial.println();
@@ -433,6 +435,7 @@ void loop() {
   handleWiFi();
   reportTimeSync();
   playerPoll();
+  buttonsPoll();
   if (serverStarted) server.handleClient();
   if (wifiPhase == WIFI_PHASE_CONNECTED) handleSftp();
   delay(1);
