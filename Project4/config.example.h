@@ -59,8 +59,8 @@ const uint8_t STATUS_LED_OFF = HIGH;              // 消灯するときの出力
 // ========== 操作スイッチ（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
 // GPIO35〜37はOPI PSRAMが使用するため使えない
 const uint8_t SW_VOL_DOWN_PIN = 15;               // 音量下げ
-const uint8_t SW_VOL_UP_PIN = 16;                 // 音量上げ
-const uint8_t SW_PLAY_PIN = 17;                   // 再生/一時停止
+const uint8_t SW_VOL_UP_PIN = 17;                 // 音量上げ
+const uint8_t SW_PLAY_PIN = 16;                   // 再生/一時停止
 const int SW_VOLUME_STEP = 5;                     // 1回の音量変化
 const unsigned long SW_DEBOUNCE_MS = 30;          // チャタリング除去時間
 const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が始まるまで
