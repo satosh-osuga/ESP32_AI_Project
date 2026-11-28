@@ -43,7 +43,7 @@ static volatile uint8_t playerVolume = DEFAULT_VOLUME;
 static volatile uint32_t playerRate = 0;
 static volatile uint8_t playerChannels = 0;
 
-// プレイリスト更新の監視（サイズ+更新時刻。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
+// プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
 static String pendingSig = "";
 static unsigned long lastPlaylistCheckMs = 0;
@@ -66,13 +66,21 @@ bool ensurePlaylistFile() {
   return true;
 }
 
-// ファイルの状態を表す文字列
+// ファイルの状態を表す文字列（サイズ+内容のハッシュ）
+// 更新時刻は使わない：getLastWrite()の値はタイムゾーン設定で変わるため、NTP開始時に誤検知する
 static String playlistSignature() {
   File f = FFat.open(PLAYLIST_FILE, "r");
   if (!f) return "";
-  String sig = String((unsigned long)f.size()) + ":" + String((unsigned long)f.getLastWrite());
+  uint32_t hash = 2166136261u;  // FNV-1a
+  size_t size = 0;
+  uint8_t buf[256];
+  int n;
+  while ((n = f.read(buf, sizeof(buf))) > 0) {
+    for (int i = 0; i < n; i++) hash = (hash ^ buf[i]) * 16777619u;
+    size += n;
+  }
   f.close();
-  return sig;
+  return String((unsigned long)size) + ":" + String((unsigned long)hash, HEX);
 }
 
 // プレイリストを読み込んで差し替える
