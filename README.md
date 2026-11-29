@@ -221,3 +221,29 @@ powershell -ExecutionPolicy Bypass -File Project5\send-audio.ps1 -HostName 192.1
 | WiFi接続済み・接続待ち | 青点滅 |
 | 音声の送信元が接続中 | 緑点滅 |
 | エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+## Project6 - ネットワーク音楽プレーヤー（スイッチ割り込み版）
+
+Project4 から派生。配線・プレイリスト・Web API・LEDは Project4 と同じで、操作スイッチの処理をポーリングから割り込みに変更した。
+
+### セットアップ
+
+1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.228。FATFSに `/ipconfig.txt` が残っている場合はそちらのIPが使われる）
+2. Arduino IDE は Project4 と同じ設定で書き込む
+
+### スイッチ処理
+
+- GPIO割り込み（両エッジ）で専用タスク（core 1、優先度6）を起こし、タスク側でチャタリング除去（30ms）と長押しの連続入力を処理する。割り込みハンドラは通知だけを行う
+- メインループがWeb/SFTPの処理で止まっている間もスイッチが反応する
+
+### LAN内のファイルサーバーの再生
+
+HTTP/HTTPSで公開されていれば、LAN内のサーバーのMP3も `/playlist.txt` にURLを書いて再生できる。
+
+```
+http://192.168.1.10:8000/01%20-%20Little%20Sunflower.mp3
+```
+
+- URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコードで書く
+- 試すだけなら、PCで `python -m http.server 8000 --directory <MP3のフォルダ>` を実行する（Windowsファイアウォールで受信の許可が必要）
+- SMB（Windows共有・NASの共有フォルダ）、FTP、SFTP、DLNAでの取得には対応していない
