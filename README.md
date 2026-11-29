@@ -230,7 +230,11 @@ Project4 から派生。配線・LED・SFTPの使い方は Project4 と同じ。
 
 1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.228。FATFSに `/ipconfig.txt` が残っている場合はそちらのIPが使われる）
 2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）
-3. FATFSに以前のプロジェクトの `/index.html` が残っている場合は、SFTPで削除して再起動する（再読み込みボタンとエラー表示のある画面が作られる）
+3. FATFSに以前の `/index.html` が残っている場合は、SFTPで削除して再起動する（新しい画面が作られる）
+
+### Web画面
+
+`http://<プレーヤーのIP>/` で、曲名・再生状態・NASの状態を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
 
 ### NASの設定（/nas.txt）
 

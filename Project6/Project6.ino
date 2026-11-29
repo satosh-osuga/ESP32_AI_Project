@@ -9,6 +9,7 @@
 #include "Sftp.h"
 #include "Player.h"
 #include "Buttons.h"
+#include "IndexHtml.h"
 
 // ========== 状態 ==========
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -170,60 +171,6 @@ String currentTimeString() {
 }
 
 // ========== FATFS（index.html） ==========
-// /index.html の初期内容。ページ内のJavaScriptが /api/status から状態を取得して表示する
-const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32-S3 Player</title>
-</head>
-<body>
-<h1>ESP32-S3 Music Player</h1>
-<p>状態: <span id="state">-</span> (<span id="idx">-</span>/<span id="count">-</span>)</p>
-<p>曲: <span id="url">-</span></p>
-<p>形式: <span id="fmt">-</span></p>
-<p>取得元: <span id="src">-</span> <span id="err"></span></p>
-<p>
-  <button onclick="api('/api/prev')">&#9198; 前</button>
-  <button onclick="api('/api/pause')">&#9199; 再生/一時停止</button>
-  <button onclick="api('/api/next')">&#9197; 次</button>
-  <button onclick="api('/api/rescan')">&#128260; 再読み込み</button>
-</p>
-<p>音量: <input id="vol" type="range" min="0" max="100" oninput="api('/api/volume?v=' + this.value)"> <span id="volv">-</span></p>
-<hr>
-<p>時刻: <span id="time">-</span> / IP: <span id="ip">-</span> / RSSI: <span id="rssi">-</span> dBm / 稼働: <span id="up">-</span> s / 空きヒープ: <span id="heap">-</span></p>
-<script>
-const $ = id => document.getElementById(id);
-let dragging = false;
-$('vol').addEventListener('pointerdown', () => dragging = true);
-$('vol').addEventListener('pointerup', () => dragging = false);
-function show(d) {
-  $('time').textContent = d.time || '(時刻未同期)';
-  $('ip').textContent = d.ip;
-  $('rssi').textContent = d.rssi;
-  $('up').textContent = d.uptime_s;
-  $('heap').textContent = d.free_heap;
-  const p = d.player;
-  $('state').textContent = p.state;
-  $('idx').textContent = p.index;
-  $('count').textContent = p.count;
-  $('url').textContent = p.url || '(プレイリストが空です。/nas.txt か /playlist.txt をSFTPで更新してください)';
-  $('src').textContent = p.source == 'nas' ? 'NAS' : 'playlist.txt';
-  $('err').textContent = p.error;
-  $('fmt').textContent = p.rate ? p.rate + ' Hz / ' + (p.channels == 1 ? 'モノラル' : 'ステレオ') : '-';
-  if (!dragging) $('vol').value = p.volume;
-  $('volv').textContent = p.volume;
-}
-async function api(path) {
-  try { show(await (await fetch(path)).json()); } catch (e) {}
-}
-setInterval(() => api('/api/status'), 1000);
-api('/api/status');
-</script>
-</body>
-</html>
-)HTML";
 
 // /index.html が無ければ初期内容で作成する
 bool ensureIndexFile() {
