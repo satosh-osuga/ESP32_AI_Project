@@ -48,6 +48,8 @@ static volatile uint32_t playerRate = 0;
 static volatile uint8_t playerChannels = 0;
 
 static volatile bool nasMode = false;                  // true: NAS、false: playlist.txt
+static volatile bool nasFallback = false;              // NASに接続できず playlist.txt で代替中
+static volatile bool reqListReload = false;            // 代替中の playlist.txt 読み直し
 static bool scanOk = false;                            // 直近のNAS列挙が成功したか
 static unsigned long lastScanMs = 0;
 
@@ -132,6 +134,8 @@ static void setPlayerError(const String& error) {
 static void loadSource() {
   nasDisconnect();
   loadNasConfig();
+  nasFailCount = 0;
+  nasFallback = false;
   nasMode = nasConfig.enabled();
 
   // 列挙中は空にしておく
@@ -178,6 +182,38 @@ static void refreshNasList(int& cur) {
   setPlaylist(list);
 }
 
+// NASの失敗が続いたら playlist.txt の再生に切り替える（曲と曲の間で呼ぶ）。
+// playlist.txt に曲が無ければ切り替えず、NASへの接続を試し続ける
+static void checkNasFallback(int& cur) {
+  if (!nasMode || nasFailCount < NAS_MAX_FAILURES) return;
+  std::vector<String> list;
+  readPlaylistFile(list);
+  if (list.empty()) {
+    setPlayerError(nasLastError + " / playlist.txt に曲が無いためNASへの接続を続けます");
+    return;
+  }
+  Serial.printf("NAS unavailable (%d failures). Playing playlist.txt instead\n", nasFailCount);
+  nasDisconnect();
+  setPlayerError("NASに接続できないため playlist.txt を再生中: " + nasLastError);
+  setPlaylist(list);
+  nasFallback = true;  // LED表示が途切れないよう、nasModeより先に設定する
+  nasMode = false;
+  cur = -1;
+}
+
+// 代替中に playlist.txt が更新されたら読み直す（NASへは再接続しない）
+static void reloadFallbackList(int& cur) {
+  std::vector<String> list;
+  readPlaylistFile(list);
+  Serial.printf("Playlist reloaded (fallback): %u entries\n", (unsigned)list.size());
+  setPlaylist(list);
+  cur = -1;
+}
+
+// LED表示用の状態
+bool playerNasError() { return nasMode && nasFailCount > 0; }  // NASに接続できず再試行中
+bool playerNasFallback() { return nasFallback; }               // playlist.txt で代替中
+
 // メインループから定期的に呼ぶ：プレイリスト・NAS設定の更新を検知して読み直しを依頼する
 void playerPoll() {
   if (millis() - lastPlaylistCheckMs < PLAYLIST_CHECK_INTERVAL_MS) return;
@@ -188,8 +224,12 @@ void playerPoll() {
     return;
   }
   if (sig == pendingSig) {  // 前回確認時と同じ＝書き込み完了とみなす
+    // 署名は "playlist.txt/nas.txt"
+    bool nasChanged = sig.substring(sig.indexOf('/')) != lastLoadedSig.substring(lastLoadedSig.indexOf('/'));
     lastLoadedSig = sig;
-    reqReload = true;
+    if (nasChanged || (!nasMode && !nasFallback)) reqReload = true;
+    else if (nasFallback) reqListReload = true;
+    // NASを使用中の playlist.txt の更新は、代替に切り替えるときに読む
   } else {
     pendingSig = sig;
   }
@@ -243,6 +283,8 @@ String playerStatusJson() {
   s += ",\"url\":\"" + jsonEscape(url) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
+  s += ",\"nas\":\"" + String(nasFallback ? "fallback" : !nasMode ? "off" : nasFailCount > 0 ? "error" : "ok") + "\"";
+  s += ",\"nas_failures\":" + String(nasFailCount);
   s += ",\"rate\":" + String((unsigned long)playerRate);
   s += ",\"channels\":" + String(playerChannels);
   s += ",\"volume\":" + String(playerVolume) + "}";
@@ -321,7 +363,7 @@ private:
 };
 
 // ========== 再生 ==========
-static bool abortRequested() { return reqReload || reqNext || reqPrev; }
+static bool abortRequested() { return reqReload || reqListReload || reqNext || reqPrev; }
 
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す
 static bool decodeStream(AudioSource& src) {
@@ -471,11 +513,16 @@ static void playerTask(void*) {
       reqReload = false;
       reqNext = false;
       reqPrev = false;
+      reqListReload = false;
       loadSource();
       cur = -1;
+    } else if (reqListReload) {
+      reqListReload = false;
+      if (nasFallback) reloadFallbackList(cur);
     } else {
       refreshNasList(cur);
     }
+    checkNasFallback(cur);
 
     // 次に再生する曲を決める
     String url;

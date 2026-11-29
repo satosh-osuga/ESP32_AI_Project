@@ -117,6 +117,10 @@ void updateLed() {
     blinkLed(255, 80, 0);  // オレンジ点滅：エラー
   } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
     blinkLed(255, 0, 0);   // 赤点滅：WiFi接続中
+  } else if (playerNasError()) {
+    blinkLed(255, 0, 255);  // 紫点滅：NASに接続できず再試行中
+  } else if (playerNasFallback()) {
+    writeLed(255, 0, 255);  // 紫点灯：NASに接続できず playlist.txt で再生中
   } else if (session.active() || (lastRequestMs != 0 && millis() - lastRequestMs < CLIENT_ACTIVE_MS)) {
     blinkLed(0, 255, 0);   // 緑点滅：SFTPクライアント接続中、またはWebアクセス中
   } else {

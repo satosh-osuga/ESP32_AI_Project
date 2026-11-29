@@ -23,6 +23,7 @@ struct NasConfig {
 static NasConfig nasConfig;
 static struct smb2_context* nasCtx = nullptr;
 static String nasLastError;  // 再生タスク内でのみ使う
+static volatile int nasFailCount = 0;  // 連続して失敗した回数（成功で0に戻る。LED表示でも参照する）
 
 // ========== 設定ファイル（NAS_CONFIG_FILE） ==========
 // 無ければ config.h の初期値で作成する
@@ -93,7 +94,9 @@ static bool nasConnect() {
   smb2_set_timeout(nasCtx, NAS_TIMEOUT_S);
   if (smb2_connect_share(nasCtx, nasConfig.server.c_str(), nasConfig.share.c_str(), user) != 0) {
     nasLastError = String("SMB connect failed: ") + smb2_get_error(nasCtx);
-    Serial.println(nasLastError);
+    nasLastError.trim();
+    nasFailCount = nasFailCount + 1;
+    Serial.printf("%s (failure %d)\n", nasLastError.c_str(), nasFailCount);
     nasDisconnect();
     return false;
   }
@@ -145,9 +148,11 @@ static bool nasScan(std::vector<String>& out) {
   if (!nasConnect()) return false;
   nasLastError = "";
   if (!scanDir(nasConfig.folder, 0, out)) {
+    nasFailCount = nasFailCount + 1;  // 接続はできてもフォルダが読めない場合も数える
     nasDisconnect();
     return false;
   }
+  nasFailCount = 0;
   std::sort(out.begin(), out.end(), [](const String& a, const String& b) {
     return strcasecmp(a.c_str(), b.c_str()) < 0;
   });
@@ -178,6 +183,7 @@ public:
     uint32_t maxRead = smb2_get_max_read_size(nasCtx);
     chunkMax = maxRead < SMB_CHUNK_SIZE ? maxRead : SMB_CHUNK_SIZE;
     nasLastError = "";
+    nasFailCount = 0;
     return true;
   }
 

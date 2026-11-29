@@ -254,11 +254,26 @@ PASSWORD=your_password
 - `FOLDER` 以下のMP3（サブフォルダは4階層まで、最大500曲）をパスの名前順（大文字小文字を区別しない）で再生し、末尾まで来たら先頭に戻る
 - `.` `@` `#` `$` で始まる名前（隠しファイル、`@eaDir`、`#recycle` など）は除く
 - 起動時、`nas.txt` の更新時、Webの「再読み込み」で列挙して先頭から再生する。ほかに約10分ごとに曲の切れ目で列挙し直し、続きから再生する
-- NASに接続できないときは10秒ごとに再試行し、Web画面にエラーを表示する
+
+### NASに接続できないとき
+
+- 10秒ごとに再試行し、Web画面にエラーと理由を表示する
+- 失敗が連続10回（`NAS_MAX_FAILURES`）になると `playlist.txt` の再生に切り替える。接続タイムアウトの場合、切り替わるまで約3〜4分かかる。タイムアウト以外の失敗（認証エラー、共有名やフォルダの誤りなど）も数える
+- `playlist.txt` に曲が無いときは切り替えず、再試行を続ける
+- 切り替え後は自動ではNASに戻らない。Webの「再読み込み」、`nas.txt` の更新、再起動のいずれかでNASに接続し直す
+
+LED（WS2812）には Project4 の表示に加えて次を表示する。
+
+| 状態 | 表示 |
+|---|---|
+| NASに接続できず再試行中 | 紫点滅 |
+| NASに接続できず `playlist.txt` で再生中 | 紫点灯 |
+
+`SMB connect failed: Timeout expired and no connection exists` は、NASのTCPポート445に10秒以内に接続できなかったことを示す。`SERVER` のIPアドレス、NASの電源とSMBサービス、同じLANにあるか、NASのファイアウォールを確認する。
 
 ### Web API
 
-Project4 のAPIに `/api/rescan`（読み直して先頭から再生）を追加。`/api/status` の `player` に `source`（`nas` / `list`）と `error` を追加。
+Project4 のAPIに `/api/rescan`（読み直して先頭から再生）を追加。`/api/status` の `player` に `source`（`nas` / `list`）、`error`、`nas`（`off` / `ok` / `error` / `fallback`）、`nas_failures` を追加。
 
 ### ライブラリ
 
