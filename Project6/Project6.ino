@@ -219,6 +219,15 @@ void handleRescan() { lastRequestMs = millis(); playerRescan(); sendStatus(); }
 void handleNext() { lastRequestMs = millis(); playerNext(); sendStatus(); }
 void handlePrev() { lastRequestMs = millis(); playerPrev(); sendStatus(); }
 void handlePause() { lastRequestMs = millis(); playerTogglePause(); sendStatus(); }
+// "/api/folders" : フォルダー一覧、"/api/folder?i=N" "/api/prevfolder" "/api/nextfolder" : フォルダー移動
+void handleFolders() { lastRequestMs = millis(); server.send(200, "application/json", playerFoldersJson()); }
+void handlePrevFolder() { lastRequestMs = millis(); playerStepFolder(-1); sendStatus(); }
+void handleNextFolder() { lastRequestMs = millis(); playerStepFolder(1); sendStatus(); }
+void handleFolder() {
+  lastRequestMs = millis();
+  if (server.hasArg("i")) playerSelectFolder(server.arg("i").toInt());
+  sendStatus();
+}
 void handleVolume() {
   lastRequestMs = millis();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
@@ -240,6 +249,10 @@ void startWebServer() {
   server.on("/api/prev", HTTP_GET, handlePrev);
   server.on("/api/pause", HTTP_GET, handlePause);
   server.on("/api/rescan", HTTP_GET, handleRescan);
+  server.on("/api/folders", HTTP_GET, handleFolders);
+  server.on("/api/folder", HTTP_GET, handleFolder);
+  server.on("/api/prevfolder", HTTP_GET, handlePrevFolder);
+  server.on("/api/nextfolder", HTTP_GET, handleNextFolder);
   server.on("/api/volume", HTTP_GET, handleVolume);
   server.onNotFound(handleNotFound);
   server.begin();

@@ -59,6 +59,16 @@ button svg{width:24px;height:24px;fill:currentColor}
 input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:6px;border-radius:99px;background:linear-gradient(90deg,var(--a),var(--b)) 0/var(--p,60%) 100% no-repeat,rgba(255,255,255,.12)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;cursor:pointer}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;cursor:pointer}
+.folders{margin-top:20px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border-bottom:1px solid var(--line)}
+.fhead span{font-size:12px;color:var(--dim);text-align:center}
+.fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 12px;font:inherit;font-size:12px}
+#flist{list-style:none;max-height:210px;overflow-y:auto;position:relative}
+#flist button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
+#flist button:hover{background:var(--card)}
+#flist button span{overflow-wrap:anywhere;min-width:0}
+#flist small{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+#flist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
@@ -94,7 +104,16 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <span id="volv">-</span>
   </div>
 
-  <button class="rescan" onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
+  <section class="folders" aria-label="フォルダー">
+    <div class="fhead">
+      <button onclick="api('/api/prevfolder')">&#9664; 前フォルダー</button>
+      <span id="fpos">フォルダー -</span>
+      <button onclick="api('/api/nextfolder')">次フォルダー &#9654;</button>
+    </div>
+    <ul id="flist"></ul>
+  </section>
+
+  <button class="rescan"onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
 
   <footer>
     <div>時刻<b id="time">-</b></div>
@@ -146,8 +165,56 @@ function showError(text) {
   $('err').style.display = text ? 'block' : 'none';
 }
 
+// フォルダー一覧：list_ver が変わったときだけ取得し直す
+let listVer = null, loadingVer = null, curFolder = -1, folderCount = 0;
+
+function folderLabel(name) {
+  if (!/^https?:/i.test(name)) return name;
+  const s = name.replace(/^https?:\/\//i, '');
+  try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+
+function markFolder(index) {
+  const changed = index != curFolder;
+  curFolder = index;
+  $('fpos').textContent = 'フォルダー ' + (index < 0 ? '-' : index + 1) + ' / ' + folderCount;
+  const list = $('flist');
+  [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', i == index));
+  // 曲が別のフォルダーに移ったら、一覧の中だけをスクロールする
+  const li = list.children[index];
+  if (changed && li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+}
+
+async function loadFolders(ver) {
+  if (loadingVer === ver) return;
+  loadingVer = ver;
+  try {
+    const d = await (await fetch('/api/folders')).json();
+    folderCount = d.folders.length;
+    $('flist').replaceChildren(...d.folders.map((f, i) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const name = document.createElement('span'), count = document.createElement('small');
+      name.textContent = folderLabel(f.name);
+      count.textContent = f.tracks + '曲';
+      b.append(name, count);
+      b.onclick = () => api('/api/folder?i=' + i);
+      li.append(b);
+      return li;
+    }));
+    listVer = d.ver;
+    const index = curFolder;
+    curFolder = -1;
+    markFolder(index);
+  } catch (e) {
+  } finally {
+    loadingVer = null;
+  }
+}
+
 function show(d) {
   const p = d.player;
+  if (p.list_ver !== listVer) { curFolder = p.folder; loadFolders(p.list_ver); }
+  else markFolder(p.folder);
   const playing = p.state == 'playing';
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');

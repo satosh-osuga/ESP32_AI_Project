@@ -142,6 +142,17 @@ static bool scanDir(const String& path, int depth, std::vector<String>& out) {
   return true;
 }
 
+// フォルダー部分を比べ、同じならファイル名を比べる（大文字小文字を区別しない）
+static bool comparePaths(const String& a, const String& b) {
+  int slashA = a.lastIndexOf('/'), slashB = b.lastIndexOf('/');
+  String dirA = slashA < 0 ? String() : a.substring(0, slashA);
+  String dirB = slashB < 0 ? String() : b.substring(0, slashB);
+  int c = strcasecmp(dirA.c_str(), dirB.c_str());
+  if (c == 0) c = strcmp(dirA.c_str(), dirB.c_str());  // 大文字小文字だけが違うフォルダーを混ぜない
+  if (c == 0) c = strcasecmp(a.c_str() + slashA + 1, b.c_str() + slashB + 1);
+  return c < 0;
+}
+
 // 設定フォルダ以下のMP3を名前順で列挙する
 static bool nasScan(std::vector<String>& out) {
   nasDisconnect();  // 長時間使っていない接続は切れていることがあるので、つなぎ直す
@@ -153,9 +164,8 @@ static bool nasScan(std::vector<String>& out) {
     return false;
   }
   nasFailCount = 0;
-  std::sort(out.begin(), out.end(), [](const String& a, const String& b) {
-    return strcasecmp(a.c_str(), b.c_str()) < 0;
-  });
+  // フォルダーごとにまとまるよう、フォルダー、ファイル名の順で並べる
+  std::sort(out.begin(), out.end(), comparePaths);
   Serial.printf("NAS scan: %u MP3 files\n", (unsigned)out.size());
   return true;
 }

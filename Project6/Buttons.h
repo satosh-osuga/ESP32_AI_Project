@@ -1,7 +1,7 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
-// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止
+// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
@@ -11,7 +11,8 @@
 
 struct Button {
   uint8_t pin;
-  bool repeat;                 // 長押しで連続入力するか
+  bool canRepeat;              // 長押しで連続入力するボタンか
+  bool repeat;                 // 今の押下で連続入力するか
   bool pressed;                // チャタリング除去後の状態（true=押下）
   bool settling;               // エッジを検出し、安定待ちの状態
   unsigned long changedMs;     // 最後にエッジを検出した時刻
@@ -19,9 +20,11 @@ struct Button {
 };
 
 static Button buttons[] = {
-  { SW_VOL_DOWN_PIN, true, false, false, 0, 0 },
-  { SW_VOL_UP_PIN, true, false, false, 0, 0 },
-  { SW_PLAY_PIN, false, false, false, 0, 0 },
+  { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
+  { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
+  { SW_PLAY_PIN, false, false, false, false, 0, 0 },
+  { SW_PREV_FOLDER_PIN, false, false, false, false, 0, 0 },
+  { SW_NEXT_FOLDER_PIN, false, false, false, false, 0, 0 },
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
@@ -36,6 +39,11 @@ static void IRAM_ATTR buttonIsr(void* arg) {
 
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
+  if (pin == SW_PREV_FOLDER_PIN || pin == SW_NEXT_FOLDER_PIN) {
+    playerStepFolder(pin == SW_NEXT_FOLDER_PIN ? 1 : -1);
+    Serial.println(pin == SW_NEXT_FOLDER_PIN ? "SW: next folder" : "SW: previous folder");
+    return;
+  }
   if (pin == SW_PLAY_PIN) {
     playerTogglePause();
     Serial.println(playerPaused ? "SW: pause" : "SW: play");
@@ -57,7 +65,7 @@ static void updateButton(Button& b, unsigned long now) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
         onButton(b.pin);
       } else {
-        b.repeat = (b.pin != SW_PLAY_PIN);
+        b.repeat = b.canRepeat;
       }
       return;
     }
@@ -105,7 +113,7 @@ bool buttonsInit() {
   delay(5);  // プルアップで電位が安定するのを待つ
   for (Button& b : buttons) {
     b.pressed = digitalRead(b.pin) == LOW;
-    b.repeat = b.repeat && !b.pressed;
+    b.repeat = b.canRepeat && !b.pressed;
   }
   if (xTaskCreatePinnedToCore(buttonTask, "buttons", SW_TASK_STACK, nullptr, SW_TASK_PRIORITY,
                               &buttonTaskHandle, 1) != pdPASS) {

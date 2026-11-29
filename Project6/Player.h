@@ -38,6 +38,18 @@ static String currentUrl;                              // playerMutexで保護
 static int currentIndex = -1;                          // playerMutexで保護
 static String playerError;                             // playerMutexで保護
 
+// プレイリスト内で同じフォルダーの曲が連続する範囲を、1つのフォルダーとして扱う
+struct Folder {
+  String name;    // 表示名
+  int start;      // 先頭の曲の位置
+  int count;      // 曲数
+};
+static std::vector<Folder> folders;                    // playerMutexで保護
+static uint32_t listVersion = 0;                       // playerMutexで保護。一覧が変わるたびに増やす
+static portMUX_TYPE folderMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int reqFolder = -1;                    // 選択されたフォルダー（-1なし）。folderMuxで保護
+static volatile int reqFolderStep = 0;                 // 前後のフォルダーへの移動量。folderMuxで保護
+
 static volatile PlayerState playerState = PLAYER_IDLE;
 static volatile bool reqReload = true;                 // 設定・プレイリストの読み直し → 先頭から再生
 static volatile bool reqNext = false;
@@ -118,10 +130,57 @@ static void readPlaylistFile(std::vector<String>& list) {
   f.close();
 }
 
+// パスまたはURLのフォルダー部分
+static String dirOf(const String& entry) {
+  int slash = entry.lastIndexOf('/');
+  return slash < 0 ? String() : entry.substring(0, slash);
+}
+
+// 表示名：NASは設定フォルダーからの相対パス
+static String folderName(const String& dir) {
+  if (nasConfig.folder.length()) {
+    if (dir == nasConfig.folder) return "(ルート)";
+    if (dir.startsWith(nasConfig.folder + "/")) return dir.substring(nasConfig.folder.length() + 1);
+  }
+  return dir.length() ? dir : String("(ルート)");
+}
+
+// 曲の一覧とフォルダーの一覧を差し替える（再生タスクから呼ぶ）
 static void setPlaylist(std::vector<String>& list) {
+  std::vector<Folder> newFolders;
+  String dir;
+  for (int i = 0; i < (int)list.size(); i++) {
+    String d = dirOf(list[i]);
+    if (newFolders.empty() || d != dir) {
+      dir = d;
+      newFolders.push_back({ folderName(d), i, 0 });
+    }
+    newFolders.back().count++;
+  }
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   playlist.swap(list);
+  folders.swap(newFolders);
+  listVersion++;
   xSemaphoreGive(playerMutex);
+}
+
+// 曲の位置が属するフォルダー（無ければ -1）。playerMutexを取得して呼ぶ
+static int folderOf(int index) {
+  if (index < 0 || index >= (int)playlist.size()) return -1;
+  for (int i = (int)folders.size() - 1; i >= 0; i--) {
+    if (index >= folders[i].start) return i;
+  }
+  return -1;
+}
+
+// フォルダー移動の要求を取り消す／取り出す
+static void takeFolderRequest(int& selected, int& step) {
+  portENTER_CRITICAL(&folderMux);
+  selected = reqFolder;
+  step = reqFolderStep;
+  reqFolder = -1;
+  reqFolderStep = 0;
+  portEXIT_CRITICAL(&folderMux);
 }
 
 static void setPlayerError(const String& error) {
@@ -139,8 +198,9 @@ static void loadSource() {
   nasMode = nasConfig.enabled();
 
   // 列挙中は空にしておく
+  std::vector<String> empty;
+  setPlaylist(empty);
   xSemaphoreTake(playerMutex, portMAX_DELAY);
-  playlist.clear();
   currentIndex = -1;
   currentUrl = "";
   playerError = "";
@@ -248,6 +308,27 @@ void playerTogglePause() {
 }
 void playerSetVolume(int v) { playerVolume = constrain(v, 0, 100); }
 
+// フォルダー操作：移動先の先頭の曲から再生する（一時停止中なら再開する）
+static void playerResume() {
+  portENTER_CRITICAL(&pauseMux);
+  playerPaused = false;
+  portEXIT_CRITICAL(&pauseMux);
+}
+void playerSelectFolder(int index) {
+  if (index < 0) return;
+  portENTER_CRITICAL(&folderMux);
+  reqFolder = index;
+  reqFolderStep = 0;
+  portEXIT_CRITICAL(&folderMux);
+  playerResume();
+}
+void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフォルダー
+  portENTER_CRITICAL(&folderMux);
+  reqFolderStep = reqFolderStep + step;
+  portEXIT_CRITICAL(&folderMux);
+  playerResume();
+}
+
 static const char* stateName(PlayerState s) {
   switch (s) {
     case PLAYER_CONNECTING: return "connecting";
@@ -276,6 +357,8 @@ String playerStatusJson() {
   int idx = currentIndex;
   int count = (int)playlist.size();
   String error = playerError;
+  int folder = folderOf(idx);
+  uint32_t version = listVersion;
   xSemaphoreGive(playerMutex);
   String s = "\"player\":{\"state\":\"" + String(stateName(playerState)) + "\"";
   s += ",\"index\":" + String(idx + 1);
@@ -287,8 +370,22 @@ String playerStatusJson() {
   s += ",\"nas_failures\":" + String(nasFailCount);
   s += ",\"rate\":" + String((unsigned long)playerRate);
   s += ",\"channels\":" + String(playerChannels);
+  s += ",\"folder\":" + String(folder);
+  s += ",\"list_ver\":" + String((unsigned long)version);
   s += ",\"volume\":" + String(playerVolume) + "}";
   return s;
+}
+
+// フォルダーの一覧をJSONで返す
+String playerFoldersJson() {
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  String s = "{\"ver\":" + String((unsigned long)listVersion) + ",\"folders\":[";
+  for (size_t i = 0; i < folders.size(); i++) {
+    if (i) s += ",";
+    s += "{\"name\":\"" + jsonEscape(folders[i].name) + "\",\"tracks\":" + String(folders[i].count) + "}";
+  }
+  xSemaphoreGive(playerMutex);
+  return s + "]}";
 }
 
 // ========== I2S ==========
@@ -363,7 +460,9 @@ private:
 };
 
 // ========== 再生 ==========
-static bool abortRequested() { return reqReload || reqListReload || reqNext || reqPrev; }
+static bool abortRequested() {
+  return reqReload || reqListReload || reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0;
+}
 
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す
 static bool decodeStream(AudioSource& src) {
@@ -514,6 +613,8 @@ static void playerTask(void*) {
       reqNext = false;
       reqPrev = false;
       reqListReload = false;
+      int selected, step;
+      takeFolderRequest(selected, step);  // 読み直し前の一覧への指定は捨てる
       loadSource();
       cur = -1;
     } else if (reqListReload) {
@@ -527,11 +628,21 @@ static void playerTask(void*) {
     // 次に再生する曲を決める
     String url;
     int idx = -1;
+    int selected, step;
+    takeFolderRequest(selected, step);
     xSemaphoreTake(playerMutex, portMAX_DELAY);
     int n = (int)playlist.size();
     if (n > 0) {
-      if (reqPrev) idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
-      else idx = (cur + 1) % n;
+      int nf = (int)folders.size();
+      bool hasSelected = selected >= 0 && selected < nf;
+      if (hasSelected || step != 0) {  // フォルダー移動：移動先の先頭の曲
+        int base = hasSelected ? selected : max(folderOf(cur), 0);
+        idx = folders[((base + step) % nf + nf) % nf].start;
+      } else if (reqPrev) {
+        idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
+      } else {
+        idx = (cur + 1) % n;
+      }
       url = playlist[idx];
     }
     reqNext = false;
@@ -563,6 +674,7 @@ static void playerTask(void*) {
 // 再生機能の初期化：バッファ確保と再生タスクの起動
 bool playerInit() {
   playerMutex = xSemaphoreCreateMutex();
+  listVersion = esp_random();  // 再起動の前後で同じ値にならないようにする（Web画面の更新検知用）
   streamBuf = (uint8_t*)heap_caps_malloc(STREAM_BUFFER_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!streamBuf) streamBuf = (uint8_t*)heap_caps_malloc(STREAM_BUFFER_SIZE, MALLOC_CAP_8BIT);
   if (!playerMutex || !streamBuf) {
