@@ -6,3 +6,6 @@ build/
 *.bin
 *.elf
 *.map
+
+# 同梱ライブラリのビルド定義（認証情報は含まない）
+!Project6/src/libsmb2/config.h

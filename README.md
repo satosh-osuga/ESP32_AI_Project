@@ -222,28 +222,53 @@ powershell -ExecutionPolicy Bypass -File Project5\send-audio.ps1 -HostName 192.1
 | 音声の送信元が接続中 | 緑点滅 |
 | エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
 
-## Project6 - ネットワーク音楽プレーヤー（スイッチ割り込み版）
+## Project6 - ネットワーク音楽プレーヤー（NAS対応・スイッチ割り込み版）
 
-Project4 から派生。配線・プレイリスト・Web API・LEDは Project4 と同じで、操作スイッチの処理をポーリングから割り込みに変更した。
+Project4 から派生。配線・LED・SFTPの使い方は Project4 と同じ。NASの共有フォルダ（SMB2/3）のMP3を再生でき、操作スイッチは割り込みで処理する。
 
 ### セットアップ
 
 1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.228。FATFSに `/ipconfig.txt` が残っている場合はそちらのIPが使われる）
-2. Arduino IDE は Project4 と同じ設定で書き込む
+2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）
+3. FATFSに以前のプロジェクトの `/index.html` が残っている場合は、SFTPで削除して再起動する（再読み込みボタンとエラー表示のある画面が作られる）
+
+### NASの設定（/nas.txt）
+
+初回起動時に雛形を作成する。SFTPで編集してアップロードすると自動で読み直す。
+
+```
+SERVER=192.168.1.10
+SHARE=music
+FOLDER=jazz
+USER=player
+PASSWORD=your_password
+```
+
+- `SERVER` はNASのIPアドレス、`SHARE` は共有名、`FOLDER` は共有内のフォルダ（空なら共有全体、区切りは `/`）。`USER` が空ならゲスト接続
+- `SERVER` と `SHARE` を設定すると、`playlist.txt` は使わない
+- NAS側でSMB2以上を有効にする（SMB1のみのNASには接続できない）
+- パスワードはFATFSに平文で保存される。このプレーヤー用に、音楽の共有だけを読み取れるユーザーを作ることを推奨
+
+### 自動プレイリスト
+
+- `FOLDER` 以下のMP3（サブフォルダは4階層まで、最大500曲）をパスの名前順（大文字小文字を区別しない）で再生し、末尾まで来たら先頭に戻る
+- `.` `@` `#` `$` で始まる名前（隠しファイル、`@eaDir`、`#recycle` など）は除く
+- 起動時、`nas.txt` の更新時、Webの「再読み込み」で列挙して先頭から再生する。ほかに約10分ごとに曲の切れ目で列挙し直し、続きから再生する
+- NASに接続できないときは10秒ごとに再試行し、Web画面にエラーを表示する
+
+### Web API
+
+Project4 のAPIに `/api/rescan`（読み直して先頭から再生）を追加。`/api/status` の `player` に `source`（`nas` / `list`）と `error` を追加。
+
+### ライブラリ
+
+SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。
 
 ### スイッチ処理
 
 - GPIO割り込み（両エッジ）で専用タスク（core 1、優先度6）を起こし、タスク側でチャタリング除去（30ms）と長押しの連続入力を処理する。割り込みハンドラは通知だけを行う
 - メインループがWeb/SFTPの処理で止まっている間もスイッチが反応する
 
-### LAN内のファイルサーバーの再生
+### URLのプレイリスト（/playlist.txt）
 
-HTTP/HTTPSで公開されていれば、LAN内のサーバーのMP3も `/playlist.txt` にURLを書いて再生できる。
-
-```
-http://192.168.1.10:8000/01%20-%20Little%20Sunflower.mp3
-```
-
-- URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコードで書く
-- 試すだけなら、PCで `python -m http.server 8000 --directory <MP3のフォルダ>` を実行する（Windowsファイアウォールで受信の許可が必要）
-- SMB（Windows共有・NASの共有フォルダ）、FTP、SFTP、DLNAでの取得には対応していない
+`nas.txt` が未設定のときは Project4 と同じく `playlist.txt` のURLを再生する。LAN内のHTTPサーバーも指定できる（URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコード）。FTP・SFTP・DLNAでの取得には対応していない。

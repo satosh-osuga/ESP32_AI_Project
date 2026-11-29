@@ -44,6 +44,20 @@ const unsigned long STREAM_STALL_TIMEOUT_MS = 10000;   // 無受信がこの間�
 const unsigned long TRACK_RETRY_DELAY_MS = 5000;       // 再生失敗後、次の曲へ進むまでの待ち時間
 const unsigned long PLAYLIST_CHECK_INTERVAL_MS = 2000; // プレイリスト更新の確認間隔
 
+// ========== NAS（SMB2/3の共有フォルダ） ==========
+// SERVER〜PASSWORDは、FATFSに nas.txt が無いときの初期値（作成時に書き込まれる）。通常は nas.txt を編集する
+const char* NAS_CONFIG_FILE = "/nas.txt";
+const char* NAS_SERVER = "";                          // NASのIPアドレス（空ならNASを使わず playlist.txt を再生）
+const char* NAS_SHARE = "";                           // 共有名
+const char* NAS_FOLDER = "";                          // 共有内のフォルダ（空なら共有全体）
+const char* NAS_USER = "";                            // 空ならゲスト
+const char* NAS_PASSWORD = "";
+const int NAS_TIMEOUT_S = 10;                         // SMBの応答待ちタイムアウト（秒）
+const int NAS_MAX_TRACKS = 500;                       // プレイリストの最大曲数
+const int NAS_MAX_DEPTH = 4;                          // サブフォルダをたどる深さ
+const unsigned long NAS_RESCAN_INTERVAL_MS = 600000;  // フォルダを列挙し直す間隔（曲の切れ目で実行）
+const unsigned long NAS_RETRY_INTERVAL_MS = 10000;    // 列挙に失敗したときの再試行間隔
+
 // ========== LED設定（WS2812） ==========
 const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38
 const uint8_t LED_BRIGHTNESS = 32;                // 0-255（255は非常に眩しい）

@@ -1,8 +1,9 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
-// インターネット上のMP3をHTTP/HTTPSで取得し、PCM5102A（I2S）でステレオ再生する。
-// プレイリストは FATFS の PLAYLIST_FILE（1行1URL）。SFTPで更新すると自動的に読み直す。
+// NASの共有フォルダ（SMB）またはHTTP/HTTPSのMP3を、PCM5102A（I2S）でステレオ再生する。
+// NAS_CONFIG_FILE にNASが設定されていればフォルダ内のMP3を自動でプレイリストにし、
+// 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
 
 #include <WiFi.h>
@@ -12,6 +13,8 @@
 #include <vector>
 #include <esp_heap_caps.h>
 #include "config.h"
+#include "Source.h"
+#include "NasSmb.h"
 
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
@@ -30,12 +33,13 @@ static int16_t pcmBuf[MINIMP3_MAX_SAMPLES_PER_FRAME];  // 1152サンプル×2ch
 static uint8_t* streamBuf = nullptr;                   // 受信バッファ（PSRAM優先）
 static SemaphoreHandle_t playerMutex = nullptr;
 
-static std::vector<String> playlist;                   // playerMutexで保護
+static std::vector<String> playlist;                   // playerMutexで保護（書き換えるのは再生タスクのみ）
 static String currentUrl;                              // playerMutexで保護
 static int currentIndex = -1;                          // playerMutexで保護
+static String playerError;                             // playerMutexで保護
 
 static volatile PlayerState playerState = PLAYER_IDLE;
-static volatile bool reqReload = false;                // プレイリスト更新 → 先頭から再生
+static volatile bool reqReload = true;                 // 設定・プレイリストの読み直し → 先頭から再生
 static volatile bool reqNext = false;
 static volatile bool reqPrev = false;
 static volatile bool playerPaused = false;
@@ -43,12 +47,16 @@ static volatile uint8_t playerVolume = DEFAULT_VOLUME;
 static volatile uint32_t playerRate = 0;
 static volatile uint8_t playerChannels = 0;
 
-// プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
+static volatile bool nasMode = false;                  // true: NAS、false: playlist.txt
+static bool scanOk = false;                            // 直近のNAS列挙が成功したか
+static unsigned long lastScanMs = 0;
+
+// 設定・プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
 static String pendingSig = "";
 static unsigned long lastPlaylistCheckMs = 0;
 
-const int PLAYLIST_MAX_ENTRIES = 100;
+const int PLAYLIST_MAX_ENTRIES = 100;                  // playlist.txt の最大行数
 
 // ========== プレイリストファイル ==========
 // プレイリストの雛形（無いときだけ作成）
@@ -60,6 +68,7 @@ bool ensurePlaylistFile() {
   f.print("# Playlist: one MP3 URL per line (http:// or https://)\r\n");
   f.print("# Lines starting with # are ignored. Playback loops forever.\r\n");
   f.print("# Upload this file via SFTP: the player reloads it automatically and restarts from the first entry.\r\n");
+  f.print("# Not used while a NAS is configured in nas.txt.\r\n");
   f.print("#http://example.com/music/song1.mp3\r\n");
   f.print("#https://example.com/music/song2.mp3\r\n");
   f.close();
@@ -68,8 +77,8 @@ bool ensurePlaylistFile() {
 
 // ファイルの状態を表す文字列（サイズ+内容のハッシュ）
 // 更新時刻は使わない：getLastWrite()の値はタイムゾーン設定で変わるため、NTP開始時に誤検知する
-static String playlistSignature() {
-  File f = FFat.open(PLAYLIST_FILE, "r");
+static String fileSignature(const char* path) {
+  File f = FFat.open(path, "r");
   if (!f) return "";
   uint32_t hash = 2166136261u;  // FNV-1a
   size_t size = 0;
@@ -83,50 +92,113 @@ static String playlistSignature() {
   return String((unsigned long)size) + ":" + String((unsigned long)hash, HEX);
 }
 
-// プレイリストを読み込んで差し替える
-static void loadPlaylist(const String& sig) {
-  std::vector<String> list;
+static String sourceSignature() {
+  return fileSignature(PLAYLIST_FILE) + "/" + fileSignature(NAS_CONFIG_FILE);
+}
+
+// playlist.txt のURLを読み込む
+static void readPlaylistFile(std::vector<String>& list) {
   File f = FFat.open(PLAYLIST_FILE, "r");
-  if (f) {
-    while (f.available() && (int)list.size() < PLAYLIST_MAX_ENTRIES) {
-      String line = f.readStringUntil('\n');
-      line.trim();
-      if (line.startsWith("\xEF\xBB\xBF")) line = line.substring(3);  // BOM
-      if (line.length() == 0 || line[0] == '#') continue;
-      String lower = line.substring(0, 8);
-      lower.toLowerCase();
-      if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-        Serial.printf("playlist: ignored line: %s\n", line.c_str());
-        continue;
-      }
-      list.push_back(line);
+  if (!f) return;
+  while (f.available() && (int)list.size() < PLAYLIST_MAX_ENTRIES) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    if (line.startsWith("\xEF\xBB\xBF")) line = line.substring(3);  // BOM
+    if (line.length() == 0 || line[0] == '#') continue;
+    String lower = line.substring(0, 8);
+    lower.toLowerCase();
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+      Serial.printf("playlist: ignored line: %s\n", line.c_str());
+      continue;
     }
-    f.close();
+    list.push_back(line);
   }
+  f.close();
+}
+
+static void setPlaylist(std::vector<String>& list) {
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   playlist.swap(list);
   xSemaphoreGive(playerMutex);
-  lastLoadedSig = sig;
-  reqReload = true;
-  Serial.printf("Playlist loaded: %u entries\n", (unsigned)playlist.size());
 }
 
-// メインループから定期的に呼ぶ：プレイリストの更新を検知して読み込む
+static void setPlayerError(const String& error) {
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  playerError = error;
+  xSemaphoreGive(playerMutex);
+}
+
+// 設定を読み直してプレイリストを作る（再生タスクから呼ぶ）
+static void loadSource() {
+  nasDisconnect();
+  loadNasConfig();
+  nasMode = nasConfig.enabled();
+
+  // 列挙中は空にしておく
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  playlist.clear();
+  currentIndex = -1;
+  currentUrl = "";
+  playerError = "";
+  xSemaphoreGive(playerMutex);
+
+  std::vector<String> list;
+  if (nasMode) {
+    playerState = PLAYER_CONNECTING;
+    scanOk = nasScan(list);
+    lastScanMs = millis();
+    if (!scanOk) {
+      list.clear();
+      setPlayerError(nasLastError);
+    }
+  } else {
+    readPlaylistFile(list);
+  }
+  Serial.printf("Playlist loaded (%s): %u entries\n", nasMode ? "NAS" : "playlist.txt", (unsigned)list.size());
+  setPlaylist(list);
+}
+
+// NASのフォルダを定期的に列挙し直す（曲と曲の間で呼ぶ）。cur は新しい一覧での位置に直す
+static void refreshNasList(int& cur) {
+  if (!nasMode || millis() - lastScanMs < (scanOk ? NAS_RESCAN_INTERVAL_MS : NAS_RETRY_INTERVAL_MS)) return;
+  std::vector<String> list;
+  scanOk = nasScan(list);
+  lastScanMs = millis();
+  if (!scanOk) {  // 失敗したら今の一覧を使い続ける
+    setPlayerError(nasLastError);
+    return;
+  }
+  setPlayerError("");
+  // 一覧を書き換えるのは再生タスクだけなので、ここでの読み出しに排他は不要
+  if (cur >= 0 && cur < (int)playlist.size()) {
+    auto it = std::find(list.begin(), list.end(), playlist[cur]);
+    if (it != list.end()) cur = it - list.begin();
+    else cur = min(cur - 1, (int)list.size() - 1);  // 曲が消えた：同じ位置の曲から
+  }
+  setPlaylist(list);
+}
+
+// メインループから定期的に呼ぶ：プレイリスト・NAS設定の更新を検知して読み直しを依頼する
 void playerPoll() {
   if (millis() - lastPlaylistCheckMs < PLAYLIST_CHECK_INTERVAL_MS) return;
   lastPlaylistCheckMs = millis();
-  String sig = playlistSignature();
+  String sig = sourceSignature();
   if (sig == lastLoadedSig) {
     pendingSig = sig;
     return;
   }
-  if (sig == pendingSig) loadPlaylist(sig);  // 前回確認時と同じ＝書き込み完了とみなす
-  else pendingSig = sig;
+  if (sig == pendingSig) {  // 前回確認時と同じ＝書き込み完了とみなす
+    lastLoadedSig = sig;
+    reqReload = true;
+  } else {
+    pendingSig = sig;
+  }
 }
 
 // ========== 操作 ==========
 void playerNext() { reqNext = true; }
 void playerPrev() { reqPrev = true; }
+void playerRescan() { reqReload = true; }
 // スイッチ処理タスクとメインループ（Web API）の両方から呼ばれるため、反転は排他する
 static portMUX_TYPE pauseMux = portMUX_INITIALIZER_UNLOCKED;
 void playerTogglePause() {
@@ -163,11 +235,14 @@ String playerStatusJson() {
   String url = currentUrl;
   int idx = currentIndex;
   int count = (int)playlist.size();
+  String error = playerError;
   xSemaphoreGive(playerMutex);
   String s = "\"player\":{\"state\":\"" + String(stateName(playerState)) + "\"";
   s += ",\"index\":" + String(idx + 1);
   s += ",\"count\":" + String(count);
   s += ",\"url\":\"" + jsonEscape(url) + "\"";
+  s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
+  s += ",\"error\":\"" + jsonEscape(error) + "\"";
   s += ",\"rate\":" + String((unsigned long)playerRate);
   s += ",\"channels\":" + String(playerChannels);
   s += ",\"volume\":" + String(playerVolume) + "}";
@@ -194,39 +269,65 @@ static bool setI2sRate(uint32_t rate) {
   return ok;
 }
 
+// ========== HTTPの取得元 ==========
+class HttpSource : public AudioSource {
+public:
+  ~HttpSource() override { http.end(); }
+
+  bool open(const String& url) {
+    http.setConnectTimeout(8000);
+    http.setTimeout(8000);
+    http.useHTTP10(true);  // チャンク転送を避ける
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+    http.setUserAgent("ESP32-Player");
+    if (!http.begin(url)) {
+      Serial.println("HTTP begin failed");
+      return false;
+    }
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+    // コア4.x以降は指定しないとHTTPS接続が拒否される（3.xは指定なしで検証なし）。begin()の後に呼ぶこと
+    http.setInsecure();
+#endif
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+      Serial.printf("HTTP error %d (%s): %s\n", code, HTTPClient::errorToString(code).c_str(), url.c_str());
+      return false;
+    }
+    stream = http.getStreamPtr();
+    total = http.getSize();  // 不明なら -1
+    return true;
+  }
+
+  int size() const { return total; }
+
+  int read(uint8_t* dst, size_t max) override {
+    int avail = stream->available();
+    if (avail <= 0) return 0;
+    int n = stream->read(dst, min((size_t)avail, max));
+    if (n <= 0) return 0;
+    received += n;
+    return n;
+  }
+
+  bool ended() override {
+    return (total > 0 && received >= (size_t)total) || (!http.connected() && stream->available() <= 0);
+  }
+
+private:
+  HTTPClient http;
+  WiFiClient* stream = nullptr;
+  int total = -1;
+  size_t received = 0;
+};
+
 // ========== 再生 ==========
 static bool abortRequested() { return reqReload || reqNext || reqPrev; }
 
-// 1曲を再生する。曲の終わり・中断要求で true、失敗で false を返す
-static bool playTrack(const String& url) {
-  HTTPClient http;
-  http.setConnectTimeout(8000);
-  http.setTimeout(8000);
-  http.useHTTP10(true);  // チャンク転送を避ける
-  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
-  http.setUserAgent("ESP32-Player");
-  if (!http.begin(url)) {
-    Serial.println("HTTP begin failed");
-    return false;
-  }
-#if ESP_ARDUINO_VERSION_MAJOR >= 4
-  // コア4.x以降は指定しないとHTTPS接続が拒否される（3.xは指定なしで検証なし）。begin()の後に呼ぶこと
-  http.setInsecure();
-#endif
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) {
-    Serial.printf("HTTP error %d (%s): %s\n", code, HTTPClient::errorToString(code).c_str(), url.c_str());
-    http.end();
-    return false;
-  }
-  WiFiClient* s = http.getStreamPtr();
-  int total = http.getSize();  // 不明なら -1
-  Serial.printf("Playing: %s (%d bytes)\n", url.c_str(), total);
-
+// 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す
+static bool decodeStream(AudioSource& src) {
   mp3dec_init(&mp3d);
   const size_t cap = STREAM_BUFFER_SIZE;
   size_t bufLen = 0, bufPos = 0;
-  size_t received = 0;
   size_t skipRemaining = 0;     // ID3v2タグの読み飛ばし残り
   bool id3Checked = false;
   bool started = false;         // プリバッファ完了
@@ -243,6 +344,7 @@ static bool playTrack(const String& url) {
     if (playerPaused) {
       playerState = PLAYER_PAUSED;
       lastDataMs = millis();
+      src.idle();
       delay(50);
       continue;
     }
@@ -255,15 +357,14 @@ static bool playTrack(const String& url) {
       bufPos = 0;
     }
     while (bufLen < cap) {
-      int avail = s->available();
-      if (avail <= 0) break;
-      int n = s->read(streamBuf + bufLen, min((size_t)avail, cap - bufLen));
+      int n = src.read(streamBuf + bufLen, cap - bufLen);
+      if (n < 0) ok = false;
       if (n <= 0) break;
       bufLen += n;
-      received += n;
       lastDataMs = millis();
     }
-    bool ended = (total > 0 && received >= (size_t)total) || (!http.connected() && s->available() <= 0);
+    if (!ok) break;
+    bool ended = src.ended();
 
     // ID3v2タグを読み飛ばす
     if (!id3Checked && (bufLen - bufPos >= 10 || ended)) {
@@ -332,8 +433,27 @@ static bool playTrack(const String& url) {
     i2s.write((const uint8_t*)pcmBuf, samples * 4);
   }
 
-  http.end();
   return ok;
+}
+
+// NASのファイル（共有内のパス）またはURLを開いて再生する
+static bool playTrack(const String& track, bool fromNas) {
+  if (fromNas) {
+    SmbSource src;
+    if (!src.open(track)) {
+      setPlayerError(nasLastError);
+      return false;
+    }
+    Serial.printf("Playing: %s (%u bytes)\n", track.c_str(), (unsigned)src.fileSize());
+    setPlayerError("");
+    bool ok = decodeStream(src);
+    if (!ok) setPlayerError(nasLastError);
+    return ok;
+  }
+  HttpSource src;
+  if (!src.open(track)) return false;
+  Serial.printf("Playing: %s (%d bytes)\n", track.c_str(), src.size());
+  return decodeStream(src);
 }
 
 // 再生タスク：プレイリストを順に再生し、末尾まで来たら先頭に戻る
@@ -341,9 +461,20 @@ static void playerTask(void*) {
   int cur = -1;
   for (;;) {
     if (WiFi.status() != WL_CONNECTED) {
+      nasDisconnect();
       playerState = PLAYER_IDLE;
       delay(500);
       continue;
+    }
+
+    if (reqReload) {
+      reqReload = false;
+      reqNext = false;
+      reqPrev = false;
+      loadSource();
+      cur = -1;
+    } else {
+      refreshNasList(cur);
     }
 
     // 次に再生する曲を決める
@@ -352,30 +483,26 @@ static void playerTask(void*) {
     xSemaphoreTake(playerMutex, portMAX_DELAY);
     int n = (int)playlist.size();
     if (n > 0) {
-      if (reqReload) idx = 0;
-      else if (reqPrev) idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
+      if (reqPrev) idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
       else idx = (cur + 1) % n;
-      reqReload = reqNext = reqPrev = false;
       url = playlist[idx];
-      currentIndex = idx;
-      currentUrl = url;
-    } else {
-      reqReload = reqNext = reqPrev = false;
-      currentIndex = -1;
-      currentUrl = "";
     }
+    reqNext = false;
+    reqPrev = false;
+    currentIndex = idx;
+    currentUrl = url;
     xSemaphoreGive(playerMutex);
 
     if (idx < 0) {
       cur = -1;
-      playerState = PLAYER_IDLE;
+      playerState = (nasMode && !scanOk) ? PLAYER_ERROR : PLAYER_IDLE;
       delay(300);
       continue;
     }
     cur = idx;
 
     playerState = PLAYER_CONNECTING;
-    bool ok = playTrack(url);
+    bool ok = playTrack(url, nasMode);
     if (!ok) {
       playerState = PLAYER_ERROR;
       Serial.printf("Playback failed: %s\n", url.c_str());
@@ -396,11 +523,10 @@ bool playerInit() {
     return false;
   }
   if (!ensurePlaylistFile()) Serial.println("Failed to create playlist file");
-  String sig = playlistSignature();
-  pendingSig = sig;
-  loadPlaylist(sig);
-  // TLSハンドシェイクとMP3デコードのスタックを見込んで大きめに確保（core 1、メインループより高優先度）
-  xTaskCreatePinnedToCore(playerTask, "player", 24 * 1024, nullptr, 5, nullptr, 1);
+  if (!ensureNasConfigFile()) Serial.println("Failed to create NAS config file");
+  lastLoadedSig = pendingSig = sourceSignature();  // 読み込みは再生タスクがWiFi接続後に行う
+  // TLS・SMBとMP3デコードのスタックを見込んで大きめに確保（core 1、メインループより高優先度）
+  xTaskCreatePinnedToCore(playerTask, "player", 32 * 1024, nullptr, 5, nullptr, 1);
   return true;
 }
 

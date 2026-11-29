@@ -179,10 +179,12 @@ const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <p>状態: <span id="state">-</span> (<span id="idx">-</span>/<span id="count">-</span>)</p>
 <p>曲: <span id="url">-</span></p>
 <p>形式: <span id="fmt">-</span></p>
+<p>取得元: <span id="src">-</span> <span id="err"></span></p>
 <p>
   <button onclick="api('/api/prev')">&#9198; 前</button>
   <button onclick="api('/api/pause')">&#9199; 再生/一時停止</button>
   <button onclick="api('/api/next')">&#9197; 次</button>
+  <button onclick="api('/api/rescan')">&#128260; 再読み込み</button>
 </p>
 <p>音量: <input id="vol" type="range" min="0" max="100" oninput="api('/api/volume?v=' + this.value)"> <span id="volv">-</span></p>
 <hr>
@@ -202,7 +204,9 @@ function show(d) {
   $('state').textContent = p.state;
   $('idx').textContent = p.index;
   $('count').textContent = p.count;
-  $('url').textContent = p.url || '(プレイリストが空です。/playlist.txt をSFTPで更新してください)';
+  $('url').textContent = p.url || '(プレイリストが空です。/nas.txt か /playlist.txt をSFTPで更新してください)';
+  $('src').textContent = p.source == 'nas' ? 'NAS' : 'playlist.txt';
+  $('err').textContent = p.error;
   $('fmt').textContent = p.rate ? p.rate + ' Hz / ' + (p.channels == 1 ? 'モノラル' : 'ステレオ') : '-';
   if (!dragging) $('vol').value = p.volume;
   $('volv').textContent = p.volume;
@@ -259,7 +263,8 @@ void handleStatus() {
   sendStatus();
 }
 
-// "/api/next" "/api/prev" "/api/pause" "/api/volume?v=0-100" : 操作して状態を返す
+// "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
+void handleRescan() { lastRequestMs = millis(); playerRescan(); sendStatus(); }
 void handleNext() { lastRequestMs = millis(); playerNext(); sendStatus(); }
 void handlePrev() { lastRequestMs = millis(); playerPrev(); sendStatus(); }
 void handlePause() { lastRequestMs = millis(); playerTogglePause(); sendStatus(); }
@@ -283,6 +288,7 @@ void startWebServer() {
   server.on("/api/next", HTTP_GET, handleNext);
   server.on("/api/prev", HTTP_GET, handlePrev);
   server.on("/api/pause", HTTP_GET, handlePause);
+  server.on("/api/rescan", HTTP_GET, handleRescan);
   server.on("/api/volume", HTTP_GET, handleVolume);
   server.onNotFound(handleNotFound);
   server.begin();
