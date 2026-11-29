@@ -39,7 +39,7 @@ code{font-family:Consolas,monospace}
 出典は <code>_Doc</code> 内の画像と PDF（販売元資料）。「公式データシート」と記した項目は Espressif の資料で確認した内容、<strong>〔補足〕</strong>と付けた項目は資料にない内容です。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#size">外形寸法</a><a href="#pins">ピン配置</a><a href="#caution">ピン使用の注意</a><a href="#power">電源・ジャンパー</a><a href="#usb">USB・書き込み</a><a href="#circuit">回路</a><a href="#repo">本リポジトリの使用ピン</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#size">外形寸法</a><a href="#pins">ピン配置</a><a href="#caution">ピン使用の注意</a><a href="#power">電源・ジャンパー</a><a href="#usb">USB・書き込み</a><a href="#ide">Arduino IDE 設定</a><a href="#circuit">回路</a><a href="#repo">本リポジトリの使用ピン</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -179,7 +179,7 @@ code{font-family:Consolas,monospace}
 </table></div>
 <h3>対応開発環境</h3>
 <ul>
-<li>Arduino IDE（〔補足〕資料の画面は「ESP32 Dev Module」ですが、本ボードは「ESP32S3 Dev Module」を選びます）</li>
+<li>Arduino IDE（〔補足〕資料の画面は「ESP32 Dev Module」ですが、本ボードは「ESP32S3 Dev Module」を選びます。<a href="#ide">書き込み設定</a>）</li>
 <li>MicroPython（Thonny 推奨。資料のサンプルは ESP32-C3 用で <code>Pin(8)</code> のため、本ボードではピン番号の変更が必要）</li>
 <li>Espressif Flash Download Tool（chipType: ESP32S3、workMode: develop。画面例は SPI 40MHz / DIO / 460800bps）</li>
 </ul>
@@ -192,6 +192,37 @@ code{font-family:Consolas,monospace}
 <tr><td>0</td><td>1</td><td>1</td><td>0</td></tr>
 </table></div>
 <p>〔補足〕自動で書き込みモードに入らないときは、BOOT を押したまま RST を押して離し、その後 BOOT を離します。</p>
+
+<h2 id="ide">Arduino IDE の書き込み設定</h2>
+<p>「ツール」メニューの実際の設定です（<code>arduino_ide_setting.jpg</code>）。</p>
+<div class="scroll"><table>
+<tr><th>項目</th><th>設定値</th></tr>
+<tr><td>ボード</td><td><strong>ESP32S3 Dev Module</strong></td></tr>
+<tr><td>ポート</td><td>COM3（番号は PC によって変わる）</td></tr>
+<tr><td>USB CDC On Boot</td><td>Enabled</td></tr>
+<tr><td>CPU Frequency</td><td>240MHz (WiFi)</td></tr>
+<tr><td>Core Debug Level</td><td>None</td></tr>
+<tr><td>USB DFU On Boot</td><td>Disabled</td></tr>
+<tr><td>Erase All Flash Before Sketch Upload</td><td>Disabled</td></tr>
+<tr><td>Events Run On</td><td>Core 1</td></tr>
+<tr><td>Flash Mode</td><td>QIO 80MHz</td></tr>
+<tr><td>Flash Size</td><td><strong>16MB (128Mb)</strong></td></tr>
+<tr><td>JTAG Adapter</td><td>Disabled</td></tr>
+<tr><td>Arduino Runs On</td><td>Core 1</td></tr>
+<tr><td>USB Firmware MSC On Boot</td><td>Disabled</td></tr>
+<tr><td>Partition Scheme</td><td><strong>16M Flash (3MB APP/9.9MB FATFS)</strong></td></tr>
+<tr><td>PSRAM</td><td><strong>OPI PSRAM</strong></td></tr>
+<tr><td>Upload Mode</td><td>UART0 / Hardware CDC</td></tr>
+<tr><td>Upload Speed</td><td>921600</td></tr>
+<tr><td>USB Mode</td><td>Hardware CDC and JTAG</td></tr>
+<tr><td>Zigbee Mode</td><td>Disabled</td></tr>
+</table></div>
+<ul>
+<li>Flash Size と PSRAM は N16R8 向けの値です。〔補足〕N8R2 では Flash Size を 8MB、PSRAM を QSPI PSRAM にし、Partition Scheme も 8MB に収まるものを選びます。</li>
+<li>〔補足〕この設定（USB CDC On Boot: Enabled）では、<code>Serial</code> の出力先は <strong>USB</strong> 端子側です。<strong>COM</strong> 端子のシリアルモニタで <code>Serial</code> の出力を見る場合は、Disabled にします。</li>
+<li>スケッチのフォルダに <code>partitions.csv</code> がある場合（本リポジトリでは Project5 以外）は、領域の割り当てにそのファイルが使われます。</li>
+</ul>
+<figure><img src="arduino_ide_setting.jpg" alt="Arduino IDE のツールメニューの設定"><figcaption>Arduino IDE の設定画面</figcaption></figure>
 
 <h2 id="circuit">回路</h2>
 <div class="scroll"><table>
@@ -227,6 +258,7 @@ code{font-family:Consolas,monospace}
 <li><a href="Sec9daca1750d4aaebdb6343ed8281bd8D.jpg">回路図</a></li>
 <li><a href="S1bb1a4b1b62b4394b1f1dbce9037f043V.jpg">寸法図</a></li>
 <li><a href="Sfda4c6b8055542329d506aba06e32cd6f.jpg">ジャンパーの説明</a></li>
+<li><a href="arduino_ide_setting.jpg">Arduino IDE の書き込み設定</a></li>
 </ul>
 
 </main>
