@@ -57,7 +57,7 @@ const int NAS_MAX_TRACKS = 500;                       // プレイリストの�
 const int NAS_MAX_DEPTH = 4;                          // サブフォルダをたどる深さ
 const unsigned long NAS_RESCAN_INTERVAL_MS = 600000;  // フォルダを列挙し直す間隔（曲の切れ目で実行）
 const unsigned long NAS_RETRY_INTERVAL_MS = 10000;    // 列挙に失敗したときの再試行間隔
-const int NAS_MAX_FAILURES = 10;                      // 連続失敗がこの回数に達したら playlist.txt を再生
+const int NAS_MAX_FAILURES = 3;                       // 連続失敗がこの回数に達したら playlist.txt を再生
 
 // ========== LED設定（WS2812） ==========
 const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38

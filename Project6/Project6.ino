@@ -118,6 +118,8 @@ void updateLed() {
     blinkLed(255, 80, 0);  // オレンジ点滅：エラー
   } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
     blinkLed(255, 0, 0);   // 赤点滅：WiFi接続中
+  } else if (playerNasNoSource()) {
+    blinkLed(255, 0, 0);    // 赤点滅：NASに接続できず、playlist.txt にも曲が無い（白色のWiFi LEDは点灯）
   } else if (playerNasError()) {
     blinkLed(255, 0, 255);  // 紫点滅：NASに接続できず再試行中
   } else if (playerNasFallback()) {

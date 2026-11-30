@@ -262,8 +262,8 @@ PASSWORD=your_password
 ### NASに接続できないとき
 
 - 10秒ごとに再試行し、Web画面にエラーと理由を表示する
-- 失敗が連続10回（`NAS_MAX_FAILURES`）になると `playlist.txt` の再生に切り替える。接続タイムアウトの場合、切り替わるまで約3〜4分かかる。タイムアウト以外の失敗（認証エラー、共有名やフォルダの誤りなど）も数える
-- `playlist.txt` に曲が無いときは切り替えず、再試行を続ける
+- 失敗が連続3回（`NAS_MAX_FAILURES`）になると `playlist.txt` の再生に切り替える。接続タイムアウトの場合、切り替わるまで約50秒かかる。タイムアウト以外の失敗（認証エラー、共有名やフォルダの誤りなど）も数える
+- 3回失敗した時点で `playlist.txt` に曲が無いときは、切り替えずにエラー表示（赤点滅）にして再試行を続ける
 - 切り替え後は自動ではNASに戻らない。Webの「再読み込み」、`nas.txt` の更新、再起動のいずれかでNASに接続し直す
 
 LED（WS2812）には Project4 の表示に加えて次を表示する。
@@ -272,6 +272,7 @@ LED（WS2812）には Project4 の表示に加えて次を表示する。
 |---|---|
 | NASに接続できず再試行中 | 紫点滅 |
 | NASに接続できず `playlist.txt` で再生中 | 紫点灯 |
+| NASに接続できず `playlist.txt` にも曲が無い | 赤点滅（WiFi接続中の赤点滅とは、白色のWiFi LED（GPIO2）が点灯していることで区別する） |
 
 `SMB connect failed: Timeout expired and no connection exists` は、NASのTCPポート445に10秒以内に接続できなかったことを示す。`SERVER` のIPアドレス、NASの電源とSMBサービス、同じLANにあるか、NASのファイアウォールを確認する。
 
