@@ -224,17 +224,44 @@ powershell -ExecutionPolicy Bypass -File Project5\send-audio.ps1 -HostName 192.1
 
 ## Project6 - ネットワーク音楽プレーヤー（NAS対応・スイッチ割り込み版）
 
-Project4 から派生。配線・LED・SFTPの使い方は Project4 と同じ。NASの共有フォルダ（SMB2/3）のMP3を再生でき、操作スイッチは割り込みで処理する。
+Project4 から派生。NASの共有フォルダ（SMB2/3）またはHTTP/HTTPSのMP3を、PCM5102A DACでステレオ再生する。フォルダー単位の操作ができ、操作スイッチは割り込みで処理する。
+
+### 配線
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO4 |
+| LCK (LRCK) | GPIO5 |
+| DIN | GPIO6 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND |
+| XSMT | 3.3V（ミュート解除） |
+
+| スイッチ | ピン | 機能 |
+|---|---|---|
+| 音量下げ | GPIO17 | 1回で5下げる（長押しで連続） |
+| 音量上げ | GPIO15 | 1回で5上げる（長押しで連続） |
+| 再生/一時停止 | GPIO16 | 一時停止と再開の切り替え |
+| 前フォルダー | GPIO7 | 前のフォルダーの先頭曲へ |
+| 次フォルダー | GPIO18 | 次のフォルダーの先頭曲へ |
+
+配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。
+
+| 白色LED | ピン | 表示 |
+|---|---|---|
+| 再生中 | GPIO1 | 再生中は点滅 |
+| WiFi | GPIO2 | WiFi接続中は点灯 |
+
+配線: 3.3V → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GPIO（LOWで点灯）。ピン番号は `config.h` で変更できる。
 
 ### セットアップ
 
-1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.228。FATFSに `/ipconfig.txt` が残っている場合はそちらのIPが使われる）
-2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）
-3. FATFSに以前の `/index.html` が残っている場合は、SFTPで削除して再起動する（新しい画面が作られる）
+1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.228）
+2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）。外部ライブラリのインストールは不要
+3. SFTP（ポート22）で `/nas.txt`（NASを使う場合）または `/playlist.txt` を編集してアップロードする
+4. `http://<プレーヤーのIP>/` で操作する
 
-### Web画面
-
-`http://<プレーヤーのIP>/` で、曲名・再生状態・NASの状態を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
+FATFSに以前の `/ipconfig.txt` が残っている場合は、そちらのIP・ユーザー名・パスワードが使われる（SFTPの使い方は Project3 と同じ）。以前の `/index.html` が残っている場合は、SFTPで削除して再起動すると新しい画面が作られる。
 
 ### NASの設定（/nas.txt）
 
@@ -249,64 +276,73 @@ PASSWORD=your_password
 ```
 
 - `SERVER` はNASのIPアドレス、`SHARE` は共有名、`FOLDER` は共有内のフォルダ（空なら共有全体、区切りは `/`）。`USER` が空ならゲスト接続
-- `SERVER` と `SHARE` を設定すると、`playlist.txt` は使わない
+- `SERVER` と `SHARE` を設定するとNASを再生し、`playlist.txt` はNASに接続できないときの代替になる
 - NAS側でSMB2以上を有効にする（SMB1のみのNASには接続できない）
 - パスワードはFATFSに平文で保存される。このプレーヤー用に、音楽の共有だけを読み取れるユーザーを作ることを推奨
 
-### 自動プレイリスト
+### URLのプレイリスト（/playlist.txt）
 
-- `FOLDER` 以下のMP3（サブフォルダは4階層まで、最大500曲）をフォルダー、ファイル名の順（大文字小文字を区別しない）で再生し、末尾まで来たら先頭に戻る
+1行1URL（`http://` または `https://`）、`#` で始まる行と空行は無視、最大100曲。`nas.txt` が未設定のときと、NASに接続できないときに再生する。LAN内のHTTPサーバーも指定できる（URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコード）。HTTPSは証明書を検証しない。FTP・SFTP・DLNAでの取得には対応していない。
+
+### 自動プレイリストと再生
+
+- NASの `FOLDER` 以下のMP3（サブフォルダは4階層まで、最大500曲）をフォルダー、ファイル名の順（大文字小文字を区別しない）で再生し、末尾まで来たら先頭に戻る
 - `.` `@` `#` `$` で始まる名前（隠しファイル、`@eaDir`、`#recycle` など）は除く
 - 起動時、`nas.txt` の更新時、Webの「再読み込み」で列挙して先頭から再生する。ほかに約10分ごとに曲の切れ目で列挙し直し、続きから再生する
+- 音量は0〜100（初期値60）
+
+### フォルダー操作
+
+- 曲が入っているフォルダーを一覧にする（`playlist.txt` の場合は、URLのフォルダー部分が同じ連続した行を1フォルダーとする）
+- Web画面の一覧でフォルダーを選ぶと、そのフォルダーの先頭の曲から再生する。「前フォルダー」「次フォルダー」ボタンとスイッチでも移動できる（端まで行くと反対側に戻る）
+- フォルダー移動をすると、一時停止中でも再生を始める。再生は選んだフォルダーで止まらず、次のフォルダーへ続く
 
 ### NASに接続できないとき
 
 - 10秒ごとに再試行し、Web画面にエラーと理由を表示する
 - 失敗が連続3回（`NAS_MAX_FAILURES`）になると `playlist.txt` の再生に切り替える。接続タイムアウトの場合、切り替わるまで約50秒かかる。タイムアウト以外の失敗（認証エラー、共有名やフォルダの誤りなど）も数える
-- 3回失敗した時点で `playlist.txt` に曲が無いときは、切り替えずにエラー表示（赤点滅）にして再試行を続ける
-- 切り替え後は自動ではNASに戻らない。Webの「再読み込み」、`nas.txt` の更新、再起動のいずれかでNASに接続し直す
+- 3回失敗した時点で `playlist.txt` に曲が無いときは、切り替えずにエラー表示（赤点滅）にして再試行を続ける。NASに接続できるか、`playlist.txt` にURLを書くと復帰する
+- `playlist.txt` に切り替えた後は自動ではNASに戻らない。Webの「再読み込み」、`nas.txt` の更新、再起動のいずれかでNASに接続し直す
+- `SMB connect failed: Timeout expired and no connection exists` は、NASのTCPポート445に10秒以内に接続できなかったことを示す。`SERVER` のIPアドレス、NASの電源とSMBサービス、同じLANにあるか、NASのファイアウォールを確認する
 
-LED（WS2812）には Project4 の表示に加えて次を表示する。
+### LED（WS2812 / GPIO48）
+
+上の行ほど優先して表示する。
 
 | 状態 | 表示 |
 |---|---|
+| 起動直後 | 消灯 |
+| エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+| WiFi接続中（再接続中を含む） | 赤点滅（白色のWiFi LEDは消灯） |
+| NASに接続できず、`playlist.txt` にも曲が無い | 赤点滅（白色のWiFi LEDは点灯） |
 | NASに接続できず再試行中 | 紫点滅 |
 | NASに接続できず `playlist.txt` で再生中 | 紫点灯 |
-| NASに接続できず `playlist.txt` にも曲が無い | 赤点滅（WiFi接続中の赤点滅とは、白色のWiFi LED（GPIO2）が点灯していることで区別する） |
+| SFTPクライアント接続中、またはWebアクセス中 | 緑点滅 |
+| WiFi接続済み・クライアント未接続 | 青点滅 |
 
-`SMB connect failed: Timeout expired and no connection exists` は、NASのTCPポート445に10秒以内に接続できなかったことを示す。`SERVER` のIPアドレス、NASの電源とSMBサービス、同じLANにあるか、NASのファイアウォールを確認する。
+### Web画面
 
-### フォルダー操作
-
-- 曲が入っているフォルダーを一覧にする（`playlist.txt` の場合は、URLのフォルダー部分が同じ連続した行を1フォルダーとする）
-- Web画面の一覧でフォルダーを選ぶと、そのフォルダーの先頭の曲から再生する。「前フォルダー」「次フォルダー」ボタンと基板のSWでも移動できる（端まで行くと反対側に戻る）
-- フォルダー移動をすると、一時停止中でも再生を始める。再生は選んだフォルダーで止まらず、次のフォルダーへ続く
-
-| SW | ピン |
-|---|---|
-| 音量下げ | GPIO17 |
-| 音量上げ | GPIO15 |
-| 再生/一時停止 | GPIO16 |
-| 前フォルダー | GPIO7 |
-| 次フォルダー | GPIO18 |
-
-配線: GPIO → スイッチ → GND（内蔵プルアップを使用）。
+曲名・再生状態・NASの状態・フォルダー一覧を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
 
 ### Web API
 
-フォルダー操作用に `/api/folders`（一覧）、`/api/folder?i=N`（0始まりの番号を指定）、`/api/prevfolder`、`/api/nextfolder` がある。`/api/status` の `player.folder` は再生中のフォルダー番号、`player.list_ver` は一覧が変わると変化する値。
+| API | 内容 |
+|---|---|
+| `/api/status` | 状態（JSON） |
+| `/api/next`、`/api/prev`、`/api/pause` | 次の曲、前の曲、再生/一時停止の切り替え |
+| `/api/volume?v=0-100` | 音量 |
+| `/api/rescan` | 読み直して先頭から再生 |
+| `/api/folders` | フォルダー一覧（JSON） |
+| `/api/folder?i=N` | 指定フォルダー（0始まり）の先頭から再生 |
+| `/api/prevfolder`、`/api/nextfolder` | 前後のフォルダーへ移動 |
 
-Project4 のAPIに `/api/rescan`（読み直して先頭から再生）を追加。`/api/status` の `player` に `source`（`nas` / `list`）、`error`、`nas`（`off` / `ok` / `error` / `fallback`）、`nas_failures` を追加。
-
-### ライブラリ
-
-SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。
+`/api/status` の `player` には、`source`（`nas` / `list`）、`error`、`nas`（`off` / `ok` / `error` / `fallback`）、`nas_failures`、`folder`（再生中のフォルダー番号）、`list_ver`（一覧が変わると変化する値）などが含まれる。
 
 ### スイッチ処理
 
 - GPIO割り込み（両エッジ）で専用タスク（core 1、優先度6）を起こし、タスク側でチャタリング除去（30ms）と長押しの連続入力を処理する。割り込みハンドラは通知だけを行う
 - メインループがWeb/SFTPの処理で止まっている間もスイッチが反応する
 
-### URLのプレイリスト（/playlist.txt）
+### ライブラリ
 
-`nas.txt` が未設定のときは Project4 と同じく `playlist.txt` のURLを再生する。LAN内のHTTPサーバーも指定できる（URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコード）。FTP・SFTP・DLNAでの取得には対応していない。
+SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
