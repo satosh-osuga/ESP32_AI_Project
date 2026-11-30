@@ -346,3 +346,45 @@ PASSWORD=your_password
 ### ライブラリ
 
 SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
+
+## Project7 - ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版）
+
+Project6 を LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし）へ移植したもの。RGB LED と白色LEDの代わりに、内蔵の画面に再生状態を表示する。NAS・プレイリスト・SFTP・Web画面・Web API の使い方は Project6 と同じ。
+
+### 配線
+
+| PCM5102A | ボードのピン |
+|---|---|
+| BCK | GPIO10 |
+| LCK (LRCK) | GPIO11 |
+| DIN | GPIO12 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND |
+| XSMT | 3.3V（ミュート解除） |
+
+| スイッチ | ピン | 機能 |
+|---|---|---|
+| 音量下げ / 音量上げ | GPIO40 / GPIO41 | 1回で5変化（長押しで連続） |
+| 再生/一時停止 | GPIO42、本体の GPIO21 ボタン | 一時停止と再開の切り替え |
+| 前フォルダー / 次フォルダー | GPIO39 / GPIO1 | 前後のフォルダーの先頭曲へ |
+
+配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。本体の緑色LED（GPIO38）は再生中に点滅する。
+
+### セットアップ
+
+1. `Project7/config.example.h` を `Project7/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.229）
+2. Arduino IDE のライブラリマネージャで「GFX Library for Arduino」をインストールする
+3. Project6 と同じ設定（ESP32S3 Dev Module / USB CDC On Boot: Enabled / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」）で書き込む。自動で書き込みモードに入らないときは、BOOT を押したまま RST を押して離し、その後 BOOT を離す
+
+### 画面
+
+| 位置 | 内容 |
+|---|---|
+| 上段 | 取得元と状態（`NAS` / `playlist.txt` は緑、`NAS: RETRY n` / `playlist.txt (NAS down)` は紫、`NAS: NO SOURCE` は赤）、時刻 |
+| 中段 | フォルダー名、曲名（2行まで） |
+| 下段 | 再生状態、曲番号、音量、通信状態（`WiFi OK` / `CLIENT` など）、IPアドレス |
+
+- 日本語などASCII以外の文字を含む曲名・フォルダー名は「---」と表示する。Web画面にはそのまま表示される
+- エラーの詳しい内容は Web画面またはシリアルモニタで確認する
+- 焼き付き対策として、操作（スイッチ、Web）や状態の変化が無いまま60秒たつと減光し、60秒ごとに表示位置を少し動かす
+- 画面の上下が逆になる場合は、`config.h` の `DISPLAY_ROTATION` を 3 にする

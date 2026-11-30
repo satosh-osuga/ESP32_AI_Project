@@ -1,0 +1,267 @@
+#ifndef INDEX_HTML_H
+#define INDEX_HTML_H
+
+// /index.html の初期内容。ページ内のJavaScriptが /api/status から状態を取得して表示する。
+// FATFSに /index.html が無いときだけ書き出すので、内容を変えたら /index.html を削除して再起動する。
+// LAN内だけで表示できるよう、外部のフォントや画像は読み込まない。
+
+#include <Arduino.h>
+
+const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d0f1a">
+<title>ESP32-S3 Player</title>
+<style>
+:root{--bg:#0d0f1a;--card:rgba(255,255,255,.055);--line:rgba(255,255,255,.09);--text:#eef0ff;--dim:#8d93b3;--a:#7c5cff;--b:#22d3ee;--ok:#34d399;--warn:#fbbf24;--ng:#fb7185}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:radial-gradient(900px 600px at 10% 0%,rgba(124,92,255,.28),transparent 60%),radial-gradient(800px 600px at 100% 100%,rgba(34,211,238,.18),transparent 60%),var(--bg)}
+main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5);backdrop-filter:blur(18px)}
+header{display:flex;justify-content:space-between;align-items:center;font-size:12px;letter-spacing:.18em;color:var(--dim)}
+.badge{display:flex;align-items:center;gap:6px;letter-spacing:.04em;border:1px solid var(--line);border-radius:99px;padding:4px 10px;color:var(--text)}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--dim);box-shadow:0 0 8px currentColor}
+.badge.ok i{background:var(--ok);color:var(--ok)}
+.badge.warn i{background:var(--warn);color:var(--warn)}
+.badge.ng i{background:var(--ng);color:var(--ng)}
+.disc{width:200px;height:200px;margin:26px auto 22px;border-radius:50%;position:relative;
+  background:repeating-radial-gradient(circle,#171a2b 0 3px,#10121f 3px 6px);box-shadow:0 0 0 6px rgba(255,255,255,.04),0 20px 50px rgba(124,92,255,.35);animation:spin 6s linear infinite paused}
+.disc::before{content:"";position:absolute;inset:60px;border-radius:50%;background:conic-gradient(var(--a),var(--b),#f472b6,var(--a))}
+.disc::after{content:"";position:absolute;inset:93px;border-radius:50%;background:var(--bg)}
+.playing .disc{animation-play-state:running}
+@keyframes spin{to{transform:rotate(360deg)}}
+.eq{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:24px;margin-bottom:14px}
+.eq b{width:4px;height:4px;border-radius:2px;background:linear-gradient(var(--b),var(--a))}
+.playing .eq b{animation:eq .9s ease-in-out infinite alternate}
+.eq b:nth-child(2n){animation-duration:.6s}.eq b:nth-child(3n){animation-duration:1.1s}
+.eq b:nth-child(2){animation-delay:-.3s}.eq b:nth-child(5){animation-delay:-.7s}.eq b:nth-child(7){animation-delay:-.5s}
+@keyframes eq{to{height:24px}}
+.info{text-align:center}
+#title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
+#sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.meta{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:11px;color:var(--dim)}
+.meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
+#err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
+.ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0}
+button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
+button:hover{filter:brightness(1.35)}
+button:active{transform:scale(.92)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:3px}
+button svg{width:24px;height:24px;fill:currentColor}
+.side{width:54px;height:54px;border:1px solid var(--line)}
+#play{width:74px;height:74px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
+#play svg{width:32px;height:32px}
+.vol{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--dim)}
+.vol svg{width:20px;height:20px;fill:currentColor;flex:none}
+#volv{width:28px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:6px;border-radius:99px;background:linear-gradient(90deg,var(--a),var(--b)) 0/var(--p,60%) 100% no-repeat,rgba(255,255,255,.12)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;cursor:pointer}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;cursor:pointer}
+.folders{margin-top:20px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border-bottom:1px solid var(--line)}
+.fhead span{font-size:12px;color:var(--dim);text-align:center}
+.fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 12px;font:inherit;font-size:12px}
+#flist{list-style:none;max-height:210px;overflow-y:auto;position:relative}
+#flist button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
+#flist button:hover{background:var(--card)}
+#flist button span{overflow-wrap:anywhere;min-width:0}
+#flist small{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+#flist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
+.rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
+footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
+footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.disc,.eq b{animation:none!important}}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <span>ESP32-S3 PLAYER</span>
+    <span id="badge" class="badge"><i></i><span id="src">接続中</span></span>
+  </header>
+
+  <div class="disc" aria-hidden="true"></div>
+  <div class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+
+  <div class="info">
+    <div id="title">-</div>
+    <div id="sub"></div>
+    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span></div>
+  </div>
+  <div id="err" role="alert"></div>
+
+  <div class="ctrl">
+    <button class="side" onclick="api('/api/prev')" aria-label="前の曲"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button id="play" onclick="api('/api/pause')" aria-label="再生/一時停止"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
+    <button class="side" onclick="api('/api/next')" aria-label="次の曲"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+
+  <div class="vol">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+    <input id="vol" type="range" min="0" max="100" aria-label="音量">
+    <span id="volv">-</span>
+  </div>
+
+  <section class="folders" aria-label="フォルダー">
+    <div class="fhead">
+      <button onclick="api('/api/prevfolder')">&#9664; 前フォルダー</button>
+      <span id="fpos">フォルダー -</span>
+      <button onclick="api('/api/nextfolder')">次フォルダー &#9654;</button>
+    </div>
+    <ul id="flist"></ul>
+  </section>
+
+  <button class="rescan"onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
+
+  <footer>
+    <div>時刻<b id="time">-</b></div>
+    <div>IPアドレス<b id="ip">-</b></div>
+    <div>電波強度<b id="rssi">-</b></div>
+    <div>稼働時間<b id="up">-</b></div>
+    <div>空きヒープ<b id="heap">-</b></div>
+    <div>曲数<b id="count">-</b></div>
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const STATES = {idle:'停止中', connecting:'接続中', buffering:'読み込み中', playing:'再生中', paused:'一時停止', error:'エラー'};
+let dragging = false;
+
+function setVolume(v) {
+  $('vol').value = v;
+  $('vol').style.setProperty('--p', v + '%');
+  $('volv').textContent = v;
+}
+$('vol').addEventListener('pointerdown', () => dragging = true);
+addEventListener('pointerup', () => dragging = false);
+addEventListener('pointercancel', () => dragging = false);
+$('vol').addEventListener('input', e => { setVolume(e.target.value); api('/api/volume?v=' + e.target.value); });
+
+// パスやURLから曲名とフォルダ名を取り出す
+function splitTrack(url) {
+  const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+  const isUrl = /^https?:/i.test(url);
+  const parts = (isUrl ? url.split(/[?#]/)[0] : url).split('/').filter(x => x);
+  const part = s => isUrl ? decode(s) : s;
+  const name = part(parts.pop() || '').replace(/\.mp3$/i, '');
+  if (isUrl) return [name, parts[1] || ''];
+  return [name, parts.map(part).join(' / ')];
+}
+
+function uptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? d + '日 ' + h + '時間' : h ? h + '時間 ' + m + '分' : m + '分 ' + s % 60 + '秒';
+}
+
+function badge(kind, text) {
+  $('badge').className = 'badge ' + kind;
+  $('src').textContent = text;
+}
+
+function showError(text) {
+  $('err').textContent = text;
+  $('err').style.display = text ? 'block' : 'none';
+}
+
+// フォルダー一覧：list_ver が変わったときだけ取得し直す
+let listVer = null, loadingVer = null, curFolder = -1, folderCount = 0;
+
+function folderLabel(name) {
+  if (!/^https?:/i.test(name)) return name;
+  const s = name.replace(/^https?:\/\//i, '');
+  try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+
+function markFolder(index) {
+  const changed = index != curFolder;
+  curFolder = index;
+  $('fpos').textContent = 'フォルダー ' + (index < 0 ? '-' : index + 1) + ' / ' + folderCount;
+  const list = $('flist');
+  [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', i == index));
+  // 曲が別のフォルダーに移ったら、一覧の中だけをスクロールする
+  const li = list.children[index];
+  if (changed && li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+}
+
+async function loadFolders(ver) {
+  if (loadingVer === ver) return;
+  loadingVer = ver;
+  try {
+    const d = await (await fetch('/api/folders')).json();
+    folderCount = d.folders.length;
+    $('flist').replaceChildren(...d.folders.map((f, i) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const name = document.createElement('span'), count = document.createElement('small');
+      name.textContent = folderLabel(f.name);
+      count.textContent = f.tracks + '曲';
+      b.append(name, count);
+      b.onclick = () => api('/api/folder?i=' + i);
+      li.append(b);
+      return li;
+    }));
+    listVer = d.ver;
+    const index = curFolder;
+    curFolder = -1;
+    markFolder(index);
+  } catch (e) {
+  } finally {
+    loadingVer = null;
+  }
+}
+
+function show(d) {
+  const p = d.player;
+  if (p.list_ver !== listVer) { curFolder = p.folder; loadFolders(p.list_ver); }
+  else markFolder(p.folder);
+  const playing = p.state == 'playing';
+  $('app').classList.toggle('playing', playing);
+  $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
+
+  const [name, folder] = p.url ? splitTrack(p.url) : ['曲がありません', 'nas.txt か playlist.txt を設定してください'];
+  $('title').textContent = name;
+  $('sub').textContent = folder;
+  document.title = p.url ? name + ' - ESP32-S3 Player' : 'ESP32-S3 Player';
+
+  $('state').textContent = STATES[p.state] || p.state;
+  $('track').textContent = p.index + ' / ' + p.count;
+  $('fmt').textContent = p.rate ? p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
+
+  if (p.nas == 'ok') badge('ok', 'NAS');
+  else if (p.nas == 'error') badge('ng', 'NAS再試行 ' + p.nas_failures + '回');
+  else if (p.nas == 'fallback') badge('warn', 'playlist.txt（代替）');
+  else badge('ok', 'playlist.txt');
+  showError(p.error);
+
+  if (!dragging) setVolume(p.volume);
+  $('time').textContent = d.time ? d.time.slice(11) : '未同期';
+  $('ip').textContent = d.ip;
+  $('rssi').textContent = d.rssi + ' dBm';
+  $('up').textContent = uptime(d.uptime_s);
+  $('heap').textContent = Math.round(d.free_heap / 1024) + ' KB';
+  $('count').textContent = p.count;
+}
+
+async function api(path) {
+  try {
+    show(await (await fetch(path, {signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined})).json());
+  } catch (e) {
+    badge('ng', '未接続');
+    $('app').classList.remove('playing');
+    showError('プレーヤーに接続できません。電源とWiFiを確認してください。');
+  }
+}
+
+// 前の応答を待ってから次を要求する（要求が溜まらないようにする）
+async function poll() {
+  await api('/api/status');
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>
+)HTML";
+
+#endif  // INDEX_HTML_H
