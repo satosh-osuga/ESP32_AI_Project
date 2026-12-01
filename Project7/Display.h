@@ -3,14 +3,21 @@
 
 // T-Display-S3 AMOLED（RM67162、QSPI）に再生状態を表示する。ライブラリは GFX Library for Arduino。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
-// 画面の文字は内蔵の英数字フォントで、日本語などASCII以外を含む曲名・フォルダー名は「---」にする
-// （Web画面にはそのまま表示される）。Player.h の後に include する。
+// 文字はVLWフォントで描く。曲名・フォルダー名は英数字とひらがなを表示でき、それ以外の文字
+// （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
+// Player.h の後に include する。
 
 #include <WiFi.h>
 #include <Arduino_GFX_Library.h>
 #include <time.h>
 #include "config.h"
 #include "Player.h"
+#include "VlwFont.h"
+#include "Final_Frontier_28.h"
+#include "Latin_Hiragana_24.h"
+#include "NotoSansBold15.h"
+#include "NotoSansBold36.h"
+#include "NotoSansMonoSCB20.h"
 
 enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 
@@ -35,6 +42,12 @@ static Arduino_Canvas* canvas = nullptr;  // 全画面分をPSRAMに描いてか
 const int DISPLAY_WIDTH = 536;
 const int DISPLAY_HEIGHT = 240;
 
+static const VlwFont titleFont(NotoSansBold36);     // 曲名（英数字のみの場合）
+static const VlwFont kanaFont(Latin_Hiragana_24);   // フォルダー名、ひらがなを含む曲名
+static const VlwFont stateFont(Final_Frontier_28);  // 再生状態、曲番号
+static const VlwFont infoFont(NotoSansMonoSCB20);   // 取得元、時刻、IPアドレス
+static const VlwFont smallFont(NotoSansBold15);     // 音量、通信状態
+
 // 画面に表示する内容。前回と違うときだけ描き直す
 struct ScreenData {
   String title, folder, source, net, ip, clock;
@@ -49,15 +62,8 @@ struct ScreenData {
   }
 };
 
-// ASCII以外を含む名前は「---」にする
-static String screenText(const String& s) {
-  for (size_t i = 0; i < s.length(); i++) {
-    uint8_t c = (uint8_t)s[i];
-    if (c < 0x20 || c >= 0x7F) return "---";
-  }
-  return s;
-}
-
+// フォントに無い文字を含む名前は「---」にする
+static String screenText(const String& s) { return kanaFont.covers(s) ? s : String("---"); }
 // URLの %XX を元の文字に戻す
 static String urlDecode(const String& s) {
   String o;
@@ -151,29 +157,10 @@ static void collectScreenData(ScreenData& d) {
   }
 }
 
-// 指定の文字数で折り返して描く。入りきらなければ末尾を「...」にする
-static void drawWrapped(const String& s, int x, int y, int size, int cols, int lines) {
-  canvas->setTextSize(size);
-  for (int i = 0; i < lines && i * cols < (int)s.length(); i++) {
-    String line = s.substring(i * cols, min((int)s.length(), (i + 1) * cols));
-    if (i == lines - 1 && (int)s.length() > lines * cols) line = line.substring(0, cols - 3) + "...";
-    canvas->setCursor(x, y + i * (8 * size + 4));
-    canvas->print(line);
-  }
+// 右端を right に揃えて描く
+static void drawRight(const VlwFont& font, const String& s, int right, int y, uint16_t color) {
+  font.draw(canvas, s, right - font.width(s), y, color);
 }
-
-static void drawText(const String& s, int x, int y, int size, uint16_t color) {
-  canvas->setTextSize(size);
-  canvas->setTextColor(color);
-  canvas->setCursor(x, y);
-  canvas->print(s);
-}
-
-// 右端を right に揃えて描く（内蔵フォントの1文字の幅は 6×size）
-static void drawTextRight(const String& s, int right, int y, int size, uint16_t color) {
-  drawText(s, right - (int)s.length() * 6 * size, y, size, color);
-}
-
 static void drawScreen(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
@@ -182,16 +169,14 @@ static void drawScreen(const ScreenData& d) {
   canvas->fillScreen(RGB565_BLACK);
 
   // 上段：曲の取得元と時刻
-  drawText(d.source, left, top, 2, d.sourceColor);
-  drawTextRight(d.clock, right, top, 2, RGB565_WHITE);
-  canvas->drawFastHLine(left, top + 22, right - left, RGB565_DARKGREY);
+  infoFont.draw(canvas, d.source, left, top, d.sourceColor);
+  drawRight(infoFont, d.clock, right, top, RGB565_WHITE);
+  canvas->drawFastHLine(left, top + 24, right - left, RGB565_DARKGREY);
 
-  // 中段：フォルダー名と曲名
-  canvas->setTextColor(RGB565_CYAN);
-  drawWrapped(d.folder, left, top + 34, 2, 43, 1);
-  canvas->setTextColor(RGB565_WHITE);
-  drawWrapped(d.title, left, top + 60, 4, 21, 2);
-
+  // 中段：フォルダー名と曲名（曲名は、英数字だけなら大きいフォント）
+  kanaFont.drawWrapped(canvas, d.folder, left, top + 30, right - left, 1, 0, RGB565_CYAN);
+  const VlwFont& font = titleFont.covers(d.title) ? titleFont : kanaFont;
+  font.drawWrapped(canvas, d.title, left, top + 62, right - left, 2, 2, RGB565_WHITE);
   // 再生状態と曲番号
   const char* state = "STOPPED";
   uint16_t color = RGB565_LIGHTGREY;
@@ -203,20 +188,19 @@ static void drawScreen(const ScreenData& d) {
     case PLAYER_ERROR: state = "ERROR"; color = RGB565_RED; break;
     default: break;
   }
-  drawText(state, left, top + 136, 3, color);
-  drawTextRight(String(d.index) + " / " + String(d.count), right, top + 136, 3, RGB565_WHITE);
+  stateFont.draw(canvas, state, left, top + 142, color);
+  drawRight(stateFont, String(d.index) + " / " + String(d.count), right, top + 142, RGB565_WHITE);
 
   // 音量
   const int barX = left + 100;
   const int barW = right - barX;
-  drawText("VOL " + String(d.volume), left, top + 174, 2, RGB565_WHITE);
-  canvas->drawRect(barX, top + 175, barW, 12, RGB565_DARKGREY);
-  canvas->fillRect(barX + 2, top + 177, (barW - 4) * d.volume / 100, 8, RGB565_CYAN);
+  smallFont.draw(canvas, "VOL " + String(d.volume), left, top + 178, RGB565_WHITE);
+  canvas->drawRect(barX, top + 179, barW, 12, RGB565_DARKGREY);
+  canvas->fillRect(barX + 2, top + 181, (barW - 4) * d.volume / 100, 8, RGB565_CYAN);
 
   // 下段：通信状態とIPアドレス
-  drawText(d.net, left, top + 206, 2, d.netColor);
-  drawTextRight(d.ip, right, top + 206, 2, RGB565_LIGHTGREY);
-
+  smallFont.draw(canvas, d.net, left, top + 207, d.netColor);
+  drawRight(infoFont, d.ip, right, top + 204, RGB565_LIGHTGREY);
   canvas->flush();
 }
 
@@ -267,7 +251,6 @@ bool displayInit() {
   canvas = new Arduino_Canvas(DISPLAY_WIDTH, DISPLAY_HEIGHT, displayPanel);
   if (!canvas->begin()) return false;
   displayPanel->setBrightness(DISPLAY_BRIGHTNESS);
-  canvas->setTextWrap(false);
   displayWake();
   return xTaskCreatePinnedToCore(displayTask, "display", DISPLAY_TASK_STACK, nullptr, DISPLAY_TASK_PRIORITY,
                                  nullptr, 0) == pdPASS;
