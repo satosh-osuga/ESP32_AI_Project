@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Display-S3 AMOLED V1.0 仕様まとめ</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1d232b;--sub:#5b6674;--line:#dde1e7;--accent:#b3141c;--warn:#fff4d6;--warnline:#d99a00}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2128;--text:#e6e9ee;--sub:#9aa5b4;--line:#323945;--accent:#ff6b6f;--warn:#3a2f12;--warnline:#d99a00}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:0 0 4px;font-size:26px}
+h2{margin:36px 0 12px;font-size:19px;border-left:5px solid var(--accent);padding-left:10px}
+h3{margin:20px 0 6px;font-size:16px}
+.sub{color:var(--sub)}
+nav a{display:inline-block;margin:0 12px 4px 0}
+a{color:var(--accent)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{white-space:nowrap}
+.note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+@media (max-width:420px){.cols{grid-template-columns:1fr}}
+figure{margin:12px 0;background:var(--card);border:1px solid var(--line);padding:8px}
+figure img{display:block;max-width:min(100%,640px);height:auto;margin:0 auto}
+figcaption{color:var(--sub);font-size:13px;text-align:center}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;margin-right:3px;white-space:nowrap}
+.bad{border-color:var(--accent);color:var(--accent);font-weight:bold}
+code{font-family:Consolas,monospace}
+</style>
+</head>
+<body>
+<main>
+
+<h1>T-Display-S3 AMOLED V1.0 仕様まとめ</h1>
+<p class="sub">LILYGO / ESP32-S3 / 1.91インチ AMOLED（240×536）/ タッチなし<br>
+出典は <code>_Doc/T-DisplayS3-AMOLED</code> の画像と、LILYGO が公開している回路図・README（<a href="#src">資料一覧</a>）。「回路図」と記した項目は回路図で確認した内容、<strong>〔補足〕</strong>と付けた項目は資料にない内容です。<br>
+別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
+
+<nav>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#src">資料一覧</a>
+</nav>
+
+<h2 id="overview">概要</h2>
+<div class="scroll"><table>
+<tr><th>SoC</th><td>ESP32-S3R8</td></tr>
+<tr><th>メモリ</th><td>Flash 16MB / PSRAM 8MB（Octal SPI）（LILYGO の README）</td></tr>
+<tr><th>画面</th><td>1.91インチ AMOLED、240×536、コントローラー RM67162、QSPI 接続、視野角 178°</td></tr>
+<tr><th>タッチ</th><td>なし</td></tr>
+<tr><th>アンテナ</th><td>基板上の 3D アンテナ（既定）。外部アンテナ用の端子あり</td></tr>
+<tr><th>USB</th><td>Type-C ×1。ESP32-S3 内蔵 USB（GPIO19 = D−、GPIO20 = D+）に直結し、USB-シリアル変換 IC はない（回路図）</td></tr>
+</table></div>
+<div class="note">回路図の Flash の部品名は <code>W25Q32</code>（32Mbit = 4MB）で、README の 16MB と一致しません。〔補足〕実際の容量は、書き込み時やシリアルの出力で確認できます。</div>
+<figure><img src="T-DisplayS3-AMOLED/image1.jpg" alt="ボードの表と裏"><figcaption>表（画面側）と裏（部品側）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/image2.jpg" alt="横向きで見た画面"><figcaption>横向きの外観（視野角の説明）</figcaption></figure>
+
+<h2 id="parts">搭載部品</h2>
+<div class="scroll"><table>
+<tr><th>部品</th><th>内容</th></tr>
+<tr><td>RES ボタン</td><td>リセット（CHIP_PU）</td></tr>
+<tr><td>BOOT ボタン</td><td>GPIO0。押すと LOW（10kΩ プルアップ、回路図）</td></tr>
+<tr><td>ユーザーボタン</td><td>GPIO21。押すと LOW（10kΩ プルアップ、回路図）</td></tr>
+<tr><td>緑色 LED</td><td>GPIO38。HIGH で点灯（2kΩ を通して GND、回路図）</td></tr>
+<tr><td>赤色 LED（CHRG_LED）</td><td>充電表示。充電 IC が制御し、GPIO からは操作できない</td></tr>
+<tr><td>充電 IC</td><td>TP4065（回路図）</td></tr>
+<tr><td>レギュレータ</td><td>RT9080（VSYS → 3.3V、回路図）</td></tr>
+<tr><td>画面用電源 IC</td><td>BV6802（VSYS から給電、回路図）。GPIO による電源制御はない</td></tr>
+<tr><td>電池コネクタ</td><td>JST GH 1.25mm</td></tr>
+<tr><td>Qwiic / STEMMA QT</td><td>JST-SH 1.0mm 4ピン：GND / 3V3 / GPIO43 / GPIO44</td></tr>
+</table></div>
+<figure><img src="T-DisplayS3-AMOLED/image5.jpg" alt="正面、背面、側面、上下面の外観"><figcaption>外観（各方向）</figcaption></figure>
+
+<h2 id="pins">ピンヘッダー</h2>
+<p>部品側（裏面）を、アンテナを上にして見た並びです。片側14ピンです。</p>
+<div class="cols">
+<div>
+<h3>左列</h3>
+<div class="scroll"><table>
+<tr><th>#</th><th>印字</th><th>機能</th></tr>
+<tr><td>1</td><td>3.3V</td><td>3.3V</td></tr>
+<tr><td>2</td><td>1</td><td>TOUCH1, ADC1_0</td></tr>
+<tr><td>3</td><td>2</td><td>TOUCH2, ADC1_1</td></tr>
+<tr><td>4</td><td>3</td><td>TOUCH3, ADC1_2 <span class="tag bad">ストラップ</span></td></tr>
+<tr><td>5</td><td>10</td><td>TOUCH10, ADC1_9, FSPICS0</td></tr>
+<tr><td>6</td><td>11</td><td>TOUCH11, ADC2_0, FSPID</td></tr>
+<tr><td>7</td><td>12</td><td>TOUCH12, ADC2_1, FSPICLK</td></tr>
+<tr><td>8</td><td>13</td><td>TOUCH13, ADC2_2, FSPIQ</td></tr>
+<tr><td>9</td><td>14</td><td>TOUCH14, ADC2_3, FSPIWP</td></tr>
+<tr><td>10</td><td>15</td><td>ADC2_4, U0RTS</td></tr>
+<tr><td>11</td><td>G</td><td>GND</td></tr>
+<tr><td>12</td><td>VSYS</td><td>VSYS（<a href="#power">電源</a>）</td></tr>
+<tr><td>13</td><td>VSYS</td><td>VSYS</td></tr>
+<tr><td>14</td><td>16</td><td>ADC2_5, U0CTS</td></tr>
+</table></div>
+</div>
+<div>
+<h3>右列</h3>
+<div class="scroll"><table>
+<tr><th>#</th><th>印字</th><th>機能</th></tr>
+<tr><td>1</td><td>G</td><td>GND</td></tr>
+<tr><td>2</td><td>G</td><td>GND</td></tr>
+<tr><td>3</td><td>46</td><td>GPIO46 <span class="tag bad">ストラップ</span></td></tr>
+<tr><td>4</td><td>45</td><td>GPIO45 <span class="tag bad">ストラップ</span></td></tr>
+<tr><td>5</td><td>44</td><td>U0RXD（Qwiic と共用）</td></tr>
+<tr><td>6</td><td>43</td><td>U0TXD（Qwiic と共用）</td></tr>
+<tr><td>7</td><td>42</td><td>MTMS</td></tr>
+<tr><td>8</td><td>41</td><td>MTDI</td></tr>
+<tr><td>9</td><td>40</td><td>MTDO</td></tr>
+<tr><td>10</td><td>G</td><td>GND</td></tr>
+<tr><td>11</td><td>G</td><td>GND</td></tr>
+<tr><td>12</td><td>3.3V</td><td>3.3V</td></tr>
+<tr><td>13</td><td>3.3V</td><td>3.3V</td></tr>
+<tr><td>14</td><td>39</td><td>MTCK</td></tr>
+</table></div>
+</div>
+</div>
+<figure><img src="T-DisplayS3-AMOLED/image3.jpg" alt="部品側の印字"><figcaption>部品側の印字</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/image4.jpg" alt="ピン配置図"><figcaption>ピン配置図。図で「VBUS」としている2ピンは、基板の印字と回路図では VSYS</figcaption></figure>
+
+<h2 id="internal">基板内で使用中のピン</h2>
+<div class="scroll"><table>
+<tr><th>用途</th><th>GPIO</th></tr>
+<tr><td>画面 CS / CLK / RESET / TE</td><td>6 / 47 / 17 / 9</td></tr>
+<tr><td>画面 D0 / D1 / D2 / D3</td><td>18 / 7 / 48 / 5</td></tr>
+<tr><td>画面 SDO</td><td>8</td></tr>
+<tr><td>電池電圧の測定</td><td>4（10kΩ + 10kΩ で分圧しているため、電池電圧は測定値の約2倍。回路図）</td></tr>
+<tr><td>ボタン</td><td>0（BOOT）、21</td></tr>
+<tr><td>緑色 LED</td><td>38</td></tr>
+<tr><td>USB</td><td>19、20</td></tr>
+</table></div>
+<p>画面の接続は、基板上のジャンパーで QSPI（既定）と SPI4 を切り替えられます。</p>
+<div class="note">LILYGO の Wiki のピン表には、画面のピンがこの表と異なる値で載っています。ここではピン配置図と回路図の値を採用しています。</div>
+
+<h2 id="caution">ピン使用の注意</h2>
+<div class="scroll"><table>
+<tr><th>GPIO</th><th>注意</th></tr>
+<tr><td>0, 3, 45, 46</td><td>〔補足〕ストラップピン。起動時の電位で動作が変わるため、外付け回路で固定しない</td></tr>
+<tr><td>5〜9, 17, 18, 47, 48</td><td>画面に接続されている。ヘッダーには出ていない</td></tr>
+<tr><td>43, 44</td><td>Qwiic コネクタと共用</td></tr>
+<tr><td>26〜37</td><td>〔補足〕Flash / PSRAM が使用する。ヘッダーには出ていない</td></tr>
+<tr><td>38</td><td>V1.0 は緑色 LED。V2.0 は画面の電源制御（LILYGO の README）。版の違うサンプルを使うときは注意</td></tr>
+<tr><td>ADC2 系</td><td>〔補足〕Wi-Fi 使用中は読み取りが失敗することがある。アナログ入力は ADC1 を推奨</td></tr>
+</table></div>
+<p>〔補足〕GPIO の入出力は 3.3V です。5V を直接入力しないでください。</p>
+
+<h2 id="power">電源</h2>
+<ul>
+<li>USB の VBUS と電池が、それぞれダイオードを通って VSYS になる（回路図）</li>
+<li>VSYS → RT9080 → 3.3V（ESP32-S3、画面、3.3V ピン、Qwiic）</li>
+<li>VSYS ピンの電圧は給電元で変わる。〔補足〕USB 給電では 5V より少し低く、電池給電では電池電圧より少し低い</li>
+<li>電池は TP4065 を通して USB から充電する</li>
+</ul>
+
+<h2 id="ide">書き込み（Arduino IDE）</h2>
+<div class="scroll"><table>
+<tr><th>項目</th><th>設定値</th></tr>
+<tr><td>ボード</td><td>ESP32S3 Dev Module</td></tr>
+<tr><td>USB CDC On Boot</td><td>Enabled</td></tr>
+<tr><td>Flash Mode</td><td>QIO 80MHz</td></tr>
+<tr><td>Flash Size</td><td>16MB (128Mb)</td></tr>
+<tr><td>Partition Scheme</td><td>16M Flash (3MB APP/9.9MB FATFS)</td></tr>
+<tr><td>PSRAM</td><td>OPI PSRAM</td></tr>
+<tr><td>Upload Mode / USB Mode</td><td>UART0 / Hardware CDC、Hardware CDC and JTAG</td></tr>
+</table></div>
+<ul>
+<li>自動で書き込みモードに入らないときは、BOOT を押したまま RES を押して離し、その後 BOOT を離す</li>
+<li>USB をつながず外部電源で動かすとき、LILYGO の README は USB CDC On Boot を Disabled にするよう案内している</li>
+</ul>
+
+<h2 id="repo">Project7 の使用ピン</h2>
+<p><code>Project7/config.example.h</code> の値です（資料ではなくリポジトリの内容）。</p>
+<div class="scroll"><table>
+<tr><th>用途</th><th>GPIO</th></tr>
+<tr><td>I2S BCK / LRCK / DIN（PCM5102A）</td><td>10 / 11 / 12</td></tr>
+<tr><td>音量− / 音量＋</td><td>40 / 41</td></tr>
+<tr><td>再生・一時停止</td><td>42、本体の 21</td></tr>
+<tr><td>前フォルダー / 次フォルダー</td><td>39 / 1</td></tr>
+<tr><td>再生中の表示</td><td>38（緑色 LED）</td></tr>
+<tr><td>画面</td><td>CS 6、CLK 47、D0〜D3 = 18 / 7 / 48 / 5、RESET 17（向きは <code>DISPLAY_ROTATION = 3</code>）</td></tr>
+</table></div>
+
+<h2 id="src">資料一覧</h2>
+<ul>
+<li><a href="T-DisplayS3-AMOLED/image1.jpg">表と裏の写真</a></li>
+<li><a href="T-DisplayS3-AMOLED/image2.jpg">横向きの写真</a></li>
+<li><a href="T-DisplayS3-AMOLED/image3.jpg">部品側の写真</a></li>
+<li><a href="T-DisplayS3-AMOLED/image4.jpg">ピン配置図</a></li>
+<li><a href="T-DisplayS3-AMOLED/image5.jpg">各方向の外観</a></li>
+<li><a href="https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Display-S3-AMOLED/main/schematic/T-DISPLAY-S3-AMOLED.pdf">回路図（LILYGO、PDF）</a></li>
+<li><a href="https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series">LilyGo-AMOLED-Series（README）</a></li>
+</ul>
+
+</main>
+</body>
+</html>
