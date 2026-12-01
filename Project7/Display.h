@@ -1,38 +1,34 @@
 #ifndef DISPLAY_H
 #define DISPLAY_H
 
-// T-Display-S3 AMOLED（RM67162、QSPI）に再生状態を表示する。ライブラリは GFX Library for Arduino。
+// T-Display-S3 AMOLED（RM67162、QSPI）に表示する。ライブラリは GFX Library for Arduino。
+// 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
-// 文字はVLWフォントで描く。曲名・フォルダー名は英数字とひらがなを表示でき、それ以外の文字
+// 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
 // （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
 // Player.h の後に include する。
 
 #include <WiFi.h>
 #include <Arduino_GFX_Library.h>
-#include <time.h>
 #include "config.h"
 #include "Player.h"
+#include "Spectrum.h"
 #include "VlwFont.h"
-#include "Final_Frontier_28.h"
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
-#include "NotoSansBold36.h"
-#include "NotoSansMonoSCB20.h"
 
 enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 
 static volatile NetState displayNet = NET_CONNECTING;
-static volatile bool displayClientActive = false;
 static volatile unsigned long displayWakeMs = 0;
 
 // 操作があったときに呼ぶ：減光を解除する
 void displayWake() { displayWakeMs = millis(); }
 
 // メインループから呼ぶ：画面に出す通信状態を更新する
-void displaySetStatus(NetState net, bool clientActive) {
+void displaySetStatus(NetState net) {
   if (net != displayNet) displayWake();
   displayNet = net;
-  displayClientActive = clientActive;
 }
 
 static Arduino_DataBus* displayBus = nullptr;
@@ -41,29 +37,32 @@ static Arduino_Canvas* canvas = nullptr;  // 全画面分をPSRAMに描いてか
 
 const int DISPLAY_WIDTH = 536;
 const int DISPLAY_HEIGHT = 240;
+const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
 
-static const VlwFont titleFont(NotoSansBold36);     // 曲名（英数字のみの場合）
-static const VlwFont kanaFont(Latin_Hiragana_24);   // フォルダー名、ひらがなを含む曲名
-static const VlwFont stateFont(Final_Frontier_28);  // 再生状態、曲番号
-static const VlwFont infoFont(NotoSansMonoSCB20);   // 取得元、時刻、IPアドレス
-static const VlwFont smallFont(NotoSansBold15);     // 音量、通信状態
+// 縦の配置（表示位置の基準 top からの距離）
+const int SPECTRUM_Y = 40;
+const int SPECTRUM_HEIGHT = 162;
+const int STATUS_Y = 210;
+// スペクトラムだけを書き換えるときに転送する行（表示位置をずらす範囲を含む。偶数にする）
+const int SPECTRUM_ROW_FIRST = 42;
+const int SPECTRUM_ROWS = 172;
 
-// 画面に表示する内容。前回と違うときだけ描き直す
+static const VlwFont titleFont(Latin_Hiragana_24);  // 曲名
+static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
+
+// 文字で表示する内容。前回と違うときだけ全画面を描き直す
 struct ScreenData {
-  String title, folder, source, net, ip, clock;
-  uint16_t sourceColor = 0, netColor = 0;
+  String title, source, ip;
+  uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
-  int index = 0, count = 0, volume = 0, shiftX = 0, shiftY = 0;
+  int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
-    return title == o.title && folder == o.folder && source == o.source && net == o.net && ip == o.ip &&
-           clock == o.clock && sourceColor == o.sourceColor && netColor == o.netColor && state == o.state &&
-           index == o.index && count == o.count && volume == o.volume && shiftX == o.shiftX && shiftY == o.shiftY;
+    return title == o.title && source == o.source && ip == o.ip && sourceColor == o.sourceColor &&
+           ipColor == o.ipColor && state == o.state && shiftX == o.shiftX && shiftY == o.shiftY;
   }
 };
 
-// フォントに無い文字を含む名前は「---」にする
-static String screenText(const String& s) { return kanaFont.covers(s) ? s : String("---"); }
 // URLの %XX を元の文字に戻す
 static String urlDecode(const String& s) {
   String o;
@@ -81,7 +80,7 @@ static String urlDecode(const String& s) {
 
 static bool isUrl(const String& s) { return s.startsWith("http://") || s.startsWith("https://"); }
 
-// パスまたはURLから曲名（拡張子なしのファイル名）を取り出す
+// パスまたはURLから曲名（拡張子なしのファイル名）を取り出す。フォントに無い文字があれば「---」
 static String trackTitle(const String& track) {
   String s = track;
   if (isUrl(s)) {
@@ -93,32 +92,20 @@ static String trackTitle(const String& track) {
   String lower = s;
   lower.toLowerCase();
   if (lower.endsWith(".mp3")) s = s.substring(0, s.length() - 4);
-  return screenText(s);
-}
-
-static String folderTitle(const String& name) {
-  if (name == "(ルート)") return "(root)";
-  if (!isUrl(name)) return screenText(name);
-  return screenText(urlDecode(name.substring(name.indexOf("//") + 2)));
+  return titleFont.covers(s) ? s : String("---");
 }
 
 static void collectScreenData(ScreenData& d) {
   NetState net = displayNet;
   if (playerMutex) {
-    String url, folder;
+    String url;
     xSemaphoreTake(playerMutex, portMAX_DELAY);
     url = currentUrl;
-    d.index = currentIndex + 1;
-    d.count = (int)playlist.size();
-    int f = folderOf(currentIndex);
-    if (f >= 0) folder = folders[f].name;
     xSemaphoreGive(playerMutex);
     if (url.length()) d.title = trackTitle(url);
     else d.title = "No track";
-    if (folder.length()) d.folder = folderTitle(folder);
   }
   d.state = playerState;
-  d.volume = playerVolume;
 
   if (playerNasNoSource()) {
     d.source = "NAS: NO SOURCE";
@@ -134,50 +121,72 @@ static void collectScreenData(ScreenData& d) {
     d.sourceColor = RGB565_GREEN;
   }
 
+  // 接続できていないときは、IPアドレスの位置に通信状態を出す
   if (net == NET_CONNECTED) {
-    d.net = displayClientActive ? "CLIENT" : "WiFi OK";
-    d.netColor = displayClientActive ? RGB565_GREEN : RGB565_DODGERBLUE;
     d.ip = WiFi.localIP().toString();
+    d.ipColor = RGB565_LIGHTGREY;
   } else if (net == NET_CONNECTING) {
-    d.net = "WiFi connecting...";
-    d.netColor = RGB565_RED;
+    d.ip = "WiFi connecting...";
+    d.ipColor = RGB565_RED;
   } else if (net == NET_FAILED) {
-    d.net = "WiFi failed";
-    d.netColor = RGB565_ORANGE;
+    d.ip = "WiFi failed";
+    d.ipColor = RGB565_ORANGE;
   } else {
-    d.net = "ERROR (see serial log)";
-    d.netColor = RGB565_ORANGE;
-  }
-
-  struct tm t;
-  if (getLocalTime(&t, 0)) {
-    char buf[8];
-    strftime(buf, sizeof(buf), "%H:%M", &t);
-    d.clock = buf;
+    d.ip = "ERROR (see serial log)";
+    d.ipColor = RGB565_ORANGE;
   }
 }
 
-// 右端を right に揃えて描く
-static void drawRight(const VlwFont& font, const String& s, int right, int y, uint16_t color) {
-  font.draw(canvas, s, right - font.width(s), y, color);
+static uint8_t barHeights[SPECTRUM_BANDS];  // 表示中のバーの高さ（画素）
+
+// 新しい波形に合わせてバーの高さを更新する。変化があれば true
+static bool updateBars() {
+  static float levels[SPECTRUM_BANDS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumCompute(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  for (int i = 0; i < SPECTRUM_BANDS; i++) {
+    int target = (int)(levels[i] * SPECTRUM_HEIGHT);
+    int next = max(target, barHeights[i] - 8);  // 上がるときはすぐ、下がるときは少しずつ
+    if (next != barHeights[i]) {
+      barHeights[i] = next;
+      changed = true;
+    }
+  }
+  return changed;
 }
+
+static void drawSpectrum(const ScreenData& d) {
+  const int left = 12 + d.shiftX;
+  const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
+  const int pitch = 16, width = 13;
+  const int yellowFrom = SPECTRUM_HEIGHT * 6 / 10, redFrom = SPECTRUM_HEIGHT * 85 / 100;
+
+  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  for (int i = 0; i < SPECTRUM_BANDS; i++) {
+    int x = left + i * pitch;
+    int h = max((int)barHeights[i], 2);  // 無音でも下端の線は残す
+    canvas->fillRect(x, bottom - min(h, yellowFrom), width, min(h, yellowFrom), RGB565_GREEN);
+    if (h > yellowFrom) canvas->fillRect(x, bottom - min(h, redFrom), width, min(h, redFrom) - yellowFrom, RGB565_YELLOW);
+    if (h > redFrom) canvas->fillRect(x, bottom - h, width, h - redFrom, RGB565_RED);
+  }
+}
+
 static void drawScreen(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
 
   canvas->fillScreen(RGB565_BLACK);
+  drawSpectrum(d);
 
-  // 上段：曲の取得元と時刻
-  infoFont.draw(canvas, d.source, left, top, d.sourceColor);
-  drawRight(infoFont, d.clock, right, top, RGB565_WHITE);
-  canvas->drawFastHLine(left, top + 24, right - left, RGB565_DARKGREY);
+  // 1行目：曲名
+  titleFont.drawWrapped(canvas, d.title, left, top, right - left, 1, 0, RGB565_WHITE);
+  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
-  // 中段：フォルダー名と曲名（曲名は、英数字だけなら大きいフォント）
-  kanaFont.drawWrapped(canvas, d.folder, left, top + 30, right - left, 1, 0, RGB565_CYAN);
-  const VlwFont& font = titleFont.covers(d.title) ? titleFont : kanaFont;
-  font.drawWrapped(canvas, d.title, left, top + 62, right - left, 2, 2, RGB565_WHITE);
-  // 再生状態と曲番号
+  // 最終行：再生状態、取得元、IPアドレス
   const char* state = "STOPPED";
   uint16_t color = RGB565_LIGHTGREY;
   switch (d.state) {
@@ -188,20 +197,17 @@ static void drawScreen(const ScreenData& d) {
     case PLAYER_ERROR: state = "ERROR"; color = RGB565_RED; break;
     default: break;
   }
-  stateFont.draw(canvas, state, left, top + 142, color);
-  drawRight(stateFont, String(d.index) + " / " + String(d.count), right, top + 142, RGB565_WHITE);
+  statusFont.draw(canvas, state, left, top + STATUS_Y, color);
+  statusFont.draw(canvas, d.source, left + (right - left - statusFont.width(d.source)) / 2, top + STATUS_Y,
+                  d.sourceColor);
+  statusFont.draw(canvas, d.ip, right - statusFont.width(d.ip), top + STATUS_Y, d.ipColor);
+}
 
-  // 音量
-  const int barX = left + 100;
-  const int barW = right - barX;
-  smallFont.draw(canvas, "VOL " + String(d.volume), left, top + 178, RGB565_WHITE);
-  canvas->drawRect(barX, top + 179, barW, 12, RGB565_DARKGREY);
-  canvas->fillRect(barX + 2, top + 181, (barW - 4) * d.volume / 100, 8, RGB565_CYAN);
-
-  // 下段：通信状態とIPアドレス
-  smallFont.draw(canvas, d.net, left, top + 207, d.netColor);
-  drawRight(infoFont, d.ip, right, top + 204, RGB565_LIGHTGREY);
-  canvas->flush();
+// スペクトラムの行だけを転送する（全画面より短い時間で済む）
+static void flushSpectrum() {
+  displayPanel->draw16bitRGBBitmap(0, SPECTRUM_ROW_FIRST,
+                                   canvas->getFramebuffer() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH, DISPLAY_WIDTH,
+                                   SPECTRUM_ROWS);
 }
 
 static void displayTask(void*) {
@@ -211,36 +217,57 @@ static void displayTask(void*) {
   int lastVolume = -1;
   bool lastPaused = false;
   String lastSource;
+  unsigned long lastPollMs = 0;
+  TickType_t frameStart = xTaskGetTickCount();
   for (;;) {
-    // 音量・一時停止・取得元の状態が変わったら減光を解除する
-    ScreenData d;
-    collectScreenData(d);
-    bool paused = playerPaused;
-    if (d.volume != lastVolume || paused != lastPaused || d.source != lastSource) {
-      lastVolume = d.volume;
-      lastPaused = paused;
-      lastSource = d.source;
-      displayWake();
+    bool redraw = false;
+    ScreenData d = shown;
+    if (first || millis() - lastPollMs >= DISPLAY_POLL_MS) {
+      lastPollMs = millis();
+      collectScreenData(d);
+
+      // 音量・一時停止・取得元の状態が変わったら減光を解除する
+      int volume = playerVolume;
+      bool paused = playerPaused;
+      if (volume != lastVolume || paused != lastPaused || d.source != lastSource) {
+        lastVolume = volume;
+        lastPaused = paused;
+        lastSource = d.source;
+        displayWake();
+      }
+
+      // 焼き付き対策：表示位置を少しずつ動かす
+      static const int8_t shifts[][2] = { { 0, 0 }, { 4, 2 }, { 0, 4 }, { -4, 2 }, { -2, -2 }, { 2, -2 } };
+      const int8_t* shift = shifts[(millis() / DISPLAY_SHIFT_INTERVAL_MS) % 6];
+      d.shiftX = shift[0];
+      d.shiftY = shift[1];
+
+      uint8_t wanted = millis() - displayWakeMs < DISPLAY_DIM_MS ? DISPLAY_BRIGHTNESS : DISPLAY_DIM_BRIGHTNESS;
+      if (wanted != brightness) {
+        brightness = wanted;
+        displayPanel->setBrightness(brightness);
+      }
+      redraw = first || !(d == shown);
     }
 
-    // 焼き付き対策：表示位置を少しずつ動かす
-    static const int8_t shifts[][2] = { { 0, 0 }, { 4, 2 }, { 0, 4 }, { -4, 2 }, { -2, -2 }, { 2, -2 } };
-    const int8_t* shift = shifts[(millis() / DISPLAY_SHIFT_INTERVAL_MS) % 6];
-    d.shiftX = shift[0];
-    d.shiftY = shift[1];
-
-    uint8_t wanted = millis() - displayWakeMs < DISPLAY_DIM_MS ? DISPLAY_BRIGHTNESS : DISPLAY_DIM_BRIGHTNESS;
-    if (wanted != brightness) {
-      brightness = wanted;
-      displayPanel->setBrightness(brightness);
-    }
-
-    if (first || !(d == shown)) {
+    bool moved = updateBars();
+    if (redraw) {
       first = false;
-      drawScreen(d);
       shown = d;
+      drawScreen(shown);
+      canvas->flush();
+    } else if (moved) {
+      drawSpectrum(shown);
+      flushSpectrum();
     }
-    vTaskDelay(pdMS_TO_TICKS(DISPLAY_POLL_MS));
+
+    // 描画が長引いても、core 0 の他の処理に時間を残す
+    if (xTaskGetTickCount() - frameStart >= pdMS_TO_TICKS(DISPLAY_FRAME_MS)) {
+      vTaskDelay(pdMS_TO_TICKS(5));
+      frameStart = xTaskGetTickCount();
+    } else {
+      vTaskDelayUntil(&frameStart, pdMS_TO_TICKS(DISPLAY_FRAME_MS));
+    }
   }
 }
 
@@ -250,6 +277,7 @@ bool displayInit() {
   displayPanel = new Arduino_RM67162(displayBus, TFT_RST_PIN, DISPLAY_ROTATION);
   canvas = new Arduino_Canvas(DISPLAY_WIDTH, DISPLAY_HEIGHT, displayPanel);
   if (!canvas->begin()) return false;
+  if (!spectrumInit()) return false;
   displayPanel->setBrightness(DISPLAY_BRIGHTNESS);
   displayWake();
   return xTaskCreatePinnedToCore(displayTask, "display", DISPLAY_TASK_STACK, nullptr, DISPLAY_TASK_PRIORITY,

@@ -15,6 +15,7 @@
 #include "config.h"
 #include "Source.h"
 #include "NasSmb.h"
+#include "Spectrum.h"
 
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
@@ -567,6 +568,9 @@ static bool decodeStream(AudioSource& src) {
     playerRate = info.hz;
     playerChannels = info.channels;
     playerState = PLAYER_PLAYING;
+
+    // 画面のスペクトラム用（音量を下げても表示が小さくならないよう、適用前に渡す）
+    spectrumFeed(pcmBuf, samples, info.channels, info.hz);
 
     // 音量（2乗カーブ）適用とモノラル→ステレオ展開
     int vol = playerVolume;

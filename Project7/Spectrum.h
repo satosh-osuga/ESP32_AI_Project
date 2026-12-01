@@ -1,0 +1,97 @@
+#ifndef SPECTRUM_H
+#define SPECTRUM_H
+
+// 再生中の音声のスペクトラムを求める。
+// 再生タスクは spectrumFeed() で波形をコピーするだけで、FFTは描画タスクが spectrumCompute() で行う。
+
+#include <Arduino.h>
+#include <esp_dsp.h>
+#include <math.h>
+
+const int SPECTRUM_FFT_SIZE = 1024;
+const int SPECTRUM_BANDS = 32;
+const float SPECTRUM_MIN_HZ = 60.0f;
+const float SPECTRUM_MAX_HZ = 16000.0f;
+const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端
+const float SPECTRUM_TOP_DB = -6.0f;     // バーの上端
+const float SPECTRUM_TILT_DB = 3.0f;     // 音楽は高音ほど弱いので、1kHzを基準に1オクターブごとに持ち上げる
+
+static portMUX_TYPE spectrumMux = portMUX_INITIALIZER_UNLOCKED;
+static int16_t spectrumWave[SPECTRUM_FFT_SIZE];  // 直近の波形（モノラル）。spectrumMuxで保護
+static uint32_t spectrumRate = 0;                // spectrumMuxで保護
+static uint32_t spectrumSerial = 0;              // spectrumMuxで保護。波形が更新されるたびに増える
+
+// 再生タスクから呼ぶ：音量を適用する前の波形を渡す
+void spectrumFeed(const int16_t* pcm, int samples, int channels, uint32_t rate) {
+  int n = min(samples, SPECTRUM_FFT_SIZE);
+  const int16_t* src = pcm + (samples - n) * channels;
+  portENTER_CRITICAL(&spectrumMux);
+  if (n < SPECTRUM_FFT_SIZE) memmove(spectrumWave, spectrumWave + n, (SPECTRUM_FFT_SIZE - n) * sizeof(int16_t));
+  int16_t* dst = spectrumWave + SPECTRUM_FFT_SIZE - n;
+  if (channels == 2) {
+    for (int i = 0; i < n; i++) dst[i] = (int16_t)(((int32_t)src[2 * i] + src[2 * i + 1]) / 2);
+  } else {
+    memcpy(dst, src, n * sizeof(int16_t));
+  }
+  spectrumRate = rate;
+  spectrumSerial++;
+  portEXIT_CRITICAL(&spectrumMux);
+}
+
+static float spectrumWindow[SPECTRUM_FFT_SIZE];
+static float spectrumData[SPECTRUM_FFT_SIZE * 2];  // 実部・虚部の順
+
+bool spectrumInit() {
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    spectrumWindow[i] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * i / (SPECTRUM_FFT_SIZE - 1));  // ハン窓
+  }
+  return dsps_fft2r_init_fc32(nullptr, SPECTRUM_FFT_SIZE) == ESP_OK;
+}
+
+// 各帯域の大きさ（0〜1）を levels に入れる。前回の呼び出しから新しい波形が無ければ false
+bool spectrumCompute(float levels[SPECTRUM_BANDS]) {
+  static int16_t wave[SPECTRUM_FFT_SIZE];
+  static uint32_t lastSerial = 0;
+  uint32_t rate = 0;
+  bool fresh = false;
+  portENTER_CRITICAL(&spectrumMux);
+  if (spectrumSerial != lastSerial) {
+    lastSerial = spectrumSerial;
+    memcpy(wave, spectrumWave, sizeof(wave));
+    rate = spectrumRate;
+    fresh = true;
+  }
+  portEXIT_CRITICAL(&spectrumMux);
+  if (!fresh || rate == 0) return false;
+
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    spectrumData[2 * i] = wave[i] / 32768.0f * spectrumWindow[i];
+    spectrumData[2 * i + 1] = 0.0f;
+  }
+  dsps_fft2r_fc32(spectrumData, SPECTRUM_FFT_SIZE);
+  dsps_bit_rev_fc32(spectrumData, SPECTRUM_FFT_SIZE);
+
+  // 帯域は対数で等分する。低音側は幅が1ビンより狭くなるので、1ビンずつ割り当てる
+  const float binHz = (float)rate / SPECTRUM_FFT_SIZE;
+  const float top = min(SPECTRUM_MAX_HZ, rate / 2.0f);
+  const float ratio = powf(top / SPECTRUM_MIN_HZ, 1.0f / SPECTRUM_BANDS);
+  const float reference = SPECTRUM_FFT_SIZE / 4.0f;  // 最大振幅の正弦波が 0dB になる値
+  int first = max(1, (int)(SPECTRUM_MIN_HZ / binHz));
+  float edge = SPECTRUM_MIN_HZ;
+  for (int band = 0; band < SPECTRUM_BANDS; band++) {
+    edge *= ratio;
+    int end = max(first + 1, (int)(edge / binHz));
+    float peak = 0.0f;
+    for (int k = first; k < end && k < SPECTRUM_FFT_SIZE / 2; k++) {
+      float re = spectrumData[2 * k], im = spectrumData[2 * k + 1];
+      peak = max(peak, re * re + im * im);
+    }
+    float db = 10.0f * log10f(peak / (reference * reference) + 1e-12f);
+    db += SPECTRUM_TILT_DB * log2f(edge / 1000.0f);
+    levels[band] = constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f);
+    first = end;
+  }
+  return true;
+}
+
+#endif  // SPECTRUM_H

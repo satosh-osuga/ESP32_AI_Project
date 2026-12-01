@@ -18,8 +18,6 @@ WifiPhase wifiPhase = WIFI_PHASE_CONNECTING;
 unsigned long wifiPhaseStartMs = 0;
 bool fatalError = false;
 bool serverStarted = false;
-unsigned long lastRequestMs = 0;                  // 最後にHTTPリクエストを処理した時刻
-const unsigned long CLIENT_ACTIVE_MS = 3000;      // この間リクエストが無ければ「未接続」とみなす
 
 WebServer server(HTTP_PORT);
 
@@ -87,7 +85,7 @@ void updateStatus() {
                  : wifiPhase == WIFI_PHASE_CONNECTED ? NET_CONNECTED
                  : wifiPhase == WIFI_PHASE_FAILED ? NET_FAILED
                  : NET_CONNECTING;
-  displaySetStatus(net, session.active() || (lastRequestMs != 0 && millis() - lastRequestMs < CLIENT_ACTIVE_MS));
+  displaySetStatus(net);
   bool blinkOn = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
   digitalWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING && blinkOn ? HIGH : LOW);
 }
@@ -150,7 +148,6 @@ bool ensureIndexFile() {
 // ========== Webサーバー ==========
 // "/" と "/index.html" : FATFS上の index.html を返す
 void handleRoot() {
-  lastRequestMs = millis();
   File f = FFat.open(INDEX_FILE, "r");
   if (!f) {
     server.send(500, "text/plain; charset=utf-8", "index.html not found");
@@ -173,27 +170,24 @@ void sendStatus() {
 
 // "/api/status" : JSONで状態を返す
 void handleStatus() {
-  lastRequestMs = millis();
   sendStatus();
 }
 
 // "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
-void handleRescan() { lastRequestMs = millis(); displayWake(); playerRescan(); sendStatus(); }
-void handleNext() { lastRequestMs = millis(); displayWake(); playerNext(); sendStatus(); }
-void handlePrev() { lastRequestMs = millis(); displayWake(); playerPrev(); sendStatus(); }
-void handlePause() { lastRequestMs = millis(); displayWake(); playerTogglePause(); sendStatus(); }
+void handleRescan() { displayWake(); playerRescan(); sendStatus(); }
+void handleNext() { displayWake(); playerNext(); sendStatus(); }
+void handlePrev() { displayWake(); playerPrev(); sendStatus(); }
+void handlePause() { displayWake(); playerTogglePause(); sendStatus(); }
 // "/api/folders" : フォルダー一覧、"/api/folder?i=N" "/api/prevfolder" "/api/nextfolder" : フォルダー移動
-void handleFolders() { lastRequestMs = millis(); server.send(200, "application/json", playerFoldersJson()); }
-void handlePrevFolder() { lastRequestMs = millis(); displayWake(); playerStepFolder(-1); sendStatus(); }
-void handleNextFolder() { lastRequestMs = millis(); displayWake(); playerStepFolder(1); sendStatus(); }
+void handleFolders() { server.send(200, "application/json", playerFoldersJson()); }
+void handlePrevFolder() { displayWake(); playerStepFolder(-1); sendStatus(); }
+void handleNextFolder() { displayWake(); playerStepFolder(1); sendStatus(); }
 void handleFolder() {
-  lastRequestMs = millis();
   displayWake();
   if (server.hasArg("i")) playerSelectFolder(server.arg("i").toInt());
   sendStatus();
 }
 void handleVolume() {
-  lastRequestMs = millis();
   displayWake();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
   sendStatus();
@@ -201,7 +195,6 @@ void handleVolume() {
 
 // 未定義のURL
 void handleNotFound() {
-  lastRequestMs = millis();
   server.send(404, "text/plain; charset=utf-8", "404 Not Found");
 }
 
