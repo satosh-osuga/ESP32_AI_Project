@@ -141,8 +141,8 @@ static void collectScreenData(ScreenData& d) {
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
 const unsigned long VOLUME_SHOW_MS = 3000;   // 音量表示を続ける時間
-const int BLOCK_HEIGHT = 3;                 // バーを構成するブロックの高さ
-const int BLOCK_GAP = 1;                     // ブロックの間隔
+const int BLOCK_HEIGHT = 5;                // バーを構成するブロックの高さ
+const int BLOCK_GAP = 3;                    // ブロックの間隔
 const int BLOCK_PITCH = BLOCK_HEIGHT + BLOCK_GAP;
 
 static uint8_t barHeights[SPECTRUM_BANDS];  // 表示中のバーの高さ（画素）
@@ -180,17 +180,17 @@ static bool updateBars() {
   return changed;
 }
 
-// バーは下から積んだブロック（高さ3px、間隔1px）で描き、最高点だけ白いブロックで描く
+// バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点だけ白いブロックで描く
 static void drawSpectrum(const ScreenData& d) {
   const int pitch = 42, width = 36;
   const int left = (DISPLAY_WIDTH - (SPECTRUM_BANDS * pitch - (pitch - width))) / 2 + d.shiftX;
   const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
-  const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH;  // 最上段のブロックの位置
+  const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH - 1;  // 最上段のブロックの位置（領域からはみ出さない）
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int i = 0; i < SPECTRUM_BANDS; i++) {
     int x = left + i * pitch;
-    int blocks = barHeights[i] / BLOCK_PITCH;
+    int blocks = min(barHeights[i] / BLOCK_PITCH, maxBlock + 1);
     for (int k = 0; k < blocks; k++) canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_SKYBLUE);
     if (peakHeights[i] > 0) {
       int k = min(peakHeights[i] / BLOCK_PITCH, maxBlock);
