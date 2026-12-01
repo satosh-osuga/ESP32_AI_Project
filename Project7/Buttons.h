@@ -1,7 +1,7 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
-// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー
+// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・画面の明るさ
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
@@ -27,6 +27,7 @@ static Button buttons[] = {
   { SW_PREV_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_NEXT_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_ONBOARD_PLAY_PIN, false, false, false, false, 0, 0 },
+  { SW_ONBOARD_BRIGHTNESS_PIN, false, false, false, false, 0, 0 },
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
@@ -42,6 +43,11 @@ static void IRAM_ATTR buttonIsr(void* arg) {
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
   displayWake();
+  if (pin == SW_ONBOARD_BRIGHTNESS_PIN) {
+    displayCycleBrightness();
+    Serial.printf("SW: brightness level %d\n", (int)displayLevel);
+    return;
+  }
   if (pin == SW_PREV_FOLDER_PIN || pin == SW_NEXT_FOLDER_PIN) {
     playerStepFolder(pin == SW_NEXT_FOLDER_PIN ? 1 : -1);
     Serial.println(pin == SW_NEXT_FOLDER_PIN ? "SW: next folder" : "SW: previous folder");

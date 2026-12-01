@@ -22,8 +22,14 @@ enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 static volatile NetState displayNet = NET_CONNECTING;
 static volatile unsigned long displayWakeMs = 0;
 
+const int DISPLAY_LEVEL_COUNT = sizeof(DISPLAY_BRIGHTNESS_LEVELS) / sizeof(DISPLAY_BRIGHTNESS_LEVELS[0]);
+static volatile int displayLevel = DISPLAY_BRIGHTNESS_DEFAULT_LEVEL;  // 明るさの段階（1-6）
+
 // 操作があったときに呼ぶ：減光を解除する
 void displayWake() { displayWakeMs = millis(); }
+
+// 明るさの段階を1つ上げる（最大の次は最小に戻る）
+void displayCycleBrightness() { displayLevel = displayLevel % DISPLAY_LEVEL_COUNT + 1; }
 
 // メインループから呼ぶ：画面に出す通信状態を更新する
 void displaySetStatus(NetState net) {
@@ -55,12 +61,13 @@ struct ScreenData {
   String title, source, ip;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
-  int volume = -1;  // 音量の表示中は音量（0-100）、表示していないときは -1
+  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
+  int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && sourceColor == o.sourceColor &&
-           ipColor == o.ipColor && state == o.state && volume == o.volume && shiftX == o.shiftX &&
+           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && shiftX == o.shiftX &&
            shiftY == o.shiftY;
   }
 };
@@ -212,12 +219,25 @@ static void drawScreen(const ScreenData& d) {
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
-  if (d.volume >= 0) {
+  if (d.overlay) {
     const int barX = left + 100;
     const int barW = right - barX;
-    statusFont.draw(canvas, "VOL " + String(d.volume), left, top + STATUS_Y, RGB565_WHITE);
-    canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
-    canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.volume / 100, 8, RGB565_CYAN);
+    if (d.overlay == 1) {
+      statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
+      canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
+      canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.value / 100, 8, RGB565_CYAN);
+    } else {
+      // 明るさ：段階の数だけ枠を並べ、現在の段階まで塗る
+      statusFont.draw(canvas, "LIGHT " + String(d.value) + "/" + String(DISPLAY_LEVEL_COUNT), left, top + STATUS_Y,
+                      RGB565_WHITE);
+      const int gap = 6;
+      const int segW = (barW - gap * (DISPLAY_LEVEL_COUNT - 1)) / DISPLAY_LEVEL_COUNT;
+      for (int i = 0; i < DISPLAY_LEVEL_COUNT; i++) {
+        int x = barX + i * (segW + gap);
+        if (i < d.value) canvas->fillRect(x, top + STATUS_Y + 1, segW, 12, RGB565_CYAN);
+        else canvas->drawRect(x, top + STATUS_Y + 1, segW, 12, RGB565_DARKGREY);
+      }
+    }
     return;
   }
   const char* state = "STOPPED";
@@ -246,10 +266,11 @@ static void flushSpectrum() {
 static void displayTask(void*) {
   static ScreenData shown;
   bool first = true;
-  uint8_t brightness = DISPLAY_BRIGHTNESS;
+  uint8_t brightness = DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1];
   int lastVolume = playerVolume;
-  unsigned long volumeChangedMs = 0;
-  bool volumeShown = false;
+  int lastLevel = displayLevel;
+  int overlay = 0;                 // 最後に変更されたもの（1:音量、2:明るさ）
+  unsigned long overlayStartMs = 0;
   bool lastPaused = false;
   String lastSource;
   unsigned long lastPollMs = 0;
@@ -263,15 +284,22 @@ static void displayTask(void*) {
 
       // 音量・一時停止・取得元の状態が変わったら減光を解除する
       int volume = playerVolume;
+      int level = displayLevel;
       bool paused = playerPaused;
       if (volume != lastVolume) {
         lastVolume = volume;
-        volumeChangedMs = millis();
-        volumeShown = true;
+        overlay = 1;
+        overlayStartMs = millis();
       }
-      if (volumeShown && millis() - volumeChangedMs >= VOLUME_SHOW_MS) volumeShown = false;
-      d.volume = volumeShown ? volume : -1;
-      if (volumeShown || paused != lastPaused || d.source != lastSource) {
+      if (level != lastLevel) {
+        lastLevel = level;
+        overlay = 2;
+        overlayStartMs = millis();
+      }
+      if (overlay && millis() - overlayStartMs >= VOLUME_SHOW_MS) overlay = 0;
+      d.overlay = overlay;
+      d.value = overlay == 1 ? volume : overlay == 2 ? level : 0;
+      if (overlay || paused != lastPaused || d.source != lastSource) {
         lastPaused = paused;
         lastSource = d.source;
         displayWake();
@@ -283,7 +311,9 @@ static void displayTask(void*) {
       d.shiftX = shift[0];
       d.shiftY = shift[1];
 
-      uint8_t wanted = millis() - displayWakeMs < DISPLAY_DIM_MS ? DISPLAY_BRIGHTNESS : DISPLAY_DIM_BRIGHTNESS;
+      // 選んだ段階の明るさ。操作が無い間は、それと減光時の明るさのうち暗い方にする
+      uint8_t chosen = DISPLAY_BRIGHTNESS_LEVELS[level - 1];
+      uint8_t wanted = millis() - displayWakeMs < DISPLAY_DIM_MS ? chosen : min(chosen, DISPLAY_DIM_BRIGHTNESS);
       if (wanted != brightness) {
         brightness = wanted;
         displayPanel->setBrightness(brightness);
@@ -319,7 +349,7 @@ bool displayInit() {
   canvas = new Arduino_Canvas(DISPLAY_WIDTH, DISPLAY_HEIGHT, displayPanel);
   if (!canvas->begin()) return false;
   if (!spectrumInit()) return false;
-  displayPanel->setBrightness(DISPLAY_BRIGHTNESS);
+  displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);
   displayWake();
   return xTaskCreatePinnedToCore(displayTask, "display", DISPLAY_TASK_STACK, nullptr, DISPLAY_TASK_PRIORITY,
                                  nullptr, 0) == pdPASS;
