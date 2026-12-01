@@ -5,11 +5,10 @@
 // 再生タスクは spectrumFeed() で波形をコピーするだけで、FFTは描画タスクが spectrumCompute() で行う。
 
 #include <Arduino.h>
-#include <esp_dsp.h>
 #include <math.h>
 
 const int SPECTRUM_FFT_SIZE = 1024;
-const int SPECTRUM_BANDS = 16;
+const int SPECTRUM_BANDS = 32;
 const float SPECTRUM_MIN_HZ = 60.0f;
 const float SPECTRUM_MAX_HZ = 16000.0f;
 const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端
@@ -40,12 +39,51 @@ void spectrumFeed(const int16_t* pcm, int samples, int channels, uint32_t rate) 
 
 static float spectrumWindow[SPECTRUM_FFT_SIZE];
 static float spectrumData[SPECTRUM_FFT_SIZE * 2];  // 実部・虚部の順
+static float spectrumCos[SPECTRUM_FFT_SIZE / 2];
+static float spectrumSin[SPECTRUM_FFT_SIZE / 2];
+static uint16_t spectrumReverse[SPECTRUM_FFT_SIZE];  // ビット反転の対応表
 
 bool spectrumInit() {
+  const int bits = 10;  // log2(SPECTRUM_FFT_SIZE)
   for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
     spectrumWindow[i] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * i / (SPECTRUM_FFT_SIZE - 1));  // ハン窓
+    int r = 0;
+    for (int b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+    spectrumReverse[i] = r;
   }
-  return dsps_fft2r_init_fc32(nullptr, SPECTRUM_FFT_SIZE) == ESP_OK;
+  for (int k = 0; k < SPECTRUM_FFT_SIZE / 2; k++) {
+    spectrumCos[k] = cosf(2.0f * (float)M_PI * k / SPECTRUM_FFT_SIZE);
+    spectrumSin[k] = sinf(2.0f * (float)M_PI * k / SPECTRUM_FFT_SIZE);
+  }
+  return true;
+}
+
+// 基数2のFFT（spectrumData をその場で変換する。正規化なし）
+static void spectrumFft() {
+  float* d = spectrumData;
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    int j = spectrumReverse[i];
+    if (j > i) {
+      std::swap(d[2 * i], d[2 * j]);
+      std::swap(d[2 * i + 1], d[2 * j + 1]);
+    }
+  }
+  for (int len = 2; len <= SPECTRUM_FFT_SIZE; len <<= 1) {
+    int half = len / 2, step = SPECTRUM_FFT_SIZE / len;
+    for (int i = 0; i < SPECTRUM_FFT_SIZE; i += len) {
+      for (int k = 0; k < half; k++) {
+        float wr = spectrumCos[k * step], wi = -spectrumSin[k * step];
+        float* a = d + 2 * (i + k);
+        float* b = d + 2 * (i + k + half);
+        float tr = b[0] * wr - b[1] * wi;
+        float ti = b[0] * wi + b[1] * wr;
+        b[0] = a[0] - tr;
+        b[1] = a[1] - ti;
+        a[0] += tr;
+        a[1] += ti;
+      }
+    }
+  }
 }
 
 // 各帯域の大きさ（0〜1）を levels に入れる。前回の呼び出しから新しい波形が無ければ false
@@ -68,8 +106,7 @@ bool spectrumCompute(float levels[SPECTRUM_BANDS]) {
     spectrumData[2 * i] = wave[i] / 32768.0f * spectrumWindow[i];
     spectrumData[2 * i + 1] = 0.0f;
   }
-  dsps_fft2r_fc32(spectrumData, SPECTRUM_FFT_SIZE);
-  dsps_bit_rev_fc32(spectrumData, SPECTRUM_FFT_SIZE);
+  spectrumFft();
 
   // 帯域は対数で等分する。低音側は幅が1ビンより狭くなるので、1ビンずつ割り当てる
   const float binHz = (float)rate / SPECTRUM_FFT_SIZE;
