@@ -9,7 +9,7 @@
 #include <math.h>
 
 const int SPECTRUM_FFT_SIZE = 1024;
-const int SPECTRUM_BANDS = 32;
+const int SPECTRUM_BANDS = 16;
 const float SPECTRUM_MIN_HZ = 60.0f;
 const float SPECTRUM_MAX_HZ = 16000.0f;
 const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端

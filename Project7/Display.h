@@ -55,11 +55,13 @@ struct ScreenData {
   String title, source, ip;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
+  int volume = -1;  // 音量の表示中は音量（0-100）、表示していないときは -1
   int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && sourceColor == o.sourceColor &&
-           ipColor == o.ipColor && state == o.state && shiftX == o.shiftX && shiftY == o.shiftY;
+           ipColor == o.ipColor && state == o.state && volume == o.volume && shiftX == o.shiftX &&
+           shiftY == o.shiftY;
   }
 };
 
@@ -137,9 +139,15 @@ static void collectScreenData(ScreenData& d) {
   }
 }
 
-static uint8_t barHeights[SPECTRUM_BANDS];  // 表示中のバーの高さ（画素）
+const unsigned long PEAK_HOLD_MS = 200;     // 最高点（赤）を残す時間
+const unsigned long VOLUME_SHOW_MS = 3000;   // 音量表示を続ける時間
+const int PEAK_THICKNESS = 3;
 
-// 新しい波形に合わせてバーの高さを更新する。変化があれば true
+static uint8_t barHeights[SPECTRUM_BANDS];  // 表示中のバーの高さ（画素）
+static uint8_t peakHeights[SPECTRUM_BANDS]; // 最高点の高さ（画素）
+static unsigned long peakMs[SPECTRUM_BANDS];
+
+// 新しい波形に合わせてバーと最高点を更新する。変化があれば true
 static bool updateBars() {
   static float levels[SPECTRUM_BANDS];
   static unsigned long lastFreshMs = 0;
@@ -147,6 +155,7 @@ static bool updateBars() {
   else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
 
   bool changed = false;
+  unsigned long now = millis();
   for (int i = 0; i < SPECTRUM_BANDS; i++) {
     int target = (int)(levels[i] * SPECTRUM_HEIGHT);
     int next = max(target, barHeights[i] - 8);  // 上がるときはすぐ、下がるときは少しずつ
@@ -154,23 +163,32 @@ static bool updateBars() {
       barHeights[i] = next;
       changed = true;
     }
+    int peak = peakHeights[i];
+    if (next >= peak) {
+      peak = next;
+      peakMs[i] = now;
+    } else if (now - peakMs[i] > PEAK_HOLD_MS) {
+      peak = max(next, peak - 12);  // 残した後は素早く落とす
+    }
+    if (peak != peakHeights[i]) {
+      peakHeights[i] = peak;
+      changed = true;
+    }
   }
   return changed;
 }
 
+// バーは下から1画素おきの線で描き、最高点だけ赤い帯で描く
 static void drawSpectrum(const ScreenData& d) {
   const int left = 12 + d.shiftX;
   const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
-  const int pitch = 16, width = 13;
-  const int yellowFrom = SPECTRUM_HEIGHT * 6 / 10, redFrom = SPECTRUM_HEIGHT * 85 / 100;
+  const int pitch = 32, width = 28;
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int i = 0; i < SPECTRUM_BANDS; i++) {
     int x = left + i * pitch;
-    int h = max((int)barHeights[i], 2);  // 無音でも下端の線は残す
-    canvas->fillRect(x, bottom - min(h, yellowFrom), width, min(h, yellowFrom), RGB565_GREEN);
-    if (h > yellowFrom) canvas->fillRect(x, bottom - min(h, redFrom), width, min(h, redFrom) - yellowFrom, RGB565_YELLOW);
-    if (h > redFrom) canvas->fillRect(x, bottom - h, width, h - redFrom, RGB565_RED);
+    for (int y = 0; y < barHeights[i]; y += 2) canvas->drawFastHLine(x, bottom - 1 - y, width, RGB565_SKYBLUE);
+    if (peakHeights[i] > 0) canvas->fillRect(x, bottom - peakHeights[i] - PEAK_THICKNESS + 1, width, PEAK_THICKNESS, RGB565_RED);
   }
 }
 
@@ -186,7 +204,15 @@ static void drawScreen(const ScreenData& d) {
   titleFont.drawWrapped(canvas, d.title, left, top, right - left, 1, 0, RGB565_WHITE);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
-  // 最終行：再生状態、取得元、IPアドレス
+  // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
+  if (d.volume >= 0) {
+    const int barX = left + 100;
+    const int barW = right - barX;
+    statusFont.draw(canvas, "VOL " + String(d.volume), left, top + STATUS_Y, RGB565_WHITE);
+    canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.volume / 100, 8, RGB565_CYAN);
+    return;
+  }
   const char* state = "STOPPED";
   uint16_t color = RGB565_LIGHTGREY;
   switch (d.state) {
@@ -214,7 +240,9 @@ static void displayTask(void*) {
   static ScreenData shown;
   bool first = true;
   uint8_t brightness = DISPLAY_BRIGHTNESS;
-  int lastVolume = -1;
+  int lastVolume = playerVolume;
+  unsigned long volumeChangedMs = 0;
+  bool volumeShown = false;
   bool lastPaused = false;
   String lastSource;
   unsigned long lastPollMs = 0;
@@ -229,8 +257,14 @@ static void displayTask(void*) {
       // 音量・一時停止・取得元の状態が変わったら減光を解除する
       int volume = playerVolume;
       bool paused = playerPaused;
-      if (volume != lastVolume || paused != lastPaused || d.source != lastSource) {
+      if (volume != lastVolume) {
         lastVolume = volume;
+        volumeChangedMs = millis();
+        volumeShown = true;
+      }
+      if (volumeShown && millis() - volumeChangedMs >= VOLUME_SHOW_MS) volumeShown = false;
+      d.volume = volumeShown ? volume : -1;
+      if (volumeShown || paused != lastPaused || d.source != lastSource) {
         lastPaused = paused;
         lastSource = d.source;
         displayWake();
