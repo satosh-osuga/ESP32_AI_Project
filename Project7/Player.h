@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef PLAYER_H
 #define PLAYER_H
 

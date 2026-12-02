@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 // このファイルを config.h という名前でコピーし、WiFiの設定を書き換えてください。
 #ifndef CONFIG_H
 #define CONFIG_H

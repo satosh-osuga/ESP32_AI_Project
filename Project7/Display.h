@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef DISPLAY_H
 #define DISPLAY_H
 

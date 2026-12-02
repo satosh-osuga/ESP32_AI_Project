@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #include <WiFi.h>
 #include <WebServer.h>
 #include <FFat.h>

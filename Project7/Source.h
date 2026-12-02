@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef SOURCE_H
 #define SOURCE_H
 

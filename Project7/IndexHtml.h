@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef INDEX_HTML_H
 #define INDEX_HTML_H
 

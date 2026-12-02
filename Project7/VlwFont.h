@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef VLW_FONT_H
 #define VLW_FONT_H
 

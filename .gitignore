@@ -14,3 +14,6 @@ build/
 # Large sample files kept locally only (originals and video)
 _Doc/T-DisplayS3-AMOLED/sampleImage/original/
 _Doc/T-DisplayS3-AMOLED/sampleImage/*.mov
+
+# Music files are not part of this repository (copyrighted recordings)
+_music/
