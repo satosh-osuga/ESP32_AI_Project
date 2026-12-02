@@ -165,7 +165,11 @@ void sendStatus() {
   json += ",\"rssi\":" + String(WiFi.RSSI());
   json += ",\"uptime_s\":" + String(millis() / 1000);
   json += ",\"free_heap\":" + String(ESP.getFreeHeap());
-  json += ",\"time\":\"" + currentTimeString() + "\",";
+  json += ",\"time\":\"" + currentTimeString() + "\"";
+  int mv = batteryCachedMv();  // 0 は未測定
+  json += ",\"battery_mv\":" + String(mv);
+  json += ",\"battery_pct\":" + String(mv > 0 ? batteryPercent(mv) : -1);
+  json += ",\"battery_blocks\":" + String(mv > 0 ? batteryBlocks(mv) : 0) + ",";
   json += playerStatusJson() + "}";
   server.send(200, "application/json", json);
 }
@@ -187,6 +191,16 @@ void handleNextFolder() { displayWake(); playerStepFolder(1); sendStatus(); }
 void handleFolder() {
   displayWake();
   if (server.hasArg("i")) playerSelectFolder(server.arg("i").toInt());
+  sendStatus();
+}
+// "/api/tracks?f=N" : フォルダー N の曲名の一覧、"/api/track?i=N" : プレイリスト内の位置 N の曲を再生
+void handleTracks() {
+  int folder = server.hasArg("f") ? server.arg("f").toInt() : -1;
+  server.send(200, "application/json", playerTracksJson(folder));
+}
+void handleTrack() {
+  displayWake();
+  if (server.hasArg("i")) playerSelectTrack(server.arg("i").toInt());
   sendStatus();
 }
 void handleVolume() {
@@ -211,6 +225,8 @@ void startWebServer() {
   server.on("/api/rescan", HTTP_GET, handleRescan);
   server.on("/api/folders", HTTP_GET, handleFolders);
   server.on("/api/folder", HTTP_GET, handleFolder);
+  server.on("/api/tracks", HTTP_GET, handleTracks);
+  server.on("/api/track", HTTP_GET, handleTrack);
   server.on("/api/prevfolder", HTTP_GET, handlePrevFolder);
   server.on("/api/nextfolder", HTTP_GET, handleNextFolder);
   server.on("/api/volume", HTTP_GET, handleVolume);

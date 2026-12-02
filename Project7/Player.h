@@ -54,6 +54,7 @@ static uint32_t listVersion = 0;                       // playerMutexで保護�
 static portMUX_TYPE folderMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile int reqFolder = -1;                    // 選択されたフォルダー（-1なし）。folderMuxで保護
 static volatile int reqFolderStep = 0;                 // 前後のフォルダーへの移動量。folderMuxで保護
+static volatile int reqTrack = -1;                     // 選択された曲の位置（-1なし）。folderMuxで保護
 
 static volatile PlayerState playerState = PLAYER_IDLE;
 static volatile bool reqReload = true;                 // 設定・プレイリストの読み直し → 先頭から再生
@@ -187,6 +188,15 @@ static void takeFolderRequest(int& selected, int& step) {
   reqFolder = -1;
   reqFolderStep = 0;
   portEXIT_CRITICAL(&folderMux);
+}
+
+// 曲の指定を取り出す（なければ -1）
+static int takeTrackRequest() {
+  portENTER_CRITICAL(&folderMux);
+  int track = reqTrack;
+  reqTrack = -1;
+  portEXIT_CRITICAL(&folderMux);
+  return track;
 }
 
 static void setPlayerError(const String& error) {
@@ -336,6 +346,13 @@ void playerSelectFolder(int index) {
   portEXIT_CRITICAL(&folderMux);
   playerResume();
 }
+void playerSelectTrack(int index) {  // プレイリスト内の位置（0始まり）の曲を再生する
+  if (index < 0) return;
+  portENTER_CRITICAL(&folderMux);
+  reqTrack = index;
+  portEXIT_CRITICAL(&folderMux);
+  playerResume();
+}
 void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフォルダー
   portENTER_CRITICAL(&folderMux);
   reqFolderStep = reqFolderStep + step;
@@ -397,6 +414,35 @@ String playerFoldersJson() {
   for (size_t i = 0; i < folders.size(); i++) {
     if (i) s += ",";
     s += "{\"name\":\"" + jsonEscape(folders[i].name) + "\",\"tracks\":" + String(folders[i].count) + "}";
+  }
+  xSemaphoreGive(playerMutex);
+  return s + "]}";
+}
+
+// 指定したフォルダーの曲名の一覧をJSONで返す（先頭の曲のプレイリスト内の位置 start と、曲名 n。URLなら u が 1）
+// 曲名はフォルダー・拡張子（.mp3）を除いたファイル名。URLのときは、%XX を戻さずに返す（Web画面で戻す）
+String playerTracksJson(int folder) {
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  if (folder < 0 || folder >= (int)folders.size()) {
+    xSemaphoreGive(playerMutex);
+    return "{\"start\":0,\"tracks\":[]}";
+  }
+  const int start = folders[folder].start;
+  const int count = folders[folder].count;
+  String s = "{\"start\":" + String(start) + ",\"tracks\":[";
+  for (int i = start; i < start + count && i < (int)playlist.size(); i++) {
+    String name = playlist[i];
+    bool url = name.startsWith("http://") || name.startsWith("https://");
+    if (url) {
+      int q = name.indexOf('?');
+      if (q >= 0) name = name.substring(0, q);
+    }
+    name = name.substring(name.lastIndexOf('/') + 1);
+    String lower = name;
+    lower.toLowerCase();
+    if (lower.endsWith(".mp3")) name = name.substring(0, name.length() - 4);
+    if (i > start) s += ",";
+    s += "{\"n\":\"" + jsonEscape(name) + "\",\"u\":" + String(url ? 1 : 0) + "}";
   }
   xSemaphoreGive(playerMutex);
   return s + "]}";
@@ -475,7 +521,7 @@ private:
 
 // ========== 再生 ==========
 static bool abortRequested() {
-  return reqReload || reqListReload || reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0;
+  return reqReload || reqListReload || reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
 }
 
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す
@@ -632,6 +678,7 @@ static void playerTask(void*) {
       reqListReload = false;
       int selected, step;
       takeFolderRequest(selected, step);  // 読み直し前の一覧への指定は捨てる
+      takeTrackRequest();
       loadSource();
       cur = -1;
     } else if (reqListReload) {
@@ -647,12 +694,15 @@ static void playerTask(void*) {
     int idx = -1;
     int selected, step;
     takeFolderRequest(selected, step);
+    int track = takeTrackRequest();
     xSemaphoreTake(playerMutex, portMAX_DELAY);
     int n = (int)playlist.size();
     if (n > 0) {
       int nf = (int)folders.size();
       bool hasSelected = selected >= 0 && selected < nf;
-      if (hasSelected || step != 0) {  // フォルダー移動：移動先の先頭の曲
+      if (track >= 0 && track < n) {  // 曲の指定（Web画面の曲名一覧）
+        idx = track;
+      } else if (hasSelected || step != 0) {  // フォルダー移動：移動先の先頭の曲
         int base = hasSelected ? selected : max(folderOf(cur), 0);
         idx = folders[((base + step) % nf + nf) % nf].start;
       } else if (reqPrev) {

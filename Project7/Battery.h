@@ -31,6 +31,9 @@ static int batteryMilliVolts() {
   return batteryMv;
 }
 
+// 最後に測った電圧（mV）。測り直さないので、表示タスク以外（Web API など）から呼べる。未測定なら 0
+static int batteryCachedMv() { return batteryMv; }
+
 // 残量（0-100）。BATTERY_EMPTY_MV を 0%、BATTERY_FULL_MV を 100% とする直線換算
 static int batteryPercent(int mv) {
   long p = ((long)mv - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV);

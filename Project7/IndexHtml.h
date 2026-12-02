@@ -15,15 +15,16 @@ const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d0f1a">
-<title>ESP32-S3 Player</title>
+<title>Music Player T-Display S3 AMOLED (NAS)</title>
 <style>
 :root{--bg:#0d0f1a;--card:rgba(255,255,255,.055);--line:rgba(255,255,255,.09);--text:#eef0ff;--dim:#8d93b3;--a:#7c5cff;--b:#22d3ee;--ok:#34d399;--warn:#fbbf24;--ng:#fb7185}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
   background:radial-gradient(900px 600px at 10% 0%,rgba(124,92,255,.28),transparent 60%),radial-gradient(800px 600px at 100% 100%,rgba(34,211,238,.18),transparent 60%),var(--bg)}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5);backdrop-filter:blur(18px)}
-header{display:flex;justify-content:space-between;align-items:center;font-size:12px;letter-spacing:.18em;color:var(--dim)}
-.badge{display:flex;align-items:center;gap:6px;letter-spacing:.04em;border:1px solid var(--line);border-radius:99px;padding:4px 10px;color:var(--text)}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;letter-spacing:.03em;color:var(--dim)}
+header>span:first-child{min-width:0;overflow-wrap:anywhere}
+.badge{flex:none;display:flex;align-items:center;gap:6px;letter-spacing:.04em;border:1px solid var(--line);border-radius:99px;padding:4px 10px;color:var(--text)}
 .badge i{width:8px;height:8px;border-radius:50%;background:var(--dim);box-shadow:0 0 8px currentColor}
 .badge.ok i{background:var(--ok);color:var(--ok)}
 .badge.warn i{background:var(--warn);color:var(--warn)}
@@ -65,12 +66,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .fhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border-bottom:1px solid var(--line)}
 .fhead span{font-size:12px;color:var(--dim);text-align:center}
 .fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 12px;font:inherit;font-size:12px}
-#flist{list-style:none;max-height:210px;overflow-y:auto;position:relative}
-#flist button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
-#flist button:hover{background:var(--card)}
-#flist button span{overflow-wrap:anywhere;min-width:0}
-#flist small{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
-#flist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
+.fsel{padding:8px;border-bottom:1px solid var(--line)}
+#fsel{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#171a2b;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+#fsel option{background:#171a2b;color:var(--text)}
+#tlist{list-style:none;max-height:152px;overflow-y:auto;position:relative}
+#tlist button{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
+#tlist button:hover{background:var(--card)}
+#tlist button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tlist small{color:var(--dim);flex:none;min-width:2ch;font-variant-numeric:tabular-nums}
+#tlist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
@@ -80,7 +84,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 <body>
 <main id="app">
   <header>
-    <span>ESP32-S3 PLAYER</span>
+    <span>Music Player T-Display S3 AMOLED&nbsp; (NAS)</span>
     <span id="badge" class="badge"><i></i><span id="src">接続中</span></span>
   </header>
 
@@ -112,7 +116,8 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
       <span id="fpos">フォルダー -</span>
       <button onclick="api('/api/nextfolder')">次フォルダー &#9654;</button>
     </div>
-    <ul id="flist"></ul>
+    <div class="fsel"><select id="fsel" aria-label="フォルダーを選ぶ"></select></div>
+    <ul id="tlist" aria-label="曲名"></ul>
   </section>
 
   <button class="rescan"onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
@@ -123,7 +128,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <div>電波強度<b id="rssi">-</b></div>
     <div>稼働時間<b id="up">-</b></div>
     <div>空きヒープ<b id="heap">-</b></div>
-    <div>曲数<b id="count">-</b></div>
+    <div>バッテリ<span id="batv"></span><b id="bat">-</b></div>
   </footer>
 </main>
 <script>
@@ -177,15 +182,13 @@ function folderLabel(name) {
 }
 
 function markFolder(index) {
-  const changed = index != curFolder;
   curFolder = index;
   $('fpos').textContent = 'フォルダー ' + (index < 0 ? '-' : index + 1) + ' / ' + folderCount;
-  const list = $('flist');
-  [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', i == index));
-  // 曲が別のフォルダーに移ったら、一覧の中だけをスクロールする
-  const li = list.children[index];
-  if (changed && li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+  // ドロップダウンは、値が違うときだけ更新する（開いている間に閉じてしまわないように）
+  const sel = $('fsel');
+  if (index >= 0 && sel.value != index) sel.value = index;
 }
+$('fsel').addEventListener('change', e => api('/api/folder?i=' + e.target.value));
 
 async function loadFolders(ver) {
   if (loadingVer === ver) return;
@@ -193,15 +196,11 @@ async function loadFolders(ver) {
   try {
     const d = await (await fetch('/api/folders')).json();
     folderCount = d.folders.length;
-    $('flist').replaceChildren(...d.folders.map((f, i) => {
-      const li = document.createElement('li'), b = document.createElement('button');
-      const name = document.createElement('span'), count = document.createElement('small');
-      name.textContent = folderLabel(f.name);
-      count.textContent = f.tracks + '曲';
-      b.append(name, count);
-      b.onclick = () => api('/api/folder?i=' + i);
-      li.append(b);
-      return li;
+    $('fsel').replaceChildren(...d.folders.map((f, i) => {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = (i + 1) + '. ' + folderLabel(f.name) + '（' + f.tracks + '曲）';
+      return o;
     }));
     listVer = d.ver;
     const index = curFolder;
@@ -213,10 +212,64 @@ async function loadFolders(ver) {
   }
 }
 
+const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+
+// 曲名の一覧：いま再生中のフォルダーの曲を、4曲分の高さで表示する（スクロールで残りを見る）
+let tracksKey = null, loadingTracks = null, trackStart = 0, curTrack = -1;
+
+function markTrack(index) {
+  const changed = index != curTrack;
+  curTrack = index;
+  const list = $('tlist');
+  [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', trackStart + i == index));
+  // 曲が変わったら、一覧の中だけをスクロールして、再生中の曲を見える位置にする
+  const li = list.children[index - trackStart];
+  if (changed && li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+}
+
+async function loadTracks(folder, ver) {
+  const key = ver + ':' + folder;
+  if (loadingTracks === key) return;
+  loadingTracks = key;
+  try {
+    const d = await (await fetch('/api/tracks?f=' + folder)).json();
+    trackStart = d.start;
+    $('tlist').replaceChildren(...d.tracks.map((t, i) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const no = document.createElement('small'), name = document.createElement('span');
+      no.textContent = i + 1;
+      name.textContent = t.u ? decode(t.n) : t.n;
+      b.append(no, name);
+      b.onclick = () => api('/api/track?i=' + (d.start + i));
+      li.append(b);
+      return li;
+    }));
+    tracksKey = key;
+    const index = curTrack;
+    curTrack = -1;
+    markTrack(index);
+  } catch (e) {
+  } finally {
+    loadingTracks = null;
+  }
+}
+
+function showBattery(d) {
+  if (!(d.battery_mv > 0)) { $('batv').textContent = ''; $('bat').textContent = '-'; return; }
+  const n = d.battery_blocks;
+  $('batv').textContent = ' (' + (d.battery_mv / 1000).toFixed(2) + 'V)';
+  $('bat').textContent = d.battery_pct + '% ' + '□'.repeat(4 - n) + '■'.repeat(n);
+  $('bat').style.color = d.battery_pct <= 20 ? 'var(--ng)' : '';
+}
+
 function show(d) {
   const p = d.player;
   if (p.list_ver !== listVer) { curFolder = p.folder; loadFolders(p.list_ver); }
   else markFolder(p.folder);
+  const tkey = p.list_ver + ':' + p.folder;
+  if (p.folder < 0) { $('tlist').replaceChildren(); tracksKey = null; }
+  else if (tkey !== tracksKey) { curTrack = p.index - 1; loadTracks(p.folder, p.list_ver); }
+  else markTrack(p.index - 1);
   const playing = p.state == 'playing';
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
@@ -224,7 +277,7 @@ function show(d) {
   const [name, folder] = p.url ? splitTrack(p.url) : ['曲がありません', 'nas.txt か playlist.txt を設定してください'];
   $('title').textContent = name;
   $('sub').textContent = folder;
-  document.title = p.url ? name + ' - ESP32-S3 Player' : 'ESP32-S3 Player';
+  document.title = p.url ? name + ' - Music Player' : 'Music Player T-Display S3 AMOLED (NAS)';
 
   $('state').textContent = STATES[p.state] || p.state;
   $('track').textContent = p.index + ' / ' + p.count;
@@ -242,7 +295,7 @@ function show(d) {
   $('rssi').textContent = d.rssi + ' dBm';
   $('up').textContent = uptime(d.uptime_s);
   $('heap').textContent = Math.round(d.free_heap / 1024) + ' KB';
-  $('count').textContent = p.count;
+  showBattery(d);
 }
 
 async function api(path) {
