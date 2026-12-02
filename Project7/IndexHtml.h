@@ -29,12 +29,11 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .badge.ok i{background:var(--ok);color:var(--ok)}
 .badge.warn i{background:var(--warn);color:var(--warn)}
 .badge.ng i{background:var(--ng);color:var(--ng)}
-.disc{width:200px;height:200px;margin:26px auto 22px;border-radius:50%;position:relative;
-  background:repeating-radial-gradient(circle,#171a2b 0 3px,#10121f 3px 6px);box-shadow:0 0 0 6px rgba(255,255,255,.04),0 20px 50px rgba(124,92,255,.35);animation:spin 6s linear infinite paused}
-.disc::before{content:"";position:absolute;inset:60px;border-radius:50%;background:conic-gradient(var(--a),var(--b),#f472b6,var(--a))}
-.disc::after{content:"";position:absolute;inset:93px;border-radius:50%;background:var(--bg)}
-.playing .disc{animation-play-state:running}
-@keyframes spin{to{transform:rotate(360deg)}}
+.spk{display:block;width:76px;height:99px;margin:20px auto 16px;filter:drop-shadow(0 10px 22px rgba(124,92,255,.35))}
+.spk .wf,.spk .tw{transform-box:fill-box;transform-origin:center}
+.playing .spk .wf{animation:pump .5s ease-in-out infinite alternate}
+.playing .spk .tw{animation:pump .25s ease-in-out infinite alternate}
+@keyframes pump{to{transform:scale(1.08)}}
 .eq{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:24px;margin-bottom:14px}
 .eq b{width:4px;height:4px;border-radius:2px;background:linear-gradient(var(--b),var(--a))}
 .playing .eq b{animation:eq .9s ease-in-out infinite alternate}
@@ -78,7 +77,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){.disc,.eq b{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.spk .wf,.spk .tw,.eq b{animation:none!important}}
 </style>
 </head>
 <body>
@@ -88,7 +87,15 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <span id="badge" class="badge"><i></i><span id="src">接続中</span></span>
   </header>
 
-  <div class="disc" aria-hidden="true"></div>
+  <svg class="spk" viewBox="0 0 76 99" aria-hidden="true">
+    <defs><linearGradient id="spkg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+    <rect x="1.5" y="1.5" width="73" height="96" rx="13" fill="#10121f" stroke="rgba(255,255,255,.14)" stroke-width="3"/>
+    <circle class="tw" cx="38" cy="25" r="10" fill="#171a2b" stroke="url(#spkg)" stroke-width="3"/>
+    <circle class="tw" cx="38" cy="25" r="3.5" fill="url(#spkg)"/>
+    <circle cx="38" cy="65" r="26" fill="#171a2b" stroke="rgba(255,255,255,.1)" stroke-width="2"/>
+    <circle class="wf" cx="38" cy="65" r="20" fill="#10121f" stroke="url(#spkg)" stroke-width="4"/>
+    <circle class="wf" cx="38" cy="65" r="8" fill="url(#spkg)"/>
+  </svg>
   <div class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
 
   <div class="info">
@@ -175,6 +182,10 @@ function showError(text) {
 // フォルダー一覧：list_ver が変わったときだけ取得し直す
 let listVer = null, loadingVer = null, curFolder = -1, folderCount = 0;
 
+// ドロップダウンのフォルダー名は、長いときに FOLDER_NAME_MAX 文字で省略して「...」を付ける
+const FOLDER_NAME_MAX = 15;
+const shorten = (s, n) => { const a = Array.from(s); return a.length > n ? a.slice(0, n).join('') + '...' : s; };
+
 function folderLabel(name) {
   if (!/^https?:/i.test(name)) return name;
   const s = name.replace(/^https?:\/\//i, '');
@@ -199,7 +210,8 @@ async function loadFolders(ver) {
     $('fsel').replaceChildren(...d.folders.map((f, i) => {
       const o = document.createElement('option');
       o.value = i;
-      o.textContent = (i + 1) + '. ' + folderLabel(f.name) + '（' + f.tracks + '曲）';
+      o.textContent = (i + 1) + '. ' + shorten(folderLabel(f.name), FOLDER_NAME_MAX) + '（' + f.tracks + '曲）';
+      o.title = folderLabel(f.name);  // 省略していない名前（マウスを乗せると表示）
       return o;
     }));
     listVer = d.ver;
