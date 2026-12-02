@@ -309,12 +309,12 @@ static void drawSpectrum(const ScreenData& d) {
 }
 
 // ---------- VUメーター ----------
-// 古いVUメーター風の文字盤。クリーム色の面に円弧の目盛り（右端の赤い範囲は太く）と黒い針。
-// 針は文字盤の下辺の中央を支点に振れる。
-const float METER_SWEEP_DEG = 107.0f; // 針が振れる角度（中央から左右に半分ずつ）
+// 古いVUメーター風の文字盤。クリーム色の面に浅い円弧の目盛り（右端の赤い範囲は太く）、黒い針、下に台形の台座。
+// 針の支点は画面の外の下にあり、針は台座から出ているように見せる。
+const float METER_SWEEP_DEG = 37.4f;   // 針が振れる角度（中央から左右に半分ずつ）
 const int METER_PANEL_W = 260;         // 文字盤1枚の大きさ
 const int METER_PANEL_H = 158;
-const float METER_R = 118.0f;          // 目盛りの円弧の半径（支点は文字盤の下辺の中央）
+const float METER_R = 325.0f;          // 目盛りの円弧の半径
 const float METER_ZERO_DBFS = -14.0f;  // 0 VU に当てるデジタル信号の大きさ（dBFS）
 const float METER_RED_POS = 0.591f;    // 0 VU の位置（これより右は赤）
 const int METER_TICK_COUNT = 9;
@@ -325,6 +325,11 @@ static const float METER_MINOR_POS[] = { 0.079f, 0.1875f, 0.384f, 0.52f, 0.656f,
 static const uint16_t METER_INK = RGB565(24, 20, 16);          // 目盛り・文字・針
 static const uint16_t METER_RED = RGB565(200, 40, 24);         // 赤い範囲
 static const uint16_t METER_FRAME = RGB565(96, 70, 28);        // 文字盤の枠
+static const uint16_t METER_DOME_RING = RGB565(150, 120, 60);  // 台座の縁
+static const uint16_t METER_DOME = RGB565(36, 34, 32);         // 台座
+const int METER_BASE_H = 26;           // 台座（台形）の高さ
+const int METER_BASE_BOTTOM_W = 224;   // 台座の下辺の幅
+const int METER_BASE_TOP_W = 184;      // 台座の上辺の幅（針の振れの両端が出てくる位置より広くする）
 
 static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（音量、0〜1）
 static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
@@ -397,7 +402,7 @@ static void drawMeters(const ScreenData& d) {
   const char* names[SPECTRUM_CHANNELS] = { "L", "R" };
   const int panelTop = 6 + d.shiftY + SPECTRUM_Y + 2;
   const int panelBottom = panelTop + METER_PANEL_H;
-  const int pivotY = panelBottom - 2;  // 針の支点（文字盤の下辺の中央）
+  const int pivotY = panelTop + METER_PANEL_H * 33 / 100 + (int)METER_R;  // 針の支点（画面の外）
   const float R = METER_R;
 
   // 面の色は行ごとに同じなので、最初の1回だけ求める
@@ -463,15 +468,22 @@ static void drawMeters(const ScreenData& d) {
     }
 
     // 「VU」とチャンネル名
-    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, panelTop + 70, METER_INK);
+    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, panelTop + 78, METER_INK);
     statusFont.draw(canvas, names[ch], left + 10, panelBottom - 24, METER_FRAME);
 
-    // 針（文字盤の下辺の中央から出る）
+    // 針（細く長く。根元は台座の下に隠れる）
     float pos = meterPosFromLevel(needleShown[ch] / 250.0f);
     int x1, y1, x2, y2;
-    meterPoint(cx, pivotY, pos, 0.0f, x1, y1);
-    meterPoint(cx, pivotY, pos, R + 8, x2, y2);
-    drawThickLine(x1, y1, x2, y2, 2.5f, METER_INK);
+    meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
+    meterPoint(cx, pivotY, pos, R + 14, x2, y2);
+    drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
+
+    // 台座（台形。針の根元を隠す。下辺が広く、上辺が狭い）。上の縁に細い線を引く
+    const int baseBottom = panelBottom - 2, baseTop = baseBottom - METER_BASE_H;
+    const int bottomHalf = METER_BASE_BOTTOM_W / 2, topHalf = METER_BASE_TOP_W / 2;
+    canvas->fillTriangle(cx - bottomHalf, baseBottom, cx + bottomHalf, baseBottom, cx - topHalf, baseTop, METER_DOME);
+    canvas->fillTriangle(cx + bottomHalf, baseBottom, cx + topHalf, baseTop, cx - topHalf, baseTop, METER_DOME);
+    canvas->drawLine(cx - topHalf, baseTop, cx + topHalf, baseTop, METER_DOME_RING);
   }
 }
 
