@@ -213,8 +213,8 @@ static void collectScreenData(ScreenData& d) {
     d.source = "NAS: RETRY " + String(nasFailCount);
     d.sourceColor = RGB565_MAGENTA;
   } else if (playerNasFallback()) {
-    d.source = "playlist.txt (NAS down)";
-    d.sourceColor = RGB565_MAGENTA;
+    d.source = "NAS down";                 // 代替の playlist.txt で再生中（長い文字を避けて短く表示する）
+    d.sourceColor = RGB565(170, 0, 0);     // 濃い赤（エラーの赤 RGB565_RED より暗い）
   } else {
     d.source = nasMode ? "NAS" : "playlist.txt";
     d.sourceColor = RGB565_GREEN;

@@ -393,7 +393,7 @@ Project6 を LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし�
 | 位置 | 内容 |
 |---|---|
 | 1行目 | 曲名（1行。入りきらなければ末尾を「...」にする）、右端に時刻（`HH:MM`。NTPで時刻が合うまでは表示しない） |
-| 最終行 | 左: 再生状態（`PLAYING` / `PAUSED` など）、中央: 取得元と状態（`NAS` / `playlist.txt` は緑、`NAS: RETRY n` / `playlist.txt (NAS down)` は紫、`NAS: NO SOURCE` は赤）、右: IPアドレス（WiFi未接続のときは通信状態） |
+| 最終行 | 左: 再生状態（`PLAYING` / `PAUSED` など）、中央: 取得元と状態（`NAS` / `playlist.txt` は緑、`NAS: RETRY n` は紫、`NAS down`（NASに接続できず `playlist.txt` で再生中）は濃い赤、`NAS: NO SOURCE` は赤）、右: IPアドレス（WiFi未接続のときは通信状態） |
 
 - 時刻モードでも、1行目（曲名。右上の時刻は出さない）と最終行は他のモードと同じ
 - 音量を変えると、最終行が音量バー（`VOL n`）に切り替わり、最後の操作から3秒後に元の状態表示へ戻る（スイッチでもWeb画面でも同じ）
