@@ -183,7 +183,7 @@ function showError(text) {
 let listVer = null, loadingVer = null, curFolder = -1, folderCount = 0;
 
 // ドロップダウンのフォルダー名は、長いときに FOLDER_NAME_MAX 文字で省略して「...」を付ける
-const FOLDER_NAME_MAX = 15;
+const FOLDER_NAME_MAX = 26;
 const shorten = (s, n) => { const a = Array.from(s); return a.length > n ? a.slice(0, n).join('') + '...' : s; };
 
 function folderLabel(name) {
