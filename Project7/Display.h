@@ -16,6 +16,7 @@
 #include <time.h>
 #include "config.h"
 #include "Player.h"
+#include "Battery.h"
 #include "Spectrum.h"
 #include "VlwFont.h"
 #include "Latin_Hiragana_24.h"
@@ -152,11 +153,12 @@ struct ScreenData {
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
+  int battery = -1;  // バッテリー残量（0-100）。バッテリーが無いときは -1
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
-           shiftY == o.shiftY;
+           shiftY == o.shiftY && battery == o.battery;
   }
 };
 
@@ -246,6 +248,7 @@ static void collectScreenData(ScreenData& d) {
     d.clock = "";
   }
   d.mode = displayMode;
+  d.battery = batteryPercent();
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -557,10 +560,28 @@ static void drawScreen(const ScreenData& d) {
   else if (d.mode == MODE_VU) drawMeters(d);
   else drawSpectrum(d);
 
-  // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
-  int clockWidth = d.mode != MODE_CLOCK && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
-  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
-  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
+  // 1行目：曲名。右側に、バッテリー残量（「100%」と4段階のブロック）と時刻を並べる
+  // （時刻モードでは大きな時刻があるので、右上の時刻は出さない。バッテリーが無いときは残量も出さない）
+  int edge = right;  // 右側に並べたものの左端
+  if (d.mode != MODE_CLOCK && d.clock.length()) {
+    titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
+    edge = right - titleFont.width(d.clock) - 16;
+  }
+  if (d.battery >= 0) {
+    const uint16_t color = d.battery <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
+    const int blockW = 8, blockH = 14, blockGap = 3, blockCount = 4;
+    const int blocksX = edge - (blockCount * blockW + (blockCount - 1) * blockGap);
+    const int lit = batteryBlocks(d.battery);
+    for (int i = 0; i < blockCount; i++) {
+      const int x = blocksX + i * (blockW + blockGap);
+      if (i < lit) canvas->fillRect(x, top + 6, blockW, blockH, color);
+      else canvas->drawRect(x, top + 6, blockW, blockH, RGB565_DARKGREY);
+    }
+    const String percent = String(d.battery) + "%";
+    titleFont.draw(canvas, percent, blocksX - 8 - titleFont.width(percent), top, color);
+    edge = blocksX - 8 - titleFont.width("100%") - 16;  // 桁数が変わっても曲名の幅を変えない
+  }
+  titleFont.drawWrapped(canvas, d.title, left, top, edge - left, 1, 0, RGB565_WHITE);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス

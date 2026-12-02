@@ -79,6 +79,15 @@ const unsigned long DISPLAY_POLL_MS = 100;             // 表示内容の変化�
 const uint32_t DISPLAY_TASK_STACK = 8192;
 const UBaseType_t DISPLAY_TASK_PRIORITY = 1;           // 再生より低くする
 
+// ========== バッテリー電圧（GPIO4 のADCに1/2に分圧されて入る） ==========
+const int BATTERY_ADC_PIN = 4;
+const int BATTERY_EMPTY_MV = 3300;                     // この電圧を 0% とする
+const int BATTERY_FULL_MV = 4200;                      // この電圧を 100% とする
+const int BATTERY_MIN_VALID_MV = 2500;                 // これ未満はバッテリーが無いとみなして表示しない
+const int BATTERY_SAMPLES = 16;                        // 1回の測定で平均する回数
+const unsigned long BATTERY_INTERVAL_MS = 10000;       // 測り直す間隔
+const int BATTERY_LOW_PERCENT = 20;                    // これ以下は赤で表示
+
 // ========== 本体の緑色LED（HIGHで点灯） ==========
 const int PLAY_LED_PIN = 38;                           // 音楽再生中に点滅
 const unsigned long LED_BLINK_INTERVAL_MS = 500;       // 点滅間隔
