@@ -169,7 +169,8 @@ void sendStatus() {
   int mv = batteryCachedMv();  // 0 は未測定
   json += ",\"battery_mv\":" + String(mv);
   json += ",\"battery_pct\":" + String(mv > 0 ? batteryPercent(mv) : -1);
-  json += ",\"battery_blocks\":" + String(mv > 0 ? batteryBlocks(mv) : 0) + ",";
+  json += ",\"battery_blocks\":" + String(mv > 0 ? batteryBlocks(mv) : 0);
+  json += ",\"display_mode\":" + String((int)displayMode) + ",";
   json += playerStatusJson() + "}";
   server.send(200, "application/json", json);
 }
@@ -209,6 +210,12 @@ void handleMode() {
   playerSetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
   sendStatus();
 }
+// "/api/display" : AMOLED画面の表示モードを次へ、"/api/display?v=1-3" : 指定（1:スペクトラム 2:VUメーター 3:時刻）
+void handleDisplayMode() {
+  displayWake();
+  displaySetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
+  sendStatus();
+}
 void handleVolume() {
   displayWake();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
@@ -232,6 +239,7 @@ void startWebServer() {
   server.on("/api/folders", HTTP_GET, handleFolders);
   server.on("/api/folder", HTTP_GET, handleFolder);
   server.on("/api/mode", HTTP_GET, handleMode);
+  server.on("/api/display", HTTP_GET, handleDisplayMode);
   server.on("/api/tracks", HTTP_GET, handleTracks);
   server.on("/api/track", HTTP_GET, handleTrack);
   server.on("/api/prevfolder", HTTP_GET, handlePrevFolder);

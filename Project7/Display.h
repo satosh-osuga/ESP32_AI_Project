@@ -112,6 +112,16 @@ void displayCycleMode() {
   displayConfigChanged();
 }
 
+// 表示モードを指定する（1:スペクトラム、2:VUメーター、3:時刻）。範囲外なら次のモードへ
+void displaySetMode(int mode) {
+  if (mode >= 1 && mode <= DISPLAY_MODE_COUNT) {
+    displayMode = mode;
+    displayConfigChanged();
+  } else {
+    displayCycleMode();
+  }
+}
+
 // メインループから呼ぶ：画面に出す通信状態を更新する
 void displaySetStatus(NetState net) {
   if (net != displayNet) displayWake();

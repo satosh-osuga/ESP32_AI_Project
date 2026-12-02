@@ -54,6 +54,9 @@ button:active{transform:scale(.92)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:3px}
 button svg{width:24px;height:24px;fill:currentColor}
 .side{width:54px;height:54px;border:1px solid var(--line)}
+.mset{display:flex;flex-direction:column;gap:8px}
+.mini{width:40px;height:40px;border:1px solid var(--line);border-radius:10px}
+.mini svg{width:20px;height:20px}
 #play{width:74px;height:74px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
 #play svg{width:32px;height:32px}
 .vol{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--dim)}
@@ -123,7 +126,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
   <div class="info">
     <div id="title">-</div>
     <div id="sub"></div>
-    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span><span id="modeTxt">-</span></div>
+    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span><span id="modeTxt">-</span><span id="dispTxt">-</span></div>
   </div>
   <div id="err" role="alert"></div>
 
@@ -131,7 +134,10 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <button class="side" onclick="api('/api/prev')" aria-label="前の曲"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
     <button id="play" onclick="api('/api/pause')" aria-label="再生/一時停止"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
     <button class="side" onclick="api('/api/next')" aria-label="次の曲"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
-    <button class="side" id="mode" onclick="api('/api/mode')" aria-label="再生モード"><svg id="modeIcon" viewBox="0 0 24 24"></svg></button>
+    <div class="mset">
+      <button class="mini" id="mode" onclick="api('/api/mode')" aria-label="再生モード"><svg id="modeIcon" viewBox="0 0 24 24"></svg></button>
+      <button class="mini" id="disp" onclick="api('/api/display')" aria-label="ディスプレイモード"><svg id="dispIcon" viewBox="0 0 24 24"></svg></button>
+    </div>
   </div>
 
   <div class="vol">
@@ -163,6 +169,13 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 </main>
 <script>
 const $ = id => document.getElementById(id);
+// ディスプレイモード（AMOLED画面の表示。ボタンを押すたびに切り替わる）。番号は DisplayMode と同じ（1〜3）
+const DMODES = [null,
+  {name: 'スペクトラム', icon: '<path d="M3 14h3v6H3zM8 8h3v12H8zM13 11h3v9h-3zM18 4h3v16h-3z"/>'},
+  {name: 'VUメーター', icon: '<path d="M12 5C6.9 5 2.7 8.6 2 13.4h2.1C4.8 9.8 8 7.2 12 7.2s7.2 2.6 7.9 6.2H22C21.3 8.6 17.1 5 12 5z"/><path d="M11.2 16.2L16.4 8.6l1.3.9-5.2 7.6z"/><circle cx="12" cy="17.5" r="2.2"/>'},
+  {name: '時刻', icon: '<path d="M12 2a10 10 0 1 0 .01 0zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7z"/>'}
+];
+
 // 再生モード（ボタンを押すたびに切り替わる）：名前とアイコン
 const MODES = [
   {name: '通常', icon: '<path d="M4 11h12.17l-3.58-3.59L14 6l6 6-6 6-1.41-1.41L16.17 13H4z"/>'},
@@ -327,6 +340,10 @@ function show(d) {
   $('modeIcon').innerHTML = mode.icon;
   $('mode').title = '再生モード：' + mode.name + '（押すと切り替え）';
   $('modeTxt').textContent = mode.name;
+  const dm = DMODES[d.display_mode] || DMODES[1];
+  $('dispIcon').innerHTML = dm.icon;
+  $('disp').title = 'ディスプレイモード：' + dm.name + '（押すとAMOLED画面を切り替え）';
+  $('dispTxt').textContent = '画面：' + dm.name;
   $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
 
   if (p.nas == 'ok') badge('ok', 'NAS');
