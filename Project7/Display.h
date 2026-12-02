@@ -226,8 +226,11 @@ static void collectScreenData(ScreenData& d) {
   }
 
   // 時刻（NTPで同期するまでは空）
+  // （getLocalTime は時々失敗して時刻が消え、全画面の描き直しが起きるので、time() から直接求める）
   struct tm t;
-  if (getLocalTime(&t, 0)) {
+  time_t now = time(nullptr);
+  localtime_r(&now, &t);
+  if (t.tm_year >= 120) {  // 2020年以降なら、NTPで合っている
     char buf[8];
     strftime(buf, sizeof(buf), "%H:%M", &t);
     d.clock = buf;
@@ -580,10 +583,15 @@ static void displayTask(void*) {
                       (int)shown.state, (int)d.state, d.overlay != shown.overlay || d.value != shown.value,
                       d.mode != shown.mode, d.colon != shown.colon, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
       }
+      // 時刻モードでコロンだけが変わるときは、数字の行だけを転送する（全画面転送のちらつきを避ける）
+      ScreenData sameColon = d;
+      sameColon.colon = shown.colon;
+      bool colonOnly = !first && d.mode == MODE_CLOCK && sameColon == shown;
       first = false;
       shown = d;
       drawScreen(shown);
-      canvas->flush();
+      if (colonOnly) flushSpectrum();
+      else canvas->flush();
     } else if (moved) {
       if (shown.mode == MODE_VU) drawMeters(shown);
       else drawSpectrum(shown);
