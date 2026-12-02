@@ -121,7 +121,7 @@ static Arduino_Canvas* canvas = nullptr;  // 全画面分をPSRAMに描いてか
 const int DISPLAY_WIDTH = 536;
 const int DISPLAY_HEIGHT = 240;
 const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
-const bool DISPLAY_DEBUG_LOG = true;        // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
+const bool DISPLAY_DEBUG_LOG = false;       // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
 
 // 縦の配置（表示位置の基準 top からの距離）
 const int SPECTRUM_Y = 40;
