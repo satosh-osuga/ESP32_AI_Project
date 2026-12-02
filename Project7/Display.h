@@ -626,7 +626,7 @@ static void drawScreen(const ScreenData& d) {
     x += percentSlot + gap;
     for (int i = 0; i < blockCount; i++) {
       const int bx = x + i * (blockW + blockGap);
-      if (i < lit) canvas->fillRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);
+      if (i >= blockCount - lit) canvas->fillRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);  // 右側から点灯
       else canvas->drawRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);
     }
   }
