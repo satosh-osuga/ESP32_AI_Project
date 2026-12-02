@@ -428,6 +428,8 @@ SFTPで直接書き換えたときは、再起動すると反映される（範�
 
 <img src="_Doc/WebImage/WebImage1.jpg" alt="Web画面（NASで再生中）" width="300"> <img src="_Doc/WebImage/WebImage2.jpg" alt="Web画面（NASに接続できず playlist.txt で代替再生中）" width="300">左: NASで再生中。右: NASに接続できず、`playlist.txt`（URLの一覧）で代替再生中（右上のバッジが黄色になり、理由が赤い枠に出る）。
 
+左: NASで再生中。右: NASに接続できず、`playlist.txt`（URLの一覧）で代替再生中（右上のバッジが黄色になり、理由が赤い枠に出る）。
+
 | 表示 | 内容 |
 |---|---|
 | 左上の表記 | `Music Player T-Display S3 AMOLED  (NAS)` |
