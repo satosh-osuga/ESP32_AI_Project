@@ -610,7 +610,7 @@ static void drawScreen(const ScreenData& d) {
     const int lit = batteryBlocks(mv);
     const uint16_t batColor = percent <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
     const String percentText = String(percent) + "%";
-    const int blockW = 9, blockH = 12, blockGap = 3, blockCount = 4, gap = 10;
+    const int blockW = 6, blockH = 12, blockGap = 2, blockCount = 4, gap = 10;
     const int labelW = statusFont.width("BAT:");
     const int percentSlot = statusFont.width("100%");  // 桁が変わっても位置を動かさない
     const int groupW = labelW + percentSlot + gap + blockCount * blockW + (blockCount - 1) * blockGap;
