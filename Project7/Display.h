@@ -57,6 +57,14 @@ static void displaySaveConfig() {
   f.close();
 }
 
+// 変更があれば保存する（再生タスクと描画タスクのどちらから呼んでも、保存は1回だけ）
+static void displaySaveIfDirty() {
+  if (__atomic_exchange_n(&displayConfigDirty, false, __ATOMIC_SEQ_CST)) displaySaveConfig();
+}
+
+// 曲のつなぎ目（再生タスクから呼ばれる）
+void displayTrackGap() { displaySaveIfDirty(); }
+
 // DisplayConfig.txt を読む（無ければ初期値で作る）。FATFSをマウントした後、画面の起動前に呼ぶ
 void displayLoadConfig() {
   if (!FFat.exists(DISPLAY_CONFIG_FILE)) {
@@ -113,6 +121,7 @@ static Arduino_Canvas* canvas = nullptr;  // 全画面分をPSRAMに描いてか
 const int DISPLAY_WIDTH = 536;
 const int DISPLAY_HEIGHT = 240;
 const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
+const bool DISPLAY_DEBUG_LOG = true;        // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
 
 // 縦の配置（表示位置の基準 top からの距離）
 const int SPECTRUM_Y = 40;
@@ -554,18 +563,23 @@ static void displayTask(void*) {
       }
       redraw = first || !(d == shown);
 
-      // 変更した設定（表示モード・明るさ）を、操作が落ち着いてから保存する。
-      // フラッシュ書き込み中は描画と音声がとぎれるので、再生中は避けて停止・一時停止中に行う
+      // 変更した設定（表示モード・明るさ）の保存。フラッシュ書き込み中は描画と音声がとぎれるので、
+      // 再生中は曲のつなぎ目（displayTrackGap）まで待つ。停止・一時停止中は、操作が落ち着いてから保存する
       if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS &&
-          playerState != PLAYER_PLAYING) {
-        displayConfigDirty = false;
-        displaySaveConfig();
+          (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR)) {
+        displaySaveIfDirty();
       }
     }
 
     // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）
     bool moved = d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
     if (redraw) {
+      if (!first && DISPLAY_DEBUG_LOG) {  // 全画面の描き直しの原因（ちらつきの調査用）
+        Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d colon=%d shift=%d\n",
+                      d.title != shown.title, d.source != shown.source, d.ip != shown.ip, d.clock != shown.clock,
+                      (int)shown.state, (int)d.state, d.overlay != shown.overlay || d.value != shown.value,
+                      d.mode != shown.mode, d.colon != shown.colon, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
+      }
       first = false;
       shown = d;
       drawScreen(shown);
@@ -574,6 +588,11 @@ static void displayTask(void*) {
       if (shown.mode == MODE_VU) drawMeters(shown);
       else drawSpectrum(shown);
       flushSpectrum();
+    }
+
+    if (DISPLAY_DEBUG_LOG) {  // 1フレームが極端に長いとき（他の処理に止められたとき）を記録する
+      unsigned long busy = (xTaskGetTickCount() - frameStart) * portTICK_PERIOD_MS;
+      if (busy > 120) Serial.printf("DISPLAY slow frame: %lu ms (mode %d)\n", busy, (int)shown.mode);
     }
 
     // 描画が長引いても、core 0 の他の処理に時間を残す

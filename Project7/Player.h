@@ -24,6 +24,8 @@
 // ========== 状態 ==========
 enum PlayerState { PLAYER_IDLE, PLAYER_CONNECTING, PLAYER_BUFFERING, PLAYER_PLAYING, PLAYER_PAUSED, PLAYER_ERROR };
 
+void displayTrackGap();  // Display.h：曲のつなぎ目で、変更された表示設定を保存する
+
 static I2SClass i2s;
 static bool i2sStarted = false;
 static uint32_t i2sRate = 0;
@@ -672,6 +674,7 @@ static void playerTask(void*) {
     }
     cur = idx;
 
+    displayTrackGap();  // 曲のつなぎ目は音が途切れても目立たないので、ここで設定を書き込む
     playerState = PLAYER_CONNECTING;
     bool ok = playTrack(url, nasMode);
     if (!ok) {
