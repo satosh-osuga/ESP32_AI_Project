@@ -26,11 +26,79 @@ static volatile unsigned long displayWakeMs = 0;
 const int DISPLAY_LEVEL_COUNT = sizeof(DISPLAY_BRIGHTNESS_LEVELS) / sizeof(DISPLAY_BRIGHTNESS_LEVELS[0]);
 static volatile int displayLevel = DISPLAY_BRIGHTNESS_DEFAULT_LEVEL;  // 明るさの段階（1-6）
 
+// 表示モード
+enum DisplayMode { MODE_SPECTRUM = 1, MODE_VU = 2, MODE_CLOCK = 3 };
+const int DISPLAY_MODE_COUNT = 3;
+static volatile int displayMode = MODE_SPECTRUM;
+
+// 設定ファイル（FATFS）。変更から DISPLAY_CONFIG_SAVE_DELAY_MS 後に書き込む（連続操作での書き込みを避ける）
+const char* DISPLAY_CONFIG_FILE = "/DisplayConfig.txt";
+const unsigned long DISPLAY_CONFIG_SAVE_DELAY_MS = 3000;
+static volatile bool displayConfigDirty = false;
+static volatile unsigned long displayConfigChangedMs = 0;
+
+static void displayConfigChanged() {
+  displayConfigChangedMs = millis();
+  displayConfigDirty = true;
+}
+
+// 現在の表示モードと明るさを DisplayConfig.txt に書き出す
+static void displaySaveConfig() {
+  File f = FFat.open(DISPLAY_CONFIG_FILE, "w");
+  if (!f) {
+    Serial.printf("Failed to write %s\n", DISPLAY_CONFIG_FILE);
+    return;
+  }
+  f.print("# Display settings (edit and reboot to apply; the player rewrites this file when you change them with the buttons)\r\n");
+  f.print("# DisplayMode: 1 = spectrum, 2 = VU meter, 3 = clock\r\n");
+  f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
+  f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
+  f.print("Bright=" + String((int)displayLevel) + "\r\n");
+  f.close();
+}
+
+// DisplayConfig.txt を読む（無ければ初期値で作る）。FATFSをマウントした後、画面の起動前に呼ぶ
+void displayLoadConfig() {
+  if (!FFat.exists(DISPLAY_CONFIG_FILE)) {
+    Serial.printf("%s not found. Creating with default values\n", DISPLAY_CONFIG_FILE);
+    displaySaveConfig();
+    return;
+  }
+  File f = FFat.open(DISPLAY_CONFIG_FILE, "r");
+  if (!f) return;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    line.replace("＝", "=");  // 全角の「＝」も受け付ける
+    int eq = line.indexOf('=');
+    if (line.length() == 0 || line[0] == '#' || eq < 1) continue;  // 空行・コメント・不正行は無視
+    String key = line.substring(0, eq);
+    String val = line.substring(eq + 1);
+    key.trim();
+    key.toUpperCase();
+    val.trim();
+    int n = val.toInt();
+    if (key == "DISPLAYMODE" && n >= 1 && n <= DISPLAY_MODE_COUNT) displayMode = n;
+    else if (key == "BRIGHT" && n >= 1 && n <= DISPLAY_LEVEL_COUNT) displayLevel = n;
+  }
+  f.close();
+  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel);
+}
+
 // 操作があったときに呼ぶ：減光を解除する
 void displayWake() { displayWakeMs = millis(); }
 
 // 明るさの段階を1つ上げる（最大の次は最小に戻る）
-void displayCycleBrightness() { displayLevel = displayLevel % DISPLAY_LEVEL_COUNT + 1; }
+void displayCycleBrightness() {
+  displayLevel = displayLevel % DISPLAY_LEVEL_COUNT + 1;
+  displayConfigChanged();
+}
+
+// 表示モードを次へ（スペクトラム → VUメーター → 時刻 → スペクトラム）
+void displayCycleMode() {
+  displayMode = displayMode % DISPLAY_MODE_COUNT + 1;
+  displayConfigChanged();
+}
 
 // メインループから呼ぶ：画面に出す通信状態を更新する
 void displaySetStatus(NetState net) {
@@ -64,11 +132,13 @@ struct ScreenData {
   PlayerState state = PLAYER_IDLE;
   int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
+  int mode = MODE_SPECTRUM;
+  bool colon = false;  // 時刻モードのコロンを点灯するか（1秒ごとに点滅）
   int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
-           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && shiftX == o.shiftX &&
+           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && colon == o.colon && shiftX == o.shiftX &&
            shiftY == o.shiftY;
   }
 };
@@ -152,9 +222,12 @@ static void collectScreenData(ScreenData& d) {
     char buf[8];
     strftime(buf, sizeof(buf), "%H:%M", &t);
     d.clock = buf;
+    d.colon = displayMode == MODE_CLOCK && t.tm_sec % 2 == 0;
   } else {
     d.clock = "";
+    d.colon = false;
   }
+  d.mode = displayMode;
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -218,19 +291,152 @@ static void drawSpectrum(const ScreenData& d) {
     }
   }
 }
+
+// ---------- VUメーター ----------
+const float METER_SWEEP_DEG = 100.0f;  // 針が振れる角度（中央から左右に半分ずつ）
+const float METER_RED_FROM = 0.8f;     // ここから先は赤
+static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（0〜1）
+static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
+
+// 新しい音量に合わせて針を動かす（VUメーターのように、ゆっくり追従する）。変化があれば true
+static bool updateMeters() {
+  static float levels[SPECTRUM_CHANNELS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumLevels(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    needlePos[ch] += (levels[ch] - needlePos[ch]) * 0.3f;
+    int q = (int)(needlePos[ch] * 250.0f + 0.5f);
+    if (q != needleShown[ch]) {
+      needleShown[ch] = q;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// 針の角度 pos（0〜1）の、中心から距離 r の点
+static void meterPoint(int cx, int py, float pos, float r, int& x, int& y) {
+  float a = (-METER_SWEEP_DEG / 2 + METER_SWEEP_DEG * pos) * (float)M_PI / 180.0f;
+  x = cx + (int)lroundf(r * sinf(a));
+  y = py - (int)lroundf(r * cosf(a));
+}
+
+// 左右2つのメーター。左半分が左チャンネル、右半分が右チャンネル
+static void drawMeters(const ScreenData& d) {
+  const int R = 150, needleLength = 140;
+  const int py = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT - 8;  // 針の根元
+  const char* names[SPECTRUM_CHANNELS] = { "L", "R" };
+
+  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
+    // 目盛りの円弧（赤い範囲つき）
+    int px = 0, py0 = 0;
+    for (int i = 0; i <= 50; i++) {
+      float pos = i / 50.0f;
+      int x, y;
+      meterPoint(cx, py, pos, R, x, y);
+      if (i) canvas->drawLine(px, py0, x, y, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+      px = x;
+      py0 = y;
+    }
+    // 目盛り線（10分割。偶数番目は長い）
+    for (int i = 0; i <= 10; i++) {
+      float pos = i / 10.0f;
+      int x1, y1, x2, y2;
+      meterPoint(cx, py, pos, R, x1, y1);
+      meterPoint(cx, py, pos, R - (i % 2 == 0 ? 16 : 9), x2, y2);
+      canvas->drawLine(x1, y1, x2, y2, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+    }
+    // チャンネル名
+    statusFont.draw(canvas, names[ch], cx - 118, py - 16, RGB565_SKYBLUE);
+    // 針（3本の線で太くする）と根元
+    int x, y;
+    meterPoint(cx, py, needleShown[ch] / 250.0f, needleLength, x, y);
+    for (int dx = -1; dx <= 1; dx++) canvas->drawLine(cx + dx, py, x + dx, y, RGB565_SKYBLUE);
+    canvas->fillCircle(cx, py, 5, RGB565_WHITE);
+  }
+}
+
+// ---------- 7セグメント風の時刻 ----------
+static const uint16_t SEGMENT_ON = RGB565_SKYBLUE;
+static const uint16_t SEGMENT_OFF = RGB565(48, 48, 48);  // 消灯したセグメントは濃いグレー
+
+// 横のセグメント（両端が尖った六角形）。xa〜xb、中心の高さ yc、太さ t
+static void drawHorizontalSegment(int xa, int xb, int yc, int t, uint16_t color) {
+  int h = t / 2;
+  canvas->fillRect(xa + h, yc - h, xb - xa - t, t, color);
+  canvas->fillTriangle(xa, yc, xa + h, yc - h, xa + h, yc + h, color);
+  canvas->fillTriangle(xb, yc, xb - h, yc - h, xb - h, yc + h, color);
+}
+
+// 縦のセグメント。ya〜yb、中心の横位置 xc、太さ t
+static void drawVerticalSegment(int xc, int ya, int yb, int t, uint16_t color) {
+  int h = t / 2;
+  canvas->fillRect(xc - h, ya + h, t, yb - ya - t, color);
+  canvas->fillTriangle(xc, ya, xc - h, ya + h, xc + h, ya + h, color);
+  canvas->fillTriangle(xc, yb, xc - h, yb - h, xc + h, yb - h, color);
+}
+
+// 1桁（左上 x, y、幅 w、高さ h、太さ t）。digit が負なら横棒（-）
+static void drawSegmentDigit(int x, int y, int w, int h, int t, int digit) {
+  // ビット0〜6 = a(上) b(右上) c(右下) d(下) e(左下) f(左上) g(中)
+  static const uint8_t patterns[10] = { 63, 6, 91, 79, 102, 109, 125, 7, 127, 111 };
+  const uint8_t bits = digit >= 0 && digit <= 9 ? patterns[digit] : 64;
+  const int g = 2;  // セグメント間の隙間
+  const int xl = x + t / 2, xr = x + w - t / 2;
+  const int yt = y + t / 2, ym = y + h / 2, yb = y + h - t / 2;
+  auto color = [&](int bit) { return (bits >> bit) & 1 ? SEGMENT_ON : SEGMENT_OFF; };
+  drawHorizontalSegment(xl + g, xr - g, yt, t, color(0));
+  drawVerticalSegment(xr, yt + g, ym - g, t, color(1));
+  drawVerticalSegment(xr, ym + g, yb - g, t, color(2));
+  drawHorizontalSegment(xl + g, xr - g, yb, t, color(3));
+  drawVerticalSegment(xl, ym + g, yb - g, t, color(4));
+  drawVerticalSegment(xl, yt + g, ym - g, t, color(5));
+  drawHorizontalSegment(xl + g, xr - g, ym, t, color(6));
+}
+
+// 画面いっぱいに HH:MM（時刻が合うまでは --:--）
+static void drawClockFace(const ScreenData& d) {
+  const int w = 96, h = 190, t = 20, gap = 14, colonWidth = 24;
+  const int total = 4 * w + 4 * gap + colonWidth;
+  const int x0 = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
+  const int y0 = 12 + d.shiftY;
+  const bool valid = d.clock.length() == 5;
+  auto digitAt = [&](int i) { return valid ? d.clock[i] - '0' : -1; };
+
+  const int colonX = x0 + 2 * (w + gap);
+  drawSegmentDigit(x0, y0, w, h, t, digitAt(0));
+  drawSegmentDigit(x0 + w + gap, y0, w, h, t, digitAt(1));
+  drawSegmentDigit(colonX + colonWidth + gap, y0, w, h, t, digitAt(3));
+  drawSegmentDigit(colonX + colonWidth + gap + w + gap, y0, w, h, t, digitAt(4));
+  const uint16_t colon = d.colon ? SEGMENT_ON : SEGMENT_OFF;
+  const int dot = t, dotX = colonX + (colonWidth - dot) / 2;
+  canvas->fillRect(dotX, y0 + h / 3 - dot / 2, dot, dot, colon);
+  canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
+}
+
 static void drawScreen(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
 
   canvas->fillScreen(RGB565_BLACK);
-  drawSpectrum(d);
+  if (d.mode == MODE_CLOCK) {
+    drawClockFace(d);
+  } else {
+    if (d.mode == MODE_VU) drawMeters(d);
+    else drawSpectrum(d);
 
-  // 1行目：曲名（右端は時刻）
-  int clockWidth = d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
-  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
-  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
-  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
+    // 1行目：曲名（右端は時刻）
+    int clockWidth = d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+    titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+    if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
+    canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
+  }
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
   if (d.overlay) {
@@ -254,6 +460,7 @@ static void drawScreen(const ScreenData& d) {
     }
     return;
   }
+  if (d.mode == MODE_CLOCK) return;  // 時刻モードは、音量などを変えたとき以外は最終行を出さない
   const char* state = "STOPPED";
   uint16_t color = RGB565_LIGHTGREY;
   switch (d.state) {
@@ -335,16 +542,24 @@ static void displayTask(void*) {
         displayPanel->setBrightness(brightness);
       }
       redraw = first || !(d == shown);
+
+      // 変更した設定（表示モード・明るさ）を、操作が落ち着いてから保存する
+      if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS) {
+        displayConfigDirty = false;
+        displaySaveConfig();
+      }
     }
 
-    bool moved = updateBars();
+    // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）
+    bool moved = d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
     if (redraw) {
       first = false;
       shown = d;
       drawScreen(shown);
       canvas->flush();
     } else if (moved) {
-      drawSpectrum(shown);
+      if (shown.mode == MODE_VU) drawMeters(shown);
+      else drawSpectrum(shown);
       flushSpectrum();
     }
 

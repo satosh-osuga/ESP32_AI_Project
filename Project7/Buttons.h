@@ -18,7 +18,12 @@ struct Button {
   bool settling;               // エッジを検出し、安定待ちの状態
   unsigned long changedMs;     // 最後にエッジを検出した時刻
   unsigned long nextRepeatMs;  // 次の連続入力の時刻
+  bool longPress;              // 短押し（離したとき）と長押し（押し続けて SW_LONG_PRESS_MS 後）を区別するボタンか
+  bool longFired;              // 今の押下で長押しの処理を済ませたか
+  unsigned long pressStartMs;  // 押し始めた時刻
 };
+
+const unsigned long SW_LONG_PRESS_MS = 700;  // 長押しとみなす時間
 
 static Button buttons[] = {
   { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
@@ -27,7 +32,7 @@ static Button buttons[] = {
   { SW_PREV_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_NEXT_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_ONBOARD_PLAY_PIN, false, false, false, false, 0, 0 },
-  { SW_ONBOARD_BRIGHTNESS_PIN, false, false, false, false, 0, 0 },
+  { SW_ONBOARD_BRIGHTNESS_PIN, false, false, false, false, 0, 0, true },  // 短押し:明るさ、長押し:表示モード
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
@@ -43,7 +48,7 @@ static void IRAM_ATTR buttonIsr(void* arg) {
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
   displayWake();
-  if (pin == SW_ONBOARD_BRIGHTNESS_PIN) {
+  if (pin == SW_ONBOARD_BRIGHTNESS_PIN) {  // 短押し
     displayCycleBrightness();
     Serial.printf("SW: brightness level %d\n", (int)displayLevel);
     return;
@@ -62,6 +67,13 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
+// 長押しされたときの処理（BOOTボタン：表示モードの切り替え）
+static void onLongPress(uint8_t pin) {
+  displayWake();
+  displayCycleMode();
+  Serial.printf("SW: display mode %d\n", (int)displayMode);
+}
+
 // 安定時間が経過したボタンの状態確定と、長押しの連続入力を処理する
 static void updateButton(Button& b, unsigned long now) {
   if (b.settling) {
@@ -72,12 +84,22 @@ static void updateButton(Button& b, unsigned long now) {
       b.pressed = level;
       if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
-        onButton(b.pin);
+        if (b.longPress) {
+          b.pressStartMs = now;
+          b.longFired = false;
+        } else {
+          onButton(b.pin);
+        }
       } else {
         b.repeat = b.canRepeat;
+        if (b.longPress && !b.longFired) onButton(b.pin);  // 短押しは、離したときに処理する
       }
       return;
     }
+  }
+  if (b.pressed && b.longPress && !b.longFired && now - b.pressStartMs >= SW_LONG_PRESS_MS) {
+    b.longFired = true;
+    onLongPress(b.pin);
   }
   if (b.pressed && b.repeat && (long)(now - b.nextRepeatMs) >= 0) {
     b.nextRepeatMs = now + SW_REPEAT_INTERVAL_MS;
@@ -92,6 +114,7 @@ static TickType_t nextWaitTicks(unsigned long now) {
     long remain;
     if (b.settling) remain = (long)(b.changedMs + SW_DEBOUNCE_MS - now);
     else if (b.pressed && b.repeat) remain = (long)(b.nextRepeatMs - now);
+    else if (b.pressed && b.longPress && !b.longFired) remain = (long)(b.pressStartMs + SW_LONG_PRESS_MS - now);
     else continue;
     if (remain < 0) remain = 0;
     if (wait < 0 || remain < wait) wait = remain;
@@ -123,6 +146,7 @@ bool buttonsInit() {
   for (Button& b : buttons) {
     b.pressed = digitalRead(b.pin) == LOW;
     b.repeat = b.canRepeat && !b.pressed;
+    b.longFired = b.pressed;  // 起動時に押されていた場合は、離すまで長押しとして扱わない
   }
   if (xTaskCreatePinnedToCore(buttonTask, "buttons", SW_TASK_STACK, nullptr, SW_TASK_PRIORITY,
                               &buttonTaskHandle, 1) != pdPASS) {

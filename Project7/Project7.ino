@@ -312,6 +312,8 @@ void setup() {
   Serial.begin(SERIAL_BAUDRATE);
   pinMode(PLAY_LED_PIN, OUTPUT);
   digitalWrite(PLAY_LED_PIN, LOW);
+  bool fsOk = FFat.begin(true);
+  if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
   if (!displayInit()) Serial.println("Display initialization failed");
   if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);
@@ -319,7 +321,7 @@ void setup() {
   Serial.println();
   Serial.println("=== T-Display-S3 AMOLED Music Player Start ===");
 
-  if (!FFat.begin(true)) {
+  if (!fsOk) {
     Serial.println("FATFS mount failed");
     fatalError = true;
     return;

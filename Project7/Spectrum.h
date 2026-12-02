@@ -139,4 +139,29 @@ bool spectrumCompute(float* levels) {
   return true;
 }
 
+// 左右の音量（実効値）を 0〜1（-40dBFS〜0dBFS）で levels（2個。左、右の順）に入れる（VUメーター用）。
+// 前回の呼び出しから新しい波形が無ければ false
+bool spectrumLevels(float* levels) {
+  static int16_t wave[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];
+  static uint32_t lastSerial = 0;
+  bool fresh = false;
+  portENTER_CRITICAL(&spectrumMux);
+  if (spectrumSerial != lastSerial) {
+    lastSerial = spectrumSerial;
+    memcpy(wave, spectrumWave, sizeof(wave));
+    fresh = true;
+  }
+  portEXIT_CRITICAL(&spectrumMux);
+  if (!fresh) return false;
+
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    float sum = 0.0f;
+    for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) sum += (float)wave[ch][i] * wave[ch][i];
+    float rms = sqrtf(sum / SPECTRUM_FFT_SIZE) / 32768.0f;
+    float db = 20.0f * log10f(rms + 1e-9f);
+    levels[ch] = constrain((db + 40.0f) / 40.0f, 0.0f, 1.0f);
+  }
+  return true;
+}
+
 #endif  // SPECTRUM_H
