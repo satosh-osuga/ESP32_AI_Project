@@ -307,6 +307,7 @@ const float METER_RED_FROM = 0.8f;     // ここから先は赤
 const float METER_BG_INNER = 0.4f;     // 背景を塗る内側の半径（外側に対する割合）
 const int METER_BG_STEPS = 40;         // 背景の扇を分割する数
 static const uint16_t METER_BG_COLOR = RGB565(255, 176, 0);  // アンバー
+static const uint16_t METER_LABEL_COLOR = RGB565(255, 215, 0);  // 金色
 static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（0〜1）
 static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
 
@@ -388,6 +389,8 @@ static void drawMeters(const ScreenData& d) {
       meterPoint(cx, py, pos, R - (i % 2 == 0 ? 16 : 9), x2, y2);
       drawThickLine(x1, y1, x2, y2, 3.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_BLACK);  // アンバーの上で見えるよう黒
     }
+    // 内側の黒い部分に「VU」（金色）
+    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, py - 54, METER_LABEL_COLOR);
     // チャンネル名
     statusFont.draw(canvas, names[ch], cx - 118, py - 16, RGB565_SKYBLUE);
     // 針（太さ3px）と根元
