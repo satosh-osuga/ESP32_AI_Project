@@ -1,7 +1,7 @@
 #ifndef VLW_FONT_H
 #define VLW_FONT_H
 
-// VLW形式（Processing / TFT_eSPI のスムーズフォント）の配列を Arduino_GFX に描画する。
+// VLW形式（Processing / TFT_eSPI のスムーズフォント）の配列を、drawPixel を持つ描画先（TFT_eSPI のスプライトなど）に描画する。
 // 形式（数値はビッグエンディアンの32bit）:
 //   ヘッダー24バイト: 文字数, 版, サイズ, 予約, ascent, descent
 //   文字ごとに28バイト: コード, 高さ, 幅, 送り幅, 上端（ベースラインからの高さ）, 左端のずれ, 予約
@@ -9,7 +9,6 @@
 // 濃度は黒の背景に対して合成する。
 
 #include <Arduino.h>
-#include <Arduino_GFX_Library.h>
 
 class VlwFont {
 public:
@@ -44,7 +43,8 @@ public:
   }
 
   // (x, y) を左上として1行を描く
-  void draw(Arduino_GFX* gfx, const String& s, int x, int y, uint16_t color) const {
+  template <class Gfx>
+  void draw(Gfx* gfx, const String& s, int x, int y, uint16_t color) const {
     size_t pos = 0;
     int previous = 0;  // 直前の文字の送り幅
     while (pos < s.length()) {
@@ -67,7 +67,8 @@ public:
   }
 
   // maxWidth で折り返して最大 lines 行を描く。入りきらなければ末尾を「...」にする
-  void drawWrapped(Arduino_GFX* gfx, const String& s, int x, int y, int maxWidth, int lines, int lineGap,
+  template <class Gfx>
+  void drawWrapped(Gfx* gfx, const String& s, int x, int y, int maxWidth, int lines, int lineGap,
                    uint16_t color) const {
     size_t pos = 0;
     for (int i = 0; i < lines && pos < s.length(); i++) {

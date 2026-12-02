@@ -10,6 +10,7 @@
 
 #include <WiFi.h>
 #include <Arduino_GFX_Library.h>
+#include <TFT_eSPI.h>
 #include <time.h>
 #include "config.h"
 #include "Player.h"
@@ -116,10 +117,16 @@ void displaySetStatus(NetState net) {
 
 static Arduino_DataBus* displayBus = nullptr;
 static Arduino_RM67162* displayPanel = nullptr;
-static Arduino_Canvas* canvas = nullptr;  // 全画面分をPSRAMに描いてから転送する（ちらつき防止）
-
 const int DISPLAY_WIDTH = 536;
 const int DISPLAY_HEIGHT = 240;
+
+// 描画は TFT_eSPI のスプライト（全画面分をPSRAMに描いてから転送する。ちらつき防止）。
+// TFT_eSPI 自体は画面を直接制御せず、パネルへの転送は GFX Library for Arduino が行う。
+// スプライトの画素はバイト順が入れ替わっているので、ビッグエンディアン用の転送関数を使う
+static TFT_eSPI displayTft;
+static TFT_eSprite displaySprite(&displayTft);
+static TFT_eSprite* canvas = &displaySprite;
+static uint16_t* canvasPixels() { return (uint16_t*)displaySprite.getPointer(); }
 const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
 const bool DISPLAY_DEBUG_LOG = false;       // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
 
@@ -302,13 +309,27 @@ static void drawSpectrum(const ScreenData& d) {
 }
 
 // ---------- VUメーター ----------
-const float METER_SWEEP_DEG = 100.0f;  // 針が振れる角度（中央から左右に半分ずつ）
-const float METER_RED_FROM = 0.8f;     // ここから先は赤
-const float METER_BG_INNER = 0.4f;     // 背景を塗る内側の半径（外側に対する割合）
-const int METER_BG_STEPS = 40;         // 背景の扇を分割する数
-static const uint16_t METER_BG_COLOR = RGB565(255, 176, 0);  // アンバー
-static const uint16_t METER_LABEL_COLOR = RGB565(255, 215, 0);  // 金色
-static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（0〜1）
+// 古いVUメーター風の文字盤。クリーム色の面に浅い円弧の目盛り（右端の赤い範囲は太く）、黒い針、下に半円の台座。
+// 針の支点は画面の外の下にあり、針は台座から出ているように見せる。
+const float METER_SWEEP_DEG = 37.4f;   // 針が振れる角度（中央から左右に半分ずつ）
+const int METER_PANEL_W = 260;         // 文字盤1枚の大きさ
+const int METER_PANEL_H = 158;
+const float METER_R = 325.0f;          // 目盛りの円弧の半径
+const float METER_ZERO_DBFS = -14.0f;  // 0 VU に当てるデジタル信号の大きさ（dBFS）
+const float METER_RED_POS = 0.591f;    // 0 VU の位置（これより右は赤）
+const int METER_TICK_COUNT = 9;
+static const float METER_TICK_DB[METER_TICK_COUNT] = { -20, -10, -7, -5, -3, 0, 3, 5, 8 };
+static const float METER_TICK_POS[METER_TICK_COUNT] = { 0.0f, 0.1375f, 0.225f, 0.3125f, 0.454f, 0.591f, 0.725f, 0.844f, 1.0f };
+static const char* const METER_TICK_LABEL[METER_TICK_COUNT] = { "-20", "-10", nullptr, "-5", "-3", "0", "+3", "+5", "+8" };
+static const float METER_MINOR_POS[] = { 0.079f, 0.1875f, 0.384f, 0.52f, 0.656f, 0.775f, 0.9025f };
+static const uint16_t METER_INK = RGB565(24, 20, 16);          // 目盛り・文字・針
+static const uint16_t METER_RED = RGB565(200, 40, 24);         // 赤い範囲
+static const uint16_t METER_FRAME = RGB565(96, 70, 28);        // 文字盤の枠
+static const uint16_t METER_DOME_RING = RGB565(150, 120, 60);  // 台座の縁
+static const uint16_t METER_DOME = RGB565(36, 34, 32);         // 台座
+static const uint16_t METER_BRASS = RGB565(200, 160, 64);      // 台座の中心
+
+static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（音量、0〜1）
 static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
 
 // 新しい音量に合わせて針を動かす（VUメーターのように、ゆっくり追従する）。変化があれば true
@@ -330,7 +351,20 @@ static bool updateMeters() {
   return changed;
 }
 
-// 針の角度 pos（0〜1）の、中心から距離 r の点
+// 音量 level（0〜1、-40〜0 dBFS）に対応する針の位置（0〜1）。目盛りの間隔に合わせて補間する
+static float meterPosFromLevel(float level) {
+  float vu = level * 40.0f - 40.0f - METER_ZERO_DBFS;
+  if (vu <= METER_TICK_DB[0]) return 0.0f;
+  for (int i = 1; i < METER_TICK_COUNT; i++) {
+    if (vu <= METER_TICK_DB[i]) {
+      float t = (vu - METER_TICK_DB[i - 1]) / (METER_TICK_DB[i] - METER_TICK_DB[i - 1]);
+      return METER_TICK_POS[i - 1] + t * (METER_TICK_POS[i] - METER_TICK_POS[i - 1]);
+    }
+  }
+  return 1.0f;
+}
+
+// 針の角度 pos（0〜1）の、支点 (cx, py) から距離 r の点
 static void meterPoint(int cx, int py, float pos, float r, int& x, int& y) {
   float a = (-METER_SWEEP_DEG / 2 + METER_SWEEP_DEG * pos) * (float)M_PI / 180.0f;
   x = cx + (int)lroundf(r * sinf(a));
@@ -352,52 +386,110 @@ static void drawThickLine(int x1, int y1, int x2, int y2, float width, uint16_t 
   canvas->fillTriangle(ax, ay, cx2, cy2, dx2, dy2, color);
 }
 
+// 中心 (cx, cy)、半径 r の円の、高さ bottomY より上の部分（文字盤の外にはみ出さないため）
+static void fillDiscAbove(int cx, int cy, int r, int bottomY, uint16_t color) {
+  for (int y = cy - r; y <= bottomY; y++) {
+    int dy = y - cy;
+    int dx = (int)sqrtf((float)(r * r - dy * dy));
+    canvas->drawFastHLine(cx - dx, y, 2 * dx + 1, color);
+  }
+}
+
+// 文字盤の面の色（上下で少し暗く、上寄りの中央が明るい）
+static uint16_t meterFaceColor(int row) {
+  const float t = (float)row / (METER_PANEL_H - 1);
+  float f = 1.0f - fabsf(t - 0.42f) / 0.6f;
+  if (f < 0) f = 0;
+  const int r = 233 + (int)((255 - 233) * f), g = 178 + (int)((236 - 178) * f), b = 84 + (int)((176 - 84) * f);
+  return RGB565(r, g, b);
+}
+
 // 左右2つのメーター。左半分が左チャンネル、右半分が右チャンネル
 static void drawMeters(const ScreenData& d) {
-  const int R = 150, needleLength = 140;
-  const int py = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT - 8;  // 針の根元
   const char* names[SPECTRUM_CHANNELS] = { "L", "R" };
+  const int panelTop = 6 + d.shiftY + SPECTRUM_Y + 2;
+  const int panelBottom = panelTop + METER_PANEL_H;
+  const int pivotY = panelTop + METER_PANEL_H * 33 / 100 + (int)METER_R;  // 針の支点（画面の外）
+  const float R = METER_R;
+
+  // 面の色は行ごとに同じなので、最初の1回だけ求める
+  static uint16_t face[METER_PANEL_H];
+  static bool faceReady = false;
+  if (!faceReady) {
+    for (int row = 0; row < METER_PANEL_H; row++) face[row] = meterFaceColor(row);
+    faceReady = true;
+  }
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
-    // 背景：内側（半径の40%）から外側までをアンバー色で塗る
-    for (int i = 0; i < METER_BG_STEPS; i++) {
-      int xi1, yi1, xo1, yo1, xi2, yi2, xo2, yo2;
-      meterPoint(cx, py, (float)i / METER_BG_STEPS, R * METER_BG_INNER, xi1, yi1);
-      meterPoint(cx, py, (float)i / METER_BG_STEPS, R, xo1, yo1);
-      meterPoint(cx, py, (float)(i + 1) / METER_BG_STEPS, R * METER_BG_INNER, xi2, yi2);
-      meterPoint(cx, py, (float)(i + 1) / METER_BG_STEPS, R, xo2, yo2);
-      canvas->fillTriangle(xi1, yi1, xo1, yo1, xo2, yo2, METER_BG_COLOR);
-      canvas->fillTriangle(xi1, yi1, xo2, yo2, xi2, yi2, METER_BG_COLOR);
+    const int left = cx - METER_PANEL_W / 2;
+
+    // 枠と面
+    canvas->fillRect(left, panelTop, METER_PANEL_W, METER_PANEL_H, METER_FRAME);
+    for (int row = 2; row < METER_PANEL_H - 2; row++) {
+      canvas->drawFastHLine(left + 2, panelTop + row, METER_PANEL_W - 4, face[row]);
     }
-    // 目盛りの円弧（赤い範囲つき）
+
+    // 目盛りの円弧（0 VU から右は赤で、だんだん太くする）
     int px = 0, py0 = 0;
-    for (int i = 0; i <= 50; i++) {
-      float pos = i / 50.0f;
+    const int arcSteps = 60;
+    for (int i = 0; i <= arcSteps; i++) {
+      float pos = (float)i / arcSteps;
       int x, y;
-      meterPoint(cx, py, pos, R, x, y);
-      if (i) drawThickLine(px, py0, x, y, 4.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+      meterPoint(cx, pivotY, pos, R, x, y);
+      if (i) {
+        float mid = pos - 0.5f / arcSteps;
+        bool red = mid > METER_RED_POS;
+        float w = red ? 2.0f + 3.0f * (mid - METER_RED_POS) / (1.0f - METER_RED_POS) : 3.0f - mid / METER_RED_POS;
+        drawThickLine(px, py0, x, y, w, red ? METER_RED : METER_INK);
+      }
       px = x;
       py0 = y;
     }
-    // 目盛り線（10分割。偶数番目は長い）
-    for (int i = 0; i <= 10; i++) {
-      float pos = i / 10.0f;
+
+    // 補助目盛り（短い）
+    for (float pos : METER_MINOR_POS) {
       int x1, y1, x2, y2;
-      meterPoint(cx, py, pos, R, x1, y1);
-      meterPoint(cx, py, pos, R - (i % 2 == 0 ? 16 : 9), x2, y2);
-      drawThickLine(x1, y1, x2, y2, 3.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_BLACK);  // アンバーの上で見えるよう黒
+      meterPoint(cx, pivotY, pos, R, x1, y1);
+      meterPoint(cx, pivotY, pos, R + 6, x2, y2);
+      drawThickLine(x1, y1, x2, y2, 1.5f, pos > METER_RED_POS ? METER_RED : METER_INK);
     }
-    // 内側の黒い部分に「VU」（金色）
-    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, py - 54, METER_LABEL_COLOR);
-    // チャンネル名
-    statusFont.draw(canvas, names[ch], cx - 118, py - 16, RGB565_SKYBLUE);
-    // 針（太さ3px）と根元
-    int x, y;
-    meterPoint(cx, py, needleShown[ch] / 250.0f, needleLength, x, y);
-    drawThickLine(cx, py, x, y, 3.0f, RGB565_BLACK);  // アンバーの上で見えるよう黒
-    canvas->fillCircle(cx, py, 5, RGB565_WHITE);
+
+    // 主な目盛りと数字（両端の目盛りは円弧の内側へ、ほかは外側へ伸ばす）
+    for (int i = 0; i < METER_TICK_COUNT; i++) {
+      const float pos = METER_TICK_POS[i];
+      const bool red = pos > METER_RED_POS + 0.01f;
+      const uint16_t color = red ? METER_RED : METER_INK;
+      const bool end = i == 0 || i == METER_TICK_COUNT - 1;
+      int x1, y1, x2, y2;
+      meterPoint(cx, pivotY, pos, end ? R - 14 : R, x1, y1);
+      meterPoint(cx, pivotY, pos, end ? R : R + 11, x2, y2);
+      drawThickLine(x1, y1, x2, y2, 2.5f, color);
+      if (METER_TICK_LABEL[i]) {
+        int x, y;
+        meterPoint(cx, pivotY, pos, R + 13, x, y);
+        statusFont.draw(canvas, METER_TICK_LABEL[i], x - statusFont.width(METER_TICK_LABEL[i]) / 2,
+                        y - statusFont.height() + 1, color);
+      }
+    }
+
+    // 「VU」とチャンネル名
+    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, panelTop + 78, METER_INK);
+    statusFont.draw(canvas, names[ch], left + 10, panelBottom - 24, METER_FRAME);
+
+    // 針（細く長く。根元は台座の下に隠れる）
+    float pos = meterPosFromLevel(needleShown[ch] / 250.0f);
+    int x1, y1, x2, y2;
+    meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
+    meterPoint(cx, pivotY, pos, R + 14, x2, y2);
+    drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
+
+    // 台座（半円）と中心の真鍮色
+    const int baseY = panelBottom - 1;
+    fillDiscAbove(cx, baseY, 30, baseY, METER_DOME_RING);
+    fillDiscAbove(cx, baseY, 27, baseY, METER_DOME);
+    fillDiscAbove(cx, baseY - 5, 7, baseY, METER_BRASS);
   }
 }
 
@@ -464,7 +556,7 @@ static void drawScreen(const ScreenData& d) {
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
 
-  canvas->fillScreen(RGB565_BLACK);
+  canvas->fillSprite(RGB565_BLACK);
   if (d.mode == MODE_CLOCK) drawClockFace(d);
   else if (d.mode == MODE_VU) drawMeters(d);
   else drawSpectrum(d);
@@ -515,9 +607,8 @@ static void drawScreen(const ScreenData& d) {
 
 // スペクトラムの行だけを転送する（全画面より短い時間で済む）
 static void flushSpectrum() {
-  displayPanel->draw16bitRGBBitmap(0, SPECTRUM_ROW_FIRST,
-                                   canvas->getFramebuffer() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH, DISPLAY_WIDTH,
-                                   SPECTRUM_ROWS);
+  displayPanel->draw16bitBeRGBBitmap(0, SPECTRUM_ROW_FIRST, canvasPixels() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH,
+                                     DISPLAY_WIDTH, SPECTRUM_ROWS);
 }
 
 static void displayTask(void*) {
@@ -599,7 +690,7 @@ static void displayTask(void*) {
       first = false;
       shown = d;
       drawScreen(shown);
-      canvas->flush();
+      displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
     } else if (moved) {
       if (shown.mode == MODE_VU) drawMeters(shown);
       else drawSpectrum(shown);
@@ -625,8 +716,10 @@ static void displayTask(void*) {
 bool displayInit() {
   displayBus = new Arduino_ESP32QSPI(TFT_CS_PIN, TFT_SCK_PIN, TFT_D0_PIN, TFT_D1_PIN, TFT_D2_PIN, TFT_D3_PIN);
   displayPanel = new Arduino_RM67162(displayBus, TFT_RST_PIN, DISPLAY_ROTATION);
-  canvas = new Arduino_Canvas(DISPLAY_WIDTH, DISPLAY_HEIGHT, displayPanel);
-  if (!canvas->begin()) return false;
+  if (!displayPanel->begin()) return false;
+  displaySprite.setColorDepth(16);
+  if (!displaySprite.createSprite(DISPLAY_WIDTH, DISPLAY_HEIGHT)) return false;
+  displaySprite.fillSprite(RGB565_BLACK);
   if (!spectrumInit()) return false;
   displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);
   displayWake();
