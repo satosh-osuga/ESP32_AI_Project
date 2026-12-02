@@ -602,28 +602,26 @@ static void drawScreen(const ScreenData& d) {
   statusFont.draw(canvas, state, left, top + STATUS_Y, color);
   statusFont.draw(canvas, d.ip, right - statusFont.width(d.ip), top + STATUS_Y, d.ipColor);
 
-  // バッテリー：「BAT:4.30V  100%  ■■■■」（□は消えているブロック）。画面中央付近から並べる。
+  // バッテリー：「BAT:100% ■■■■」（□は消えているブロック）。画面中央付近から並べる。
   // IPアドレスと重なるときは、その分だけ左へ寄せる
   {
     const int mv = d.batteryCv * 10;
     const int percent = batteryPercent(mv);
     const int lit = batteryBlocks(mv);
     const uint16_t batColor = percent <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
-    char volts[16];
-    snprintf(volts, sizeof(volts), "BAT:%d.%02dV", d.batteryCv / 100, d.batteryCv % 100);
     const String percentText = String(percent) + "%";
     const int blockW = 9, blockH = 12, blockGap = 3, blockCount = 4, gap = 10;
-    const int voltsSlot = statusFont.width("BAT:4.30V");  // 桁が変わっても位置を動かさない
-    const int percentSlot = statusFont.width("100%");
-    const int groupW = voltsSlot + gap + percentSlot + gap + blockCount * blockW + (blockCount - 1) * blockGap;
+    const int labelW = statusFont.width("BAT:");
+    const int percentSlot = statusFont.width("100%");  // 桁が変わっても位置を動かさない
+    const int groupW = labelW + percentSlot + gap + blockCount * blockW + (blockCount - 1) * blockGap;
     int x = center + 4;  // 画面中央のすぐ右から。IPアドレスが長くて入らないときは、IPアドレスの左に寄せる
     const int limit = right - statusFont.width(d.ip) - 10;
     if (x + groupW > limit) x = limit - groupW;
     // 取得元は、画面中央より左側に間隔をあけて右寄せにする（バッテリーが左へ寄ったときは、その左）
     const int sourceRight = min(center - 12, x - 14);
     statusFont.draw(canvas, d.source, sourceRight - statusFont.width(d.source), top + STATUS_Y, d.sourceColor);
-    statusFont.draw(canvas, volts, x, top + STATUS_Y, batColor);
-    x += voltsSlot + gap;
+    statusFont.draw(canvas, "BAT:", x, top + STATUS_Y, batColor);
+    x += labelW;
     statusFont.draw(canvas, percentText, x + percentSlot - statusFont.width(percentText), top + STATUS_Y, batColor);
     x += percentSlot + gap;
     for (int i = 0; i < blockCount; i++) {
