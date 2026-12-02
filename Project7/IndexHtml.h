@@ -29,17 +29,18 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .badge.ok i{background:var(--ok);color:var(--ok)}
 .badge.warn i{background:var(--warn);color:var(--warn)}
 .badge.ng i{background:var(--ng);color:var(--ng)}
-.spk{display:block;width:76px;height:99px;margin:20px auto 16px;filter:drop-shadow(0 10px 22px rgba(124,92,255,.35))}
+.stage{display:flex;justify-content:center;align-items:flex-end;gap:14px;margin:20px 0 16px}
+.spk{flex:none;display:block;width:72px;height:94px;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
 .spk .wf,.spk .tw{transform-box:fill-box;transform-origin:center}
 .playing .spk .wf{animation:pump .5s ease-in-out infinite alternate}
 .playing .spk .tw{animation:pump .25s ease-in-out infinite alternate}
-@keyframes pump{to{transform:scale(1.08)}}
-.eq{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:24px;margin-bottom:14px}
-.eq b{width:4px;height:4px;border-radius:2px;background:linear-gradient(var(--b),var(--a))}
+@keyframes pump{to{transform:scale(1.06)}}
+.eq{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:56px}
+.eq b{width:5px;height:5px;border-radius:2px;background:linear-gradient(var(--b),var(--a))}
 .playing .eq b{animation:eq .9s ease-in-out infinite alternate}
 .eq b:nth-child(2n){animation-duration:.6s}.eq b:nth-child(3n){animation-duration:1.1s}
 .eq b:nth-child(2){animation-delay:-.3s}.eq b:nth-child(5){animation-delay:-.7s}.eq b:nth-child(7){animation-delay:-.5s}
-@keyframes eq{to{height:24px}}
+@keyframes eq{to{height:56px}}
 .info{text-align:center}
 #title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
 #sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
@@ -87,16 +88,37 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <span id="badge" class="badge"><i></i><span id="src">接続中</span></span>
   </header>
 
-  <svg class="spk" viewBox="0 0 76 99" aria-hidden="true">
-    <defs><linearGradient id="spkg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
-    <rect x="1.5" y="1.5" width="73" height="96" rx="13" fill="#10121f" stroke="rgba(255,255,255,.14)" stroke-width="3"/>
-    <circle class="tw" cx="38" cy="25" r="10" fill="#171a2b" stroke="url(#spkg)" stroke-width="3"/>
-    <circle class="tw" cx="38" cy="25" r="3.5" fill="url(#spkg)"/>
-    <circle cx="38" cy="65" r="26" fill="#171a2b" stroke="rgba(255,255,255,.1)" stroke-width="2"/>
-    <circle class="wf" cx="38" cy="65" r="20" fill="#10121f" stroke="url(#spkg)" stroke-width="4"/>
-    <circle class="wf" cx="38" cy="65" r="8" fill="url(#spkg)"/>
-  </svg>
-  <div class="eq" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b87a3e"/><stop offset=".5" stop-color="#9a6330"/><stop offset="1" stop-color="#a96d36"/></linearGradient>
+    <radialGradient id="cone" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#5a4c40"/><stop offset="1" stop-color="#1f1913"/></radialGradient>
+  </defs></svg>
+  <div class="stage" aria-hidden="true">
+    <svg class="spk" viewBox="0 0 76 99">
+      <rect x="1" y="1" width="74" height="97" rx="7" fill="url(#wood)" stroke="#3b2210" stroke-width="1.6"/>
+      <g fill="none" stroke="#4a2a12" stroke-opacity=".35" stroke-width=".8">
+        <path d="M4 14C20 18 30 10 46 14S66 12 72 16"/><path d="M4 34C18 30 34 38 50 33S68 36 72 32"/>
+        <path d="M4 52C22 56 32 48 48 52S66 50 72 54"/><path d="M4 76C18 72 34 80 50 75S68 78 72 74"/><path d="M4 90C20 94 34 86 50 90S66 88 72 92"/>
+      </g>
+      <rect x="4.5" y="4.5" width="67" height="90" rx="5" fill="none" stroke="#ffe1b4" stroke-opacity=".2"/>
+      <g fill="#2a1a0c"><circle cx="9" cy="9" r="1.6"/><circle cx="67" cy="9" r="1.6"/><circle cx="9" cy="90" r="1.6"/><circle cx="67" cy="90" r="1.6"/></g>
+      <g class="tw"><circle cx="38" cy="24" r="10" fill="#1b1511" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="24" r="4.5" fill="#3a2f26"/><circle cx="36.5" cy="22.5" r="1.4" fill="#fff" fill-opacity=".3"/></g>
+      <circle cx="38" cy="65" r="25" fill="#1b1511" stroke="#3b2210" stroke-width="1.5"/>
+      <g class="wf"><circle cx="38" cy="65" r="21" fill="url(#cone)" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="65" r="12" fill="none" stroke="#000" stroke-opacity=".35"/><circle cx="38" cy="65" r="6" fill="#5a4c40"/><circle cx="36" cy="63" r="1.8" fill="#fff" fill-opacity=".25"/></g>
+    </svg>
+    <div class="eq"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+    <svg class="spk" viewBox="0 0 76 99">
+      <rect x="1" y="1" width="74" height="97" rx="7" fill="url(#wood)" stroke="#3b2210" stroke-width="1.6"/>
+      <g fill="none" stroke="#4a2a12" stroke-opacity=".35" stroke-width=".8">
+        <path d="M4 18C20 14 30 22 46 17S66 20 72 14"/><path d="M4 38C18 42 34 34 50 39S68 36 72 40"/>
+        <path d="M4 58C22 54 32 62 48 57S66 60 72 56"/><path d="M4 72C18 76 34 68 50 73S68 70 72 74"/><path d="M4 88C20 84 34 92 50 87S66 90 72 86"/>
+      </g>
+      <rect x="4.5" y="4.5" width="67" height="90" rx="5" fill="none" stroke="#ffe1b4" stroke-opacity=".2"/>
+      <g fill="#2a1a0c"><circle cx="9" cy="9" r="1.6"/><circle cx="67" cy="9" r="1.6"/><circle cx="9" cy="90" r="1.6"/><circle cx="67" cy="90" r="1.6"/></g>
+      <g class="tw"><circle cx="38" cy="24" r="10" fill="#1b1511" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="24" r="4.5" fill="#3a2f26"/><circle cx="36.5" cy="22.5" r="1.4" fill="#fff" fill-opacity=".3"/></g>
+      <circle cx="38" cy="65" r="25" fill="#1b1511" stroke="#3b2210" stroke-width="1.5"/>
+      <g class="wf"><circle cx="38" cy="65" r="21" fill="url(#cone)" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="65" r="12" fill="none" stroke="#000" stroke-opacity=".35"/><circle cx="38" cy="65" r="6" fill="#5a4c40"/><circle cx="36" cy="63" r="1.8" fill="#fff" fill-opacity=".25"/></g>
+    </svg>
+  </div>
 
   <div class="info">
     <div id="title">-</div>
