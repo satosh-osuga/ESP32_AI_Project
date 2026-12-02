@@ -40,7 +40,7 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -177,9 +177,16 @@ code{font-family:Consolas,monospace}
 <tr><td>音量− / 音量＋</td><td>40 / 41</td></tr>
 <tr><td>再生・一時停止</td><td>42、本体の 21</td></tr>
 <tr><td>前フォルダー / 次フォルダー</td><td>39 / 1</td></tr>
+<tr><td>画面の明るさ（6段階）</td><td>本体の BOOT（0）</td></tr>
 <tr><td>再生中の表示</td><td>38（緑色 LED）</td></tr>
 <tr><td>画面</td><td>CS 6、CLK 47、D0〜D3 = 18 / 7 / 48 / 5、RESET 17（向きは <code>DISPLAY_ROTATION = 3</code>）</td></tr>
 </table></div>
+
+<h2 id="sample">Project7 の表示例</h2>
+<p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで再生中の画面です（2026-12-02 撮影、リポジトリの内容ではなく実機の写真）。1行目に曲名と時刻、中央に左右のスペクトラム（左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）、最終行に再生状態・取得元・IPアドレスが表示されています。</p>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.24.jpg" alt="Project7 の再生画面（正面）"><figcaption>再生画面（正面から）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.30.jpg" alt="Project7 の再生画面（近接）"><figcaption>再生画面（近くから）</figcaption></figure>
+<figure><video controls preload="metadata" style="display:block;max-width:min(100%,640px);margin:0 auto" src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.57.mov"></video><figcaption>スペクトラムが音に合わせて動く様子（動画。サイズが大きいためリポジトリには含めておらず、撮影した PC にだけあります。ブラウザによっては再生できないので、その場合は <a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.57.mov">ファイルを直接開く</a>）</figcaption></figure>
 
 <h2 id="src">資料一覧</h2>
 <ul>
@@ -188,6 +195,7 @@ code{font-family:Consolas,monospace}
 <li><a href="T-DisplayS3-AMOLED/image3.jpg">部品側の写真</a></li>
 <li><a href="T-DisplayS3-AMOLED/image4.jpg">ピン配置図</a></li>
 <li><a href="T-DisplayS3-AMOLED/image5.jpg">各方向の外観</a></li>
+<li>Project7 の表示例：<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.24.jpg">写真1</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.30.jpg">写真2</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 13.42.57.mov">動画</a></li>
 <li><a href="https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Display-S3-AMOLED/main/schematic/T-DISPLAY-S3-AMOLED.pdf">回路図（LILYGO、PDF）</a></li>
 <li><a href="https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series">LilyGo-AMOLED-Series（README）</a></li>
 </ul>
