@@ -324,6 +324,21 @@ static void meterPoint(int cx, int py, float pos, float r, int& x, int& y) {
   y = py - (int)lroundf(r * cosf(a));
 }
 
+// 太さ width px の線（線に直角な方向に広げた四角形を塗る）
+static void drawThickLine(int x1, int y1, int x2, int y2, float width, uint16_t color) {
+  float dx = x2 - x1, dy = y2 - y1;
+  float len = sqrtf(dx * dx + dy * dy);
+  if (len < 0.5f) {
+    canvas->fillCircle(x1, y1, (int)(width / 2 + 0.5f), color);
+    return;
+  }
+  float ox = -dy / len * width / 2, oy = dx / len * width / 2;
+  int ax = lroundf(x1 + ox), ay = lroundf(y1 + oy), bx = lroundf(x1 - ox), by = lroundf(y1 - oy);
+  int cx2 = lroundf(x2 - ox), cy2 = lroundf(y2 - oy), dx2 = lroundf(x2 + ox), dy2 = lroundf(y2 + oy);
+  canvas->fillTriangle(ax, ay, bx, by, cx2, cy2, color);
+  canvas->fillTriangle(ax, ay, cx2, cy2, dx2, dy2, color);
+}
+
 // 左右2つのメーター。左半分が左チャンネル、右半分が右チャンネル
 static void drawMeters(const ScreenData& d) {
   const int R = 150, needleLength = 140;
@@ -339,7 +354,7 @@ static void drawMeters(const ScreenData& d) {
       float pos = i / 50.0f;
       int x, y;
       meterPoint(cx, py, pos, R, x, y);
-      if (i) canvas->drawLine(px, py0, x, y, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+      if (i) drawThickLine(px, py0, x, y, 4.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
       px = x;
       py0 = y;
     }
@@ -349,14 +364,14 @@ static void drawMeters(const ScreenData& d) {
       int x1, y1, x2, y2;
       meterPoint(cx, py, pos, R, x1, y1);
       meterPoint(cx, py, pos, R - (i % 2 == 0 ? 16 : 9), x2, y2);
-      canvas->drawLine(x1, y1, x2, y2, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+      drawThickLine(x1, y1, x2, y2, 3.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
     }
     // チャンネル名
     statusFont.draw(canvas, names[ch], cx - 118, py - 16, RGB565_SKYBLUE);
-    // 針（3本の線で太くする）と根元
+    // 針（太さ3px）と根元
     int x, y;
     meterPoint(cx, py, needleShown[ch] / 250.0f, needleLength, x, y);
-    for (int dx = -1; dx <= 1; dx++) canvas->drawLine(cx + dx, py, x + dx, y, RGB565_SKYBLUE);
+    drawThickLine(cx, py, x, y, 3.0f, RGB565_SKYBLUE);
     canvas->fillCircle(cx, py, 5, RGB565_WHITE);
   }
 }
@@ -401,10 +416,10 @@ static void drawSegmentDigit(int x, int y, int w, int h, int t, int digit) {
 
 // 画面いっぱいに HH:MM（時刻が合うまでは --:--）
 static void drawClockFace(const ScreenData& d) {
-  const int w = 96, h = 190, t = 20, gap = 14, colonWidth = 24;
+  const int w = 88, h = 158, t = 18, gap = 14, colonWidth = 24;
   const int total = 4 * w + 4 * gap + colonWidth;
   const int x0 = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
-  const int y0 = 12 + d.shiftY;
+  const int y0 = 6 + SPECTRUM_Y + 2 + d.shiftY;  // 1行目の線の下から、最終行の手前まで
   const bool valid = d.clock.length() == 5;
   auto digitAt = [&](int i) { return valid ? d.clock[i] - '0' : -1; };
 
@@ -425,18 +440,15 @@ static void drawScreen(const ScreenData& d) {
   const int top = 6 + d.shiftY;
 
   canvas->fillScreen(RGB565_BLACK);
-  if (d.mode == MODE_CLOCK) {
-    drawClockFace(d);
-  } else {
-    if (d.mode == MODE_VU) drawMeters(d);
-    else drawSpectrum(d);
+  if (d.mode == MODE_CLOCK) drawClockFace(d);
+  else if (d.mode == MODE_VU) drawMeters(d);
+  else drawSpectrum(d);
 
-    // 1行目：曲名（右端は時刻）
-    int clockWidth = d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
-    titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
-    if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
-    canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
-  }
+  // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
+  int clockWidth = d.mode != MODE_CLOCK && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
+  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
   if (d.overlay) {
@@ -460,7 +472,6 @@ static void drawScreen(const ScreenData& d) {
     }
     return;
   }
-  if (d.mode == MODE_CLOCK) return;  // 時刻モードは、音量などを変えたとき以外は最終行を出さない
   const char* state = "STOPPED";
   uint16_t color = RGB565_LIGHTGREY;
   switch (d.state) {
@@ -543,8 +554,10 @@ static void displayTask(void*) {
       }
       redraw = first || !(d == shown);
 
-      // 変更した設定（表示モード・明るさ）を、操作が落ち着いてから保存する
-      if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS) {
+      // 変更した設定（表示モード・明るさ）を、操作が落ち着いてから保存する。
+      // フラッシュ書き込み中は描画と音声がとぎれるので、再生中は避けて停止・一時停止中に行う
+      if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS &&
+          playerState != PLAYER_PLAYING) {
         displayConfigDirty = false;
         displaySaveConfig();
       }
