@@ -4,8 +4,8 @@
 #define BATTERY_H
 
 // バッテリー電圧の測定（T-Display-S3 AMOLED V1.0 は、バッテリー電圧が 1/2 に分圧されて GPIO4 の ADC に入る）。
-// 電圧を平滑化して、残量（%）と4段階のブロック数を求める。バッテリーが無いとき（電圧が低すぎるとき）は
-// 残量を -1 にして、画面に表示しない。表示用のタスク（core 0）から呼ぶ。
+// 電圧を平滑化して、残量（%）と4段階のブロック数を求める。バッテリーが無くても充電ICから電圧が出るので、
+// バッテリーの有無は判定せず、測った電圧をそのまま表示する。表示用のタスク（core 0）から呼ぶ。
 
 #include <Arduino.h>
 #include "config.h"
@@ -20,25 +20,29 @@ static int batteryReadMv() {
   return (int)(sum / BATTERY_SAMPLES) * 2;
 }
 
-// 一定間隔で測り直し、電圧を平滑化する（急な変化を抑える）
-static void batteryUpdate() {
-  if (batteryMv != 0 && millis() - batteryMeasuredMs < BATTERY_INTERVAL_MS) return;
+// 一定間隔で測り直し、電圧を平滑化して返す（急な変化を抑える）。単位は mV
+static int batteryMilliVolts() {
+  if (batteryMv != 0 && millis() - batteryMeasuredMs < BATTERY_INTERVAL_MS) return batteryMv;
   batteryMeasuredMs = millis();
   int mv = batteryReadMv();
   if (batteryMv == 0) Serial.printf("Battery: %d mV\n", mv);
   batteryMv = batteryMv == 0 ? mv : (batteryMv * 7 + mv) / 8;
   if (batteryMv == 0) batteryMv = 1;  // 測定済みの印（0 は未測定）
+  return batteryMv;
 }
 
-// 残量（0-100）。バッテリーが無いとき（電圧が BATTERY_MIN_VALID_MV 未満）は -1
-static int batteryPercent() {
-  batteryUpdate();
-  if (batteryMv < BATTERY_MIN_VALID_MV) return -1;
-  long p = ((long)batteryMv - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV);
+// 残量（0-100）。BATTERY_EMPTY_MV を 0%、BATTERY_FULL_MV を 100% とする直線換算
+static int batteryPercent(int mv) {
+  long p = ((long)mv - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV);
   return (int)constrain(p, 0L, 100L);
 }
 
-// 残量を4段階のブロック数（0-4）にする。1〜25% が1個、76〜100% が4個
-static int batteryBlocks(int percent) { return percent < 0 ? 0 : (percent + 24) / 25; }
+// 4段階のブロック数（0-4）。BATTERY_BLOCKS_OFF_MV 以下は 0（□□□□）。
+// それより高ければ最低1個で、残量が 1〜25% なら1個、76〜100% なら4個
+static int batteryBlocks(int mv) {
+  if (mv <= BATTERY_BLOCKS_OFF_MV) return 0;
+  int blocks = (batteryPercent(mv) + 24) / 25;
+  return blocks < 1 ? 1 : blocks;
+}
 
 #endif

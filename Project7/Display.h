@@ -153,12 +153,12 @@ struct ScreenData {
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
-  int battery = -1;  // バッテリー残量（0-100）。バッテリーが無いときは -1
+  int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
-           shiftY == o.shiftY && battery == o.battery;
+           shiftY == o.shiftY && batteryCv == o.batteryCv;
   }
 };
 
@@ -248,7 +248,7 @@ static void collectScreenData(ScreenData& d) {
     d.clock = "";
   }
   d.mode = displayMode;
-  d.battery = batteryPercent();
+  d.batteryCv = (batteryMilliVolts() + 5) / 10;
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -560,28 +560,10 @@ static void drawScreen(const ScreenData& d) {
   else if (d.mode == MODE_VU) drawMeters(d);
   else drawSpectrum(d);
 
-  // 1行目：曲名。右側に、バッテリー残量（「100%」と4段階のブロック）と時刻を並べる
-  // （時刻モードでは大きな時刻があるので、右上の時刻は出さない。バッテリーが無いときは残量も出さない）
-  int edge = right;  // 右側に並べたものの左端
-  if (d.mode != MODE_CLOCK && d.clock.length()) {
-    titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
-    edge = right - titleFont.width(d.clock) - 16;
-  }
-  if (d.battery >= 0) {
-    const uint16_t color = d.battery <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
-    const int blockW = 8, blockH = 14, blockGap = 3, blockCount = 4;
-    const int blocksX = edge - (blockCount * blockW + (blockCount - 1) * blockGap);
-    const int lit = batteryBlocks(d.battery);
-    for (int i = 0; i < blockCount; i++) {
-      const int x = blocksX + i * (blockW + blockGap);
-      if (i < lit) canvas->fillRect(x, top + 6, blockW, blockH, color);
-      else canvas->drawRect(x, top + 6, blockW, blockH, RGB565_DARKGREY);
-    }
-    const String percent = String(d.battery) + "%";
-    titleFont.draw(canvas, percent, blocksX - 8 - titleFont.width(percent), top, color);
-    edge = blocksX - 8 - titleFont.width("100%") - 16;  // 桁数が変わっても曲名の幅を変えない
-  }
-  titleFont.drawWrapped(canvas, d.title, left, top, edge - left, 1, 0, RGB565_WHITE);
+  // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
+  int clockWidth = d.mode != MODE_CLOCK && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
@@ -616,10 +598,40 @@ static void drawScreen(const ScreenData& d) {
     case PLAYER_ERROR: state = "ERROR"; color = RGB565_RED; break;
     default: break;
   }
+  const int center = (left + right) / 2;
   statusFont.draw(canvas, state, left, top + STATUS_Y, color);
-  statusFont.draw(canvas, d.source, left + (right - left - statusFont.width(d.source)) / 2, top + STATUS_Y,
-                  d.sourceColor);
   statusFont.draw(canvas, d.ip, right - statusFont.width(d.ip), top + STATUS_Y, d.ipColor);
+
+  // バッテリー：「BAT:4.30V  100%  ■■■■」（□は消えているブロック）。画面中央付近から並べる。
+  // IPアドレスと重なるときは、その分だけ左へ寄せる
+  {
+    const int mv = d.batteryCv * 10;
+    const int percent = batteryPercent(mv);
+    const int lit = batteryBlocks(mv);
+    const uint16_t batColor = percent <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
+    char volts[16];
+    snprintf(volts, sizeof(volts), "BAT:%d.%02dV", d.batteryCv / 100, d.batteryCv % 100);
+    const String percentText = String(percent) + "%";
+    const int blockW = 9, blockH = 12, blockGap = 3, blockCount = 4, gap = 10;
+    const int voltsSlot = statusFont.width("BAT:4.30V");  // 桁が変わっても位置を動かさない
+    const int percentSlot = statusFont.width("100%");
+    const int groupW = voltsSlot + gap + percentSlot + gap + blockCount * blockW + (blockCount - 1) * blockGap;
+    int x = center + 4;  // 画面中央のすぐ右から。IPアドレスが長くて入らないときは、IPアドレスの左に寄せる
+    const int limit = right - statusFont.width(d.ip) - 10;
+    if (x + groupW > limit) x = limit - groupW;
+    // 取得元は、画面中央より左側に間隔をあけて右寄せにする（バッテリーが左へ寄ったときは、その左）
+    const int sourceRight = min(center - 12, x - 14);
+    statusFont.draw(canvas, d.source, sourceRight - statusFont.width(d.source), top + STATUS_Y, d.sourceColor);
+    statusFont.draw(canvas, volts, x, top + STATUS_Y, batColor);
+    x += voltsSlot + gap;
+    statusFont.draw(canvas, percentText, x + percentSlot - statusFont.width(percentText), top + STATUS_Y, batColor);
+    x += percentSlot + gap;
+    for (int i = 0; i < blockCount; i++) {
+      const int bx = x + i * (blockW + blockGap);
+      if (i < lit) canvas->fillRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);
+      else canvas->drawRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);
+    }
+  }
 }
 
 // スペクトラムの行だけを転送する（全画面より短い時間で済む）
