@@ -142,12 +142,11 @@ struct ScreenData {
   int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int mode = MODE_SPECTRUM;
-  bool colon = false;  // 時刻モードのコロンを点灯するか（1秒ごとに点滅）
   int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
-           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && colon == o.colon && shiftX == o.shiftX &&
+           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
            shiftY == o.shiftY;
   }
 };
@@ -234,10 +233,8 @@ static void collectScreenData(ScreenData& d) {
     char buf[8];
     strftime(buf, sizeof(buf), "%H:%M", &t);
     d.clock = buf;
-    d.colon = displayMode == MODE_CLOCK && t.tm_sec % 2 == 0;
   } else {
     d.clock = "";
-    d.colon = false;
   }
   d.mode = displayMode;
 }
@@ -440,7 +437,7 @@ static void drawClockFace(const ScreenData& d) {
   drawSegmentDigit(x0 + w + gap, y0, w, h, t, digitAt(1));
   drawSegmentDigit(colonX + colonWidth + gap, y0, w, h, t, digitAt(3));
   drawSegmentDigit(colonX + colonWidth + gap + w + gap, y0, w, h, t, digitAt(4));
-  const uint16_t colon = d.colon ? SEGMENT_ON : SEGMENT_OFF;
+  const uint16_t colon = SEGMENT_ON;  // コロンは点滅させず常に点灯
   const int dot = t, dotX = colonX + (colonWidth - dot) / 2;
   canvas->fillRect(dotX, y0 + h / 3 - dot / 2, dot, dot, colon);
   canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
@@ -578,20 +575,15 @@ static void displayTask(void*) {
     bool moved = d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
     if (redraw) {
       if (!first && DISPLAY_DEBUG_LOG) {  // 全画面の描き直しの原因（ちらつきの調査用）
-        Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d colon=%d shift=%d\n",
+        Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d shift=%d\n",
                       d.title != shown.title, d.source != shown.source, d.ip != shown.ip, d.clock != shown.clock,
                       (int)shown.state, (int)d.state, d.overlay != shown.overlay || d.value != shown.value,
-                      d.mode != shown.mode, d.colon != shown.colon, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
+                      d.mode != shown.mode, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
       }
-      // 時刻モードでコロンだけが変わるときは、数字の行だけを転送する（全画面転送のちらつきを避ける）
-      ScreenData sameColon = d;
-      sameColon.colon = shown.colon;
-      bool colonOnly = !first && d.mode == MODE_CLOCK && sameColon == shown;
       first = false;
       shown = d;
       drawScreen(shown);
-      if (colonOnly) flushSpectrum();
-      else canvas->flush();
+      canvas->flush();
     } else if (moved) {
       if (shown.mode == MODE_VU) drawMeters(shown);
       else drawSpectrum(shown);
