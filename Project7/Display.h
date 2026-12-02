@@ -152,20 +152,20 @@ const int BLOCK_HEIGHT = 5;                // バーを構成するブロック�
 const int BLOCK_GAP = 3;                    // ブロックの間隔
 const int BLOCK_PITCH = BLOCK_HEIGHT + BLOCK_GAP;
 
-static uint8_t barHeights[SPECTRUM_BANDS];  // 表示中のバーの高さ（画素）
-static uint8_t peakHeights[SPECTRUM_BANDS]; // 最高点の高さ（画素）
-static unsigned long peakMs[SPECTRUM_BANDS];
+static uint8_t barHeights[SPECTRUM_BARS];   // 表示中のバーの高さ（画素）。左のバー、右のバーの順
+static uint8_t peakHeights[SPECTRUM_BARS];  // 最高点の高さ（画素）
+static unsigned long peakMs[SPECTRUM_BARS];
 
 // 新しい波形に合わせてバーと最高点を更新する。変化があれば true
 static bool updateBars() {
-  static float levels[SPECTRUM_BANDS];
+  static float levels[SPECTRUM_BARS];
   static unsigned long lastFreshMs = 0;
   if (spectrumCompute(levels)) lastFreshMs = millis();
   else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
 
   bool changed = false;
   unsigned long now = millis();
-  for (int i = 0; i < SPECTRUM_BANDS; i++) {
+  for (int i = 0; i < SPECTRUM_BARS; i++) {
     int target = (int)(levels[i] * SPECTRUM_HEIGHT);
     int next = max(target, barHeights[i] - 8);  // 上がるときはすぐ、下がるときは少しずつ
     if (next != barHeights[i]) {
@@ -187,16 +187,18 @@ static bool updateBars() {
   return changed;
 }
 
+// 左半分に左チャンネル、右半分に右チャンネルを描く。
 // バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点だけ白いブロックで描く
 static void drawSpectrum(const ScreenData& d) {
-  const int pitch = 42, width = 36;
-  const int left = (DISPLAY_WIDTH - (SPECTRUM_BANDS * pitch - (pitch - width))) / 2 + d.shiftX;
+  const int pitch = 21, width = 17, centerGap = 12;
+  const int total = SPECTRUM_BARS * pitch - (pitch - width) + centerGap;
+  const int left = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
   const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
   const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH - 1;  // 最上段のブロックの位置（領域からはみ出さない）
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
-  for (int i = 0; i < SPECTRUM_BANDS; i++) {
-    int x = left + i * pitch;
+  for (int i = 0; i < SPECTRUM_BARS; i++) {
+    int x = left + i * pitch + (i >= SPECTRUM_BANDS ? centerGap : 0);
     int blocks = min(barHeights[i] / BLOCK_PITCH, maxBlock + 1);
     for (int k = 0; k < blocks; k++) canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_SKYBLUE);
     if (peakHeights[i] > 0) {
@@ -205,7 +207,6 @@ static void drawSpectrum(const ScreenData& d) {
     }
   }
 }
-
 static void drawScreen(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
@@ -311,9 +312,11 @@ static void displayTask(void*) {
       d.shiftX = shift[0];
       d.shiftY = shift[1];
 
-      // 選んだ段階の明るさ。操作が無い間は、それと減光時の明るさのうち暗い方にする
+      // 選んだ段階の明るさ。操作が無いまま DISPLAY_DIM_MS たつと、DISPLAY_DIM_LEVEL 段階の明るさまで下げる
+      // （選んだ段階が DISPLAY_DIM_LEVEL 以下なら減光しない）
       uint8_t chosen = DISPLAY_BRIGHTNESS_LEVELS[level - 1];
-      uint8_t wanted = millis() - displayWakeMs < DISPLAY_DIM_MS ? chosen : min(chosen, DISPLAY_DIM_BRIGHTNESS);
+      bool dimmed = millis() - displayWakeMs >= DISPLAY_DIM_MS && level > DISPLAY_DIM_LEVEL;
+      uint8_t wanted = dimmed ? DISPLAY_BRIGHTNESS_LEVELS[DISPLAY_DIM_LEVEL - 1] : chosen;
       if (wanted != brightness) {
         brightness = wanted;
         displayPanel->setBrightness(brightness);

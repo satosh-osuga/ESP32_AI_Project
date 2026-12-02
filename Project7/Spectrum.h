@@ -15,22 +15,24 @@ const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端
 const float SPECTRUM_TOP_DB = -6.0f;     // バーの上端
 const float SPECTRUM_TILT_DB = 3.0f;     // 音楽は高音ほど弱いので、1kHzを基準に1オクターブごとに持ち上げる
 
+const int SPECTRUM_CHANNELS = 2;                        // 0:左、1:右
+const int SPECTRUM_BARS = SPECTRUM_CHANNELS * SPECTRUM_BANDS;  // 左のバー、右のバーの順
+
 static portMUX_TYPE spectrumMux = portMUX_INITIALIZER_UNLOCKED;
-static int16_t spectrumWave[SPECTRUM_FFT_SIZE];  // 直近の波形（モノラル）。spectrumMuxで保護
+static int16_t spectrumWave[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];  // 直近の波形。spectrumMuxで保護
 static uint32_t spectrumRate = 0;                // spectrumMuxで保護
 static uint32_t spectrumSerial = 0;              // spectrumMuxで保護。波形が更新されるたびに増える
 
-// 再生タスクから呼ぶ：音量を適用する前の波形を渡す
+// 再生タスクから呼ぶ：音量を適用する前の波形を渡す（モノラルは左右とも同じ波形）
 void spectrumFeed(const int16_t* pcm, int samples, int channels, uint32_t rate) {
   int n = min(samples, SPECTRUM_FFT_SIZE);
   const int16_t* src = pcm + (samples - n) * channels;
   portENTER_CRITICAL(&spectrumMux);
-  if (n < SPECTRUM_FFT_SIZE) memmove(spectrumWave, spectrumWave + n, (SPECTRUM_FFT_SIZE - n) * sizeof(int16_t));
-  int16_t* dst = spectrumWave + SPECTRUM_FFT_SIZE - n;
-  if (channels == 2) {
-    for (int i = 0; i < n; i++) dst[i] = (int16_t)(((int32_t)src[2 * i] + src[2 * i + 1]) / 2);
-  } else {
-    memcpy(dst, src, n * sizeof(int16_t));
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    int16_t* wave = spectrumWave[ch];
+    if (n < SPECTRUM_FFT_SIZE) memmove(wave, wave + n, (SPECTRUM_FFT_SIZE - n) * sizeof(int16_t));
+    int16_t* dst = wave + SPECTRUM_FFT_SIZE - n;
+    for (int i = 0; i < n; i++) dst[i] = src[channels == 2 ? 2 * i + ch : i];
   }
   spectrumRate = rate;
   spectrumSerial++;
@@ -86,22 +88,8 @@ static void spectrumFft() {
   }
 }
 
-// 各帯域の大きさ（0〜1）を levels に入れる。前回の呼び出しから新しい波形が無ければ false
-bool spectrumCompute(float levels[SPECTRUM_BANDS]) {
-  static int16_t wave[SPECTRUM_FFT_SIZE];
-  static uint32_t lastSerial = 0;
-  uint32_t rate = 0;
-  bool fresh = false;
-  portENTER_CRITICAL(&spectrumMux);
-  if (spectrumSerial != lastSerial) {
-    lastSerial = spectrumSerial;
-    memcpy(wave, spectrumWave, sizeof(wave));
-    rate = spectrumRate;
-    fresh = true;
-  }
-  portEXIT_CRITICAL(&spectrumMux);
-  if (!fresh || rate == 0) return false;
-
+// 1チャンネル分の波形から、各帯域の大きさ（0〜1）を levels（SPECTRUM_BANDS個）に入れる
+static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels) {
   for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
     spectrumData[2 * i] = wave[i] / 32768.0f * spectrumWindow[i];
     spectrumData[2 * i + 1] = 0.0f;
@@ -128,6 +116,26 @@ bool spectrumCompute(float levels[SPECTRUM_BANDS]) {
     levels[band] = constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f);
     first = end;
   }
+}
+
+// 全バーの大きさ（0〜1）を levels（SPECTRUM_BARS個。左、右の順）に入れる。
+// 前回の呼び出しから新しい波形が無ければ false
+bool spectrumCompute(float* levels) {
+  static int16_t wave[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];
+  static uint32_t lastSerial = 0;
+  uint32_t rate = 0;
+  bool fresh = false;
+  portENTER_CRITICAL(&spectrumMux);
+  if (spectrumSerial != lastSerial) {
+    lastSerial = spectrumSerial;
+    memcpy(wave, spectrumWave, sizeof(wave));
+    rate = spectrumRate;
+    fresh = true;
+  }
+  portEXIT_CRITICAL(&spectrumMux);
+  if (!fresh || rate == 0) return false;
+
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) spectrumAnalyze(wave[ch], rate, levels + ch * SPECTRUM_BANDS);
   return true;
 }
 
