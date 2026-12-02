@@ -304,6 +304,9 @@ static void drawSpectrum(const ScreenData& d) {
 // ---------- VUメーター ----------
 const float METER_SWEEP_DEG = 100.0f;  // 針が振れる角度（中央から左右に半分ずつ）
 const float METER_RED_FROM = 0.8f;     // ここから先は赤
+const float METER_BG_INNER = 0.4f;     // 背景を塗る内側の半径（外側に対する割合）
+const int METER_BG_STEPS = 40;         // 背景の扇を分割する数
+static const uint16_t METER_BG_COLOR = RGB565(255, 176, 0);  // アンバー
 static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（0〜1）
 static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
 
@@ -357,6 +360,16 @@ static void drawMeters(const ScreenData& d) {
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
+    // 背景：内側（半径の40%）から外側までをアンバー色で塗る
+    for (int i = 0; i < METER_BG_STEPS; i++) {
+      int xi1, yi1, xo1, yo1, xi2, yi2, xo2, yo2;
+      meterPoint(cx, py, (float)i / METER_BG_STEPS, R * METER_BG_INNER, xi1, yi1);
+      meterPoint(cx, py, (float)i / METER_BG_STEPS, R, xo1, yo1);
+      meterPoint(cx, py, (float)(i + 1) / METER_BG_STEPS, R * METER_BG_INNER, xi2, yi2);
+      meterPoint(cx, py, (float)(i + 1) / METER_BG_STEPS, R, xo2, yo2);
+      canvas->fillTriangle(xi1, yi1, xo1, yo1, xo2, yo2, METER_BG_COLOR);
+      canvas->fillTriangle(xi1, yi1, xo2, yo2, xi2, yi2, METER_BG_COLOR);
+    }
     // 目盛りの円弧（赤い範囲つき）
     int px = 0, py0 = 0;
     for (int i = 0; i <= 50; i++) {
@@ -373,14 +386,14 @@ static void drawMeters(const ScreenData& d) {
       int x1, y1, x2, y2;
       meterPoint(cx, py, pos, R, x1, y1);
       meterPoint(cx, py, pos, R - (i % 2 == 0 ? 16 : 9), x2, y2);
-      drawThickLine(x1, y1, x2, y2, 3.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_WHITE);
+      drawThickLine(x1, y1, x2, y2, 3.0f, pos > METER_RED_FROM ? RGB565_RED : RGB565_BLACK);  // アンバーの上で見えるよう黒
     }
     // チャンネル名
     statusFont.draw(canvas, names[ch], cx - 118, py - 16, RGB565_SKYBLUE);
     // 針（太さ3px）と根元
     int x, y;
     meterPoint(cx, py, needleShown[ch] / 250.0f, needleLength, x, y);
-    drawThickLine(cx, py, x, y, 3.0f, RGB565_SKYBLUE);
+    drawThickLine(cx, py, x, y, 3.0f, RGB565_BLACK);  // アンバーの上で見えるよう黒
     canvas->fillCircle(cx, py, 5, RGB565_WHITE);
   }
 }
