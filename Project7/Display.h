@@ -10,6 +10,7 @@
 
 #include <WiFi.h>
 #include <Arduino_GFX_Library.h>
+#include <time.h>
 #include "config.h"
 #include "Player.h"
 #include "Spectrum.h"
@@ -58,7 +59,7 @@ static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
 
 // 文字で表示する内容。前回と違うときだけ全画面を描き直す
 struct ScreenData {
-  String title, source, ip;
+  String title, source, ip, clock;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
   int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
@@ -66,7 +67,7 @@ struct ScreenData {
   int shiftX = 0, shiftY = 0;
 
   bool operator==(const ScreenData& o) const {
-    return title == o.title && source == o.source && ip == o.ip && sourceColor == o.sourceColor &&
+    return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && shiftX == o.shiftX &&
            shiftY == o.shiftY;
   }
@@ -144,6 +145,16 @@ static void collectScreenData(ScreenData& d) {
     d.ip = "ERROR (see serial log)";
     d.ipColor = RGB565_ORANGE;
   }
+
+  // 時刻（NTPで同期するまでは空）
+  struct tm t;
+  if (getLocalTime(&t, 0)) {
+    char buf[8];
+    strftime(buf, sizeof(buf), "%H:%M", &t);
+    d.clock = buf;
+  } else {
+    d.clock = "";
+  }
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -215,8 +226,10 @@ static void drawScreen(const ScreenData& d) {
   canvas->fillScreen(RGB565_BLACK);
   drawSpectrum(d);
 
-  // 1行目：曲名
-  titleFont.drawWrapped(canvas, d.title, left, top, right - left, 1, 0, RGB565_WHITE);
+  // 1行目：曲名（右端は時刻）
+  int clockWidth = d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
