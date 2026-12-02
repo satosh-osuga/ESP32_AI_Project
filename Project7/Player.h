@@ -54,6 +54,15 @@ static uint32_t listVersion = 0;                       // playerMutexで保護�
 static portMUX_TYPE folderMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile int reqFolder = -1;                    // 選択されたフォルダー（-1なし）。folderMuxで保護
 static volatile int reqFolderStep = 0;                 // 前後のフォルダーへの移動量。folderMuxで保護
+// 再生モード（曲が終わったとき・次へ/前へ のときの動き）
+enum PlayMode : uint8_t {
+  PLAYMODE_NORMAL = 0,         // 全曲を順番に（末尾の次は先頭）
+  PLAYMODE_FOLDER_REPEAT = 1,  // いまのフォルダーの中で繰り返す
+  PLAYMODE_FOLDER_RANDOM = 2,  // いまのフォルダーの中でランダムに
+  PLAYMODE_ONE_REPEAT = 3,     // 1曲を繰り返す（次へ/前へ を押すと、その曲へ移って繰り返す）
+  PLAYMODE_COUNT = 4
+};
+static volatile uint8_t playerMode = PLAYMODE_NORMAL;
 static volatile int reqTrack = -1;                     // 選択された曲の位置（-1なし）。folderMuxで保護
 
 static volatile PlayerState playerState = PLAYER_IDLE;
@@ -331,6 +340,10 @@ void playerTogglePause() {
   portEXIT_CRITICAL(&pauseMux);
 }
 void playerSetVolume(int v) { playerVolume = constrain(v, 0, 100); }
+// 再生モード：指定した番号にする。範囲外なら次のモードへ（通常 → フォルダーリピート → フォルダーランダム → 1曲リピート → 通常）
+void playerSetMode(int mode) {
+  playerMode = (mode >= 0 && mode < PLAYMODE_COUNT) ? (uint8_t)mode : (uint8_t)((playerMode + 1) % PLAYMODE_COUNT);
+}
 
 // フォルダー操作：移動先の先頭の曲から再生する（一時停止中なら再開する）
 static void playerResume() {
@@ -403,6 +416,7 @@ String playerStatusJson() {
   s += ",\"channels\":" + String(playerChannels);
   s += ",\"folder\":" + String(folder);
   s += ",\"list_ver\":" + String((unsigned long)version);
+  s += ",\"mode\":" + String(playerMode);
   s += ",\"volume\":" + String(playerVolume) + "}";
   return s;
 }
@@ -663,6 +677,7 @@ static bool playTrack(const String& track, bool fromNas) {
 // 再生タスク：プレイリストを順に再生し、末尾まで来たら先頭に戻る
 static void playerTask(void*) {
   int cur = -1;
+  bool lastPlayOk = true;  // 直前の曲を再生できたか（失敗した曲を1曲リピートで繰り返さないため）
   for (;;) {
     if (WiFi.status() != WL_CONNECTED) {
       nasDisconnect();
@@ -705,10 +720,28 @@ static void playerTask(void*) {
       } else if (hasSelected || step != 0) {  // フォルダー移動：移動先の先頭の曲
         int base = hasSelected ? selected : max(folderOf(cur), 0);
         idx = folders[((base + step) % nf + nf) % nf].start;
-      } else if (reqPrev) {
-        idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
       } else {
-        idx = (cur + 1) % n;
+        // 次の曲：再生モードに応じて決める。曲が終わったとき（手動でないとき）の1曲リピートは同じ曲
+        const bool manualNext = reqNext, manualPrev = reqPrev;
+        const uint8_t mode = playerMode;
+        const int f = folderOf(cur);
+        if (mode == PLAYMODE_ONE_REPEAT && !manualNext && !manualPrev && lastPlayOk && cur >= 0 && cur < n) {
+          idx = cur;
+        } else if (f >= 0 && (mode == PLAYMODE_FOLDER_REPEAT || mode == PLAYMODE_FOLDER_RANDOM)) {
+          const int start = folders[f].start, cnt = folders[f].count, off = cur - start;
+          if (mode == PLAYMODE_FOLDER_RANDOM && cnt > 1) {  // いまの曲以外から選ぶ
+            int r = (int)(esp_random() % (uint32_t)(cnt - 1));
+            idx = start + (r >= off ? r + 1 : r);
+          } else if (manualPrev) {
+            idx = start + (off - 1 + cnt) % cnt;
+          } else {
+            idx = start + (off + 1) % cnt;
+          }
+        } else if (manualPrev) {
+          idx = (cur <= 0 || cur > n) ? n - 1 : cur - 1;
+        } else {
+          idx = (cur + 1) % n;
+        }
       }
       url = playlist[idx];
     }
@@ -729,6 +762,7 @@ static void playerTask(void*) {
     displayTrackGap();  // 曲のつなぎ目は音が途切れても目立たないので、ここで設定を書き込む
     playerState = PLAYER_CONNECTING;
     bool ok = playTrack(url, nasMode);
+    lastPlayOk = ok;
     if (!ok) {
       playerState = PLAYER_ERROR;
       Serial.printf("Playback failed: %s\n", url.c_str());

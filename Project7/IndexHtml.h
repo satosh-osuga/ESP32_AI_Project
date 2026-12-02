@@ -123,7 +123,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
   <div class="info">
     <div id="title">-</div>
     <div id="sub"></div>
-    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span></div>
+    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span><span id="modeTxt">-</span></div>
   </div>
   <div id="err" role="alert"></div>
 
@@ -131,6 +131,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <button class="side" onclick="api('/api/prev')" aria-label="前の曲"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
     <button id="play" onclick="api('/api/pause')" aria-label="再生/一時停止"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
     <button class="side" onclick="api('/api/next')" aria-label="次の曲"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    <button class="side" id="mode" onclick="api('/api/mode')" aria-label="再生モード"><svg id="modeIcon" viewBox="0 0 24 24"></svg></button>
   </div>
 
   <div class="vol">
@@ -162,7 +163,14 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const STATES = {idle:'停止中', connecting:'接続中', buffering:'読み込み中', playing:'再生中', paused:'一時停止', error:'エラー'};
+// 再生モード（ボタンを押すたびに切り替わる）：名前とアイコン
+const MODES = [
+  {name: '通常', icon: '<path d="M4 11h12.17l-3.58-3.59L14 6l6 6-6 6-1.41-1.41L16.17 13H4z"/>'},
+  {name: 'フォルダーリピート', icon: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/><path d="M9 9.5h2.3l.9 1H15v3.8H9z"/>'},
+  {name: 'フォルダーランダム', icon: '<g transform="translate(-1 -1) scale(.86)"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></g><path d="M13 16.2h3l1 1.1h4.6V22H13z"/>'},
+  {name: '1曲リピート', icon: '<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/>'}
+];
+const STATES ={idle:'停止中', connecting:'接続中', buffering:'読み込み中', playing:'再生中', paused:'一時停止', error:'エラー'};
 let dragging = false;
 
 function setVolume(v) {
@@ -315,7 +323,11 @@ function show(d) {
 
   $('state').textContent = STATES[p.state] || p.state;
   $('track').textContent = p.index + ' / ' + p.count;
-  $('fmt').textContent = p.rate ? p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
+  const mode = MODES[p.mode] || MODES[0];
+  $('modeIcon').innerHTML = mode.icon;
+  $('mode').title = '再生モード：' + mode.name + '（押すと切り替え）';
+  $('modeTxt').textContent = mode.name;
+  $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
 
   if (p.nas == 'ok') badge('ok', 'NAS');
   else if (p.nas == 'error') badge('ng', 'NAS再試行 ' + p.nas_failures + '回');

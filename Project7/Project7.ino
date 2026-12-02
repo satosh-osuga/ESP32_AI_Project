@@ -203,6 +203,12 @@ void handleTrack() {
   if (server.hasArg("i")) playerSelectTrack(server.arg("i").toInt());
   sendStatus();
 }
+// "/api/mode" : 再生モードを次へ、"/api/mode?v=0-3" : 指定（0:通常 1:フォルダーリピート 2:フォルダーランダム 3:1曲リピート）
+void handleMode() {
+  displayWake();
+  playerSetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
+  sendStatus();
+}
 void handleVolume() {
   displayWake();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
@@ -225,6 +231,7 @@ void startWebServer() {
   server.on("/api/rescan", HTTP_GET, handleRescan);
   server.on("/api/folders", HTTP_GET, handleFolders);
   server.on("/api/folder", HTTP_GET, handleFolder);
+  server.on("/api/mode", HTTP_GET, handleMode);
   server.on("/api/tracks", HTTP_GET, handleTracks);
   server.on("/api/track", HTTP_GET, handleTrack);
   server.on("/api/prevfolder", HTTP_GET, handlePrevFolder);
