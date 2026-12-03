@@ -184,15 +184,14 @@ code{font-family:Consolas,monospace}
 </table></div>
 
 <h2 id="sample">Project7 の表示例</h2>
-<p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで再生中の画面です（2026-12-02 撮影、リポジトリの内容ではなく実機の写真）。1行目に曲名と時刻、中央に左右のスペクトラム（左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）、最終行に再生状態・取得元・IPアドレスが表示されています。</p>
-<p>〔更新〕最終行には、その後バッテリーの表示（<code>BAT:100% □□■■</code> の形式。残量と、右側から点灯する4段階のブロック。20% 以下は赤）を追加しました。下の写真は、この表示を追加する前に撮影したものなので、最終行にバッテリーは写っていません。</p>
-<p>BOOT ボタンを0.7秒以上押し続けると（または Web 画面のディスプレイモードのボタンを押すと）、表示モードが「スペクトラム → VUメーター → 時刻」の順に切り替わります。下の写真は、スペクトラム以外の2つのモードと、スペクトラムの別の場面です（2026-12-02 17時台に撮影。画面の部分だけを切り出して、向きと傾きを直してあります）。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.25.34.jpg" alt="スペクトラム表示"><figcaption>スペクトラム（左右12本ずつ、白いブロックは最高点）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.25.37.jpg" alt="スペクトラム表示（別の場面）"><figcaption>スペクトラム（別の場面）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.29.jpg" alt="VUメーター表示（一時停止中）"><figcaption>VUメーター（一時停止中。古いメーター風の文字盤を左右に2つ。針は左端の -20 に戻り、0 VU から右は赤。文字盤に見える赤い点線の輪や薄い角の線は、撮影時のレンズの反射で、画面の表示ではありません）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.43.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。針が音に合わせて動いている途中で撮ったので、針が薄く二重に写っています）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.49.jpg" alt="VUメーター表示（再生中、別の場面）"><figcaption>VUメーター（再生中、別の場面）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.23.29.jpg" alt="時刻表示"><figcaption>時刻（大型の7セグメント風。消灯したセグメントは濃いグレー）</figcaption></figure>
+<p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで動かしている画面の写真です（2026-12-03 撮影。画面の部分だけを切り出して傾きを直してあります。文字の下に薄く二重に見えるのは撮影時の映り込みです）。1行目に曲名と時刻、最終行に再生状態・取得元・バッテリー・IPアドレスが表示されます。中央は表示モードで切り替わります。</p>
+<p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤）。写真は残量が 97〜100% のときのもので、ブロックは4つとも点灯しています。</p>
+<p>表示モードは、BOOT ボタンを0.7秒以上押し続けるか、Web 画面のディスプレイモードのボタンを押すと「スペクトラム → VUメーター → 時刻」の順に切り替わります。</p>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.37.33.jpg" alt="スペクトラム表示"><figcaption>スペクトラム（左右12本ずつ。左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.00.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.43.29.jpg" alt="VUメーター表示（一時停止中）"><figcaption>VUメーター（一時停止中。針は左端の -20 に戻り、最終行は PAUSED）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.53.jpg" alt="時刻表示"><figcaption>時刻（大型の7セグメント風。消灯したセグメントは暗い色。1行目の右上の時刻は出さない）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" alt="画面の明るさの調整表示"><figcaption>画面の明るさの調整（BOOT ボタンを短く押すと、最終行が3秒間 <code>LIGHT n/6</code> と段階のバーに替わる）</figcaption></figure>
 
 <h2 id="src">資料一覧</h2>
 <ul>
@@ -201,7 +200,7 @@ code{font-family:Consolas,monospace}
 <li><a href="T-DisplayS3-AMOLED/image3.jpg">部品側の写真</a></li>
 <li><a href="T-DisplayS3-AMOLED/image4.jpg">ピン配置図</a></li>
 <li><a href="T-DisplayS3-AMOLED/image5.jpg">各方向の外観</a></li>
-<li>Project7 の表示例：<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.25.34.jpg">スペクトラム</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.29.jpg">VUメーター（停止中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.43.jpg">VUメーター（再生中1）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.59.49.jpg">VUメーター（再生中2）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-02 17.23.29.jpg">時刻</a></li>
+<li>Project7 の表示例：<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.37.33.jpg">スペクトラム</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.00.jpg">VUメーター（再生中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.43.29.jpg">VUメーター（停止中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.53.jpg">時刻</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg">明るさの調整</a></li>
 <li><a href="https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Display-S3-AMOLED/main/schematic/T-DISPLAY-S3-AMOLED.pdf">回路図（LILYGO、PDF）</a></li>
 <li><a href="https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series">LilyGo-AMOLED-Series（README）</a></li>
 </ul>
