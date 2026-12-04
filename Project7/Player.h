@@ -88,6 +88,18 @@ static unsigned long lastPlaylistCheckMs = 0;
 
 const int PLAYLIST_MAX_ENTRIES = 100;                  // playlist.txt の最大行数
 
+// ========== スリープをまたぐ引き継ぎ ==========
+// 音量・再生モード・再生中の曲は、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
+// 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ
+struct SleepResume {
+  bool valid;
+  uint8_t volume;
+  uint8_t mode;
+  char track[512];  // 再生中の曲（NASのパスまたはURL）。長すぎる場合は空
+};
+static RTC_DATA_ATTR SleepResume sleepResume;
+static String resumeTrack;  // 復帰後、一覧を読み込んだら再生する曲（起動後は再生タスクだけが書き換える）
+
 // ========== プレイリストファイル ==========
 // プレイリストの雛形（無いときだけ作成）
 bool ensurePlaylistFile() {
@@ -371,6 +383,30 @@ void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフ�
   reqFolderStep = reqFolderStep + step;
   portEXIT_CRITICAL(&folderMux);
   playerResume();
+}
+
+// スリープの直前に呼ぶ：復帰後に引き継ぐ内容を保存する
+void playerSaveForSleep() {
+  if (!playerMutex) return;
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  // まだ曲を選んでいなければ（復帰直後にまたスリープした場合など）、引き継ぎ待ちの曲を残す
+  const String track = currentUrl.length() ? currentUrl : resumeTrack;
+  xSemaphoreGive(playerMutex);
+  sleepResume.volume = playerVolume;
+  sleepResume.mode = playerMode;
+  strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
+  sleepResume.valid = true;
+}
+
+// 起動時に呼ぶ（画面と再生タスクの起動前）：スリープからの復帰なら、保存した内容に戻す
+void playerRestoreAfterSleep() {
+  if (!sleepResume.valid) return;
+  sleepResume.valid = false;
+  playerSetVolume(sleepResume.volume);
+  playerSetMode(sleepResume.mode);
+  resumeTrack = sleepResume.track;
+  Serial.printf("Resumed after sleep: volume %u, mode %u, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
+                resumeTrack.c_str());
 }
 
 static const char* stateName(PlayerState s) {
@@ -742,6 +778,14 @@ static void playerTask(void*) {
         } else {
           idx = (cur + 1) % n;
         }
+      }
+      // スリープからの復帰後、最初に一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する
+      if (resumeTrack.length()) {
+        if (track < 0 && !hasSelected && step == 0) {
+          auto it = std::find(playlist.begin(), playlist.end(), resumeTrack);
+          if (it != playlist.end()) idx = it - playlist.begin();
+        }
+        resumeTrack = "";
       }
       url = playlist[idx];
     }

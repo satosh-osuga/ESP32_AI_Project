@@ -4,7 +4,7 @@
 #define SLEEP_H
 
 // スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押しで入り、同じスイッチを押すと復帰する。
-// 復帰は再起動と同じで、setup() から始まる。
+// 復帰は再起動と同じで、setup() から始まる（音量・再生モード・再生中の曲は Player.h で引き継ぐ）。
 // Buttons.h の後に include する。
 
 #include <WiFi.h>
@@ -30,6 +30,7 @@ void enterSleep() {
   displaySleep();
   digitalWrite(WIFI_LED_PIN, LOW);
   delay(300);            // 再生タスクが止まるのを待つ
+  playerSaveForSleep();  // 音量・再生モード・曲を引き継ぐ（WiFiを切る前に。切ると曲が切り替わることがある）
   displaySaveIfDirty();  // 未保存の表示設定を書き込む
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
