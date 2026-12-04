@@ -128,6 +128,15 @@ void displaySetStatus(NetState net) {
   displayNet = net;
 }
 
+static volatile bool displaySleepRequested = false;
+static volatile bool displayAsleep = false;
+
+// 画面を消してパネルをスリープさせる。パネルを操作するのは描画タスクなので、依頼して完了を待つ
+void displaySleep() {
+  displaySleepRequested = true;
+  for (int i = 0; i < 100 && !displayAsleep; i++) delay(10);
+}
+
 static Arduino_DataBus* displayBus = nullptr;
 static Arduino_RM67162* displayPanel = nullptr;
 const int DISPLAY_WIDTH = 536;
@@ -667,6 +676,12 @@ static void displayTask(void*) {
   unsigned long lastPollMs = 0;
   TickType_t frameStart = xTaskGetTickCount();
   for (;;) {
+    if (displaySleepRequested) {  // 画面を消して、このタスクはここで止まる
+      displayPanel->setBrightness(0);
+      displayPanel->displayOff();
+      displayAsleep = true;
+      vTaskSuspend(nullptr);
+    }
     bool redraw = false;
     ScreenData d = shown;
     if (first || millis() - lastPollMs >= DISPLAY_POLL_MS) {

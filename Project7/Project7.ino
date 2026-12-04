@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "Display.h"
 #include "Buttons.h"
+#include "Sleep.h"
 #include "IndexHtml.h"
 
 // ========== 状態 ==========
@@ -387,6 +388,13 @@ void setup() {
 
 // メインループ
 void loop() {
+  if (buttonSleepRequested) {
+    if (wasActive || session.active()) {  // SFTPの接続中なら、開いているファイルを閉じる
+      session.end();
+      sftpReset();
+    }
+    enterSleep();
+  }
   updateStatus();
   if (fatalError) {
     delay(10);

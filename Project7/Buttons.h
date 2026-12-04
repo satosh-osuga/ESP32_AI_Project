@@ -3,11 +3,13 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
-// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・画面の明るさ
+// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・
+// 画面モード（長押しでスリープ）・画面輝度
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
 
+#include <driver/rtc_io.h>
 #include "config.h"
 #include "Player.h"
 #include "Display.h"
@@ -34,11 +36,13 @@ static Button buttons[] = {
   { SW_PREV_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_NEXT_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_ONBOARD_PLAY_PIN, false, false, false, false, 0, 0 },
-  { SW_ONBOARD_BRIGHTNESS_PIN, false, false, false, false, 0, 0, true },  // 短押し:明るさ、長押し:表示モード
+  { SW_MODE_PIN, false, false, false, false, 0, 0, true },  // 短押し:表示モード、長押し:スリープ
+  { SW_BRIGHTNESS_PIN, false, false, false, false, 0, 0 },
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 static TaskHandle_t buttonTaskHandle = nullptr;
+static volatile bool buttonSleepRequested = false;  // スリープの指示（実行はメインループ）
 
 // 割り込みハンドラ：どのボタンが変化したかをビットでタスクに通知するだけ
 static void IRAM_ATTR buttonIsr(void* arg) {
@@ -50,7 +54,12 @@ static void IRAM_ATTR buttonIsr(void* arg) {
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
   displayWake();
-  if (pin == SW_ONBOARD_BRIGHTNESS_PIN) {  // 短押し
+  if (pin == SW_MODE_PIN) {  // 短押し
+    displayCycleMode();
+    Serial.printf("SW: display mode %d\n", (int)displayMode);
+    return;
+  }
+  if (pin == SW_BRIGHTNESS_PIN) {
     displayCycleBrightness();
     Serial.printf("SW: brightness level %d\n", (int)displayLevel);
     return;
@@ -69,11 +78,10 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
-// 長押しされたときの処理（BOOTボタン：表示モードの切り替え）
+// 長押しされたときの処理（長押しを区別するのは画面モード切替スイッチだけ：スリープ）
 static void onLongPress(uint8_t pin) {
-  displayWake();
-  displayCycleMode();
-  Serial.printf("SW: display mode %d\n", (int)displayMode);
+  buttonSleepRequested = true;
+  Serial.println("SW: sleep");
 }
 
 // 安定時間が経過したボタンの状態確定と、長押しの連続入力を処理する
@@ -142,7 +150,9 @@ static void buttonTask(void*) {
 }
 
 // ピン・タスク・割り込みを設定する。起動時点で押されているボタンは、一度離すまで反応しない
+// （スリープから復帰するときに押したままでも、モード切替や再スリープにはならない）
 bool buttonsInit() {
+  rtc_gpio_deinit((gpio_num_t)SW_MODE_PIN);  // スリープ復帰に使った設定を解除して、通常のGPIOに戻す
   for (Button& b : buttons) pinMode(b.pin, INPUT_PULLUP);
   delay(5);  // プルアップで電位が安定するのを待つ
   for (Button& b : buttons) {
