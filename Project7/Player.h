@@ -73,6 +73,7 @@ static volatile bool reqPrev = false;
 static volatile bool playerPaused = false;
 static volatile uint8_t playerVolume = DEFAULT_VOLUME;
 static volatile uint32_t playerRate = 0;
+static volatile uint32_t playerBitrate = 0;  // 再生中の曲の平均ビットレート（kbps）
 static volatile uint8_t playerChannels = 0;
 
 static volatile bool nasMode = false;                  // true: NAS、false: playlist.txt
@@ -614,8 +615,10 @@ static bool decodeStream(AudioSource& src) {
   bool ok = true;
   unsigned long lastDataMs = millis();
   playerRate = 0;
+  playerBitrate = 0;
   playerChannels = 0;
   playerState = PLAYER_BUFFERING;
+  uint64_t bitrateSum = 0, bitrateSamples = 0;  // 平均ビットレートの計算用（VBRはフレームごとに変わる）
 
   for (;;) {
     if (abortRequested()) break;
@@ -696,6 +699,9 @@ static bool decodeStream(AudioSource& src) {
     if (!setI2sRate(info.hz)) { ok = false; break; }
     playerRate = info.hz;
     playerChannels = info.channels;
+    bitrateSum += (uint64_t)info.bitrate_kbps * samples;
+    bitrateSamples += samples;
+    playerBitrate = (uint32_t)((bitrateSum + bitrateSamples / 2) / bitrateSamples);
     playerState = PLAYER_PLAYING;
 
     // 画面のスペクトラム用（音量を下げても表示が小さくならないよう、適用前に渡す）

@@ -180,11 +180,12 @@ struct ScreenData {
   int shiftX = 0, shiftY = 0;
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
   int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
+  uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
-           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash;
+           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps;
   }
 };
 
@@ -231,6 +232,8 @@ static void collectScreenData(ScreenData& d) {
     else d.title = "No track";
   }
   d.state = playerState;
+  d.rate = playerRate;
+  d.kbps = playerBitrate;
 
   if (playerNasNoSource()) {
     d.source = "NAS: NO SOURCE";
@@ -360,7 +363,6 @@ static const uint16_t METER_RED = RGB565(200, 40, 24);         // 赤い範囲
 static const uint16_t METER_FRAME = RGB565(96, 70, 28);        // 文字盤の枠
 static const uint16_t METER_DOME_RING = RGB565(150, 120, 60);  // 台座の縁
 static const uint16_t METER_DOME = RGB565(36, 34, 32);         // 台座
-static const char* const METER_LOGO = "TRIO";                   // 台座に入れる文字
 static const uint16_t METER_LOGO_COLOR = RGB565_WHITE;           // 文字色は白
 static const uint16_t METER_LOGO_EDGE = RGB565(139, 0, 0);       // 文字のフチ（濃い赤）
 const int METER_BASE_H = 26;           // 台座（台形）の高さ
@@ -520,8 +522,11 @@ static void drawMeters(const ScreenData& d) {
     canvas->fillTriangle(cx - bottomHalf, baseBottom, cx + bottomHalf, baseBottom, cx - topHalf, baseTop, METER_DOME);
     canvas->fillTriangle(cx + bottomHalf, baseBottom, cx + topHalf, baseTop, cx - topHalf, baseTop, METER_DOME);
     canvas->drawLine(cx - topHalf, baseTop, cx + topHalf, baseTop, METER_DOME_RING);
-    // 台座の中央にロゴ（白い文字にフチを付ける）
-    statusFont.drawOutlined(canvas, METER_LOGO, cx - statusFont.width(METER_LOGO) / 2,
+    // 台座の中央に、左はサンプリングレート、右はビットレート（白い文字にフチを付ける。再生前は --）
+    String info;
+    if (ch == 0) info = (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz";
+    else info = (d.kbps ? String(d.kbps) : String("--")) + "kbps";
+    statusFont.drawOutlined(canvas, info, cx - statusFont.width(info) / 2,
                             baseTop + (METER_BASE_H - statusFont.height()) / 2 + 1, METER_LOGO_COLOR, METER_LOGO_EDGE);
   }
 }
@@ -610,9 +615,11 @@ static void drawSplash(const ScreenData& d) {
   const String name = "TRIO";
   const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);
-  canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
-  popupFont.drawOutlined(canvas, name, x + (w - popupFont.width(name)) / 2, y + 28, RGB565_WHITE, RGB565(255, 215, 0));  // 金色の1pxのフチ
-  statusFont.draw(canvas, message, x + (w - statusFont.width(message)) / 2, y + 80, RGB565_SKYBLUE);
+  // 面の色はVUメーターの文字盤と同じ（上下の濃淡を、枠の高さに合わせる）
+  auto faceAt = [&](int row) { return meterFaceColor(row * (METER_PANEL_H - 1) / (h - 1)); };
+  for (int row = border; row < h - border; row++) canvas->drawFastHLine(x + border, y + row, w - border * 2, faceAt(row));
+  popupFont.drawOutlined(canvas, name, x + (w - popupFont.width(name)) / 2, y + 28, RGB565_BLACK, METER_LOGO_EDGE);  // 黒い文字に、濃い赤の1pxのフチ
+  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 80, METER_INK, faceAt(90));
 }
 
 static void drawScreen(const ScreenData& d) {
@@ -711,7 +718,7 @@ static void drawSleepPopup() {
   const String text = "Sleep";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);  // 青い枠線
   canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
-  popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2, RGB565_WHITE);
+  popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2 + 4, RGB565_WHITE);
 }
 
 static void displayTask(void*) {
