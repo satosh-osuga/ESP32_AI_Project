@@ -671,11 +671,11 @@ static void flushSpectrum() {
 
 // 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
 static void drawSleepPopup() {
-  const int w = 200, h = 80, radius = 12, border = 4;
+  const int w = 200, h = 80, border = 2;
   const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
   const String text = "Sleep";
-  canvas->fillRoundRect(x, y, w, h, radius, RGB565_BLUE);  // 青い枠線
-  canvas->fillRoundRect(x + border, y + border, w - border * 2, h - border * 2, radius - border, RGB565_BLACK);
+  canvas->fillRect(x, y, w, h, RGB565_BLUE);  // 青い枠線
+  canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
   popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2, RGB565_WHITE);
 }
 
