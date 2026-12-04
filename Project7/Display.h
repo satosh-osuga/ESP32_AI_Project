@@ -611,7 +611,7 @@ static void drawSplash(const ScreenData& d) {
   const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);
   canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
-  popupFont.draw(canvas, name, x + (w - popupFont.width(name)) / 2, y + 24, RGB565_WHITE);
+  popupFont.drawOutlined(canvas, name, x + (w - popupFont.width(name)) / 2, y + 28, RGB565_WHITE, RGB565(255, 215, 0));  // 金色の1pxのフチ
   statusFont.draw(canvas, message, x + (w - statusFont.width(message)) / 2, y + 80, RGB565_SKYBLUE);
 }
 
