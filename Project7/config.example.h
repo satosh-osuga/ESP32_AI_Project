@@ -89,8 +89,7 @@ const unsigned long BATTERY_INTERVAL_MS = 10000;       // 測り直す間隔
 const int BATTERY_LOW_PERCENT = 20;                    // これ以下は赤で表示
 
 // ========== 本体の緑色LED（HIGHで点灯） ==========
-const int PLAY_LED_PIN = 38;                           // 音楽再生中に点滅
-const unsigned long LED_BLINK_INTERVAL_MS = 500;       // 点滅間隔
+const int WIFI_LED_PIN = 38;                           // WiFi未接続の間は点灯、接続できたら消灯
 
 // ========== 操作スイッチ（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
 const uint8_t SW_VOL_DOWN_PIN = 40;               // 音量下げ

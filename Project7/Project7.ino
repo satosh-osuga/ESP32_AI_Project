@@ -81,15 +81,14 @@ void loadIpConfig() {
 }
 
 // ========== 状態表示 ==========
-// 画面に通信状態を渡し、本体の緑色LEDを再生中に点滅させる
+// 画面に通信状態を渡し、本体の緑色LEDをWiFi未接続の間だけ点灯する
 void updateStatus() {
   NetState net = fatalError ? NET_FATAL
                  : wifiPhase == WIFI_PHASE_CONNECTED ? NET_CONNECTED
                  : wifiPhase == WIFI_PHASE_FAILED ? NET_FAILED
                  : NET_CONNECTING;
   displaySetStatus(net);
-  bool blinkOn = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
-  digitalWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING && blinkOn ? HIGH : LOW);
+  digitalWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? LOW : HIGH);
 }
 
 // ========== 時刻同期（NTP） ==========
@@ -343,8 +342,8 @@ void handleSftp() {
 // 初期化：FATFS・設定ファイル・index.html・SSH・WiFi
 void setup() {
   Serial.begin(SERIAL_BAUDRATE);
-  pinMode(PLAY_LED_PIN, OUTPUT);
-  digitalWrite(PLAY_LED_PIN, LOW);
+  pinMode(WIFI_LED_PIN, OUTPUT);
+  digitalWrite(WIFI_LED_PIN, HIGH);  // 起動時から点灯し、WiFiに接続できたら消す
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
   if (!displayInit()) Serial.println("Display initialization failed");
