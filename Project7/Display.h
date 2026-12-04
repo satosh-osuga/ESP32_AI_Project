@@ -669,13 +669,14 @@ static void flushSpectrum() {
 
 // 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
 static void drawSleepPopup() {
-  const int w = 220, h = 90, radius = 10;
+  const int w = 320, h = 130, radius = 16, border = 4;
+  const int scale = 3;  // 文字の拡大率
   const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
   const String text = "Sleep";
-  canvas->fillRoundRect(x, y, w, h, radius, RGB565_BLACK);
-  canvas->drawRoundRect(x, y, w, h, radius, RGB565_SKYBLUE);
-  canvas->drawRoundRect(x + 1, y + 1, w - 2, h - 2, radius - 1, RGB565_SKYBLUE);
-  titleFont.draw(canvas, text, x + (w - titleFont.width(text)) / 2, y + (h - titleFont.height()) / 2, RGB565_WHITE);
+  canvas->fillRoundRect(x, y, w, h, radius, RGB565_BLUE);  // 青い枠線
+  canvas->fillRoundRect(x + border, y + border, w - border * 2, h - border * 2, radius - border, RGB565_BLACK);
+  titleFont.drawScaled(canvas, text, x + (w - titleFont.width(text) * scale) / 2,
+                       y + (h - titleFont.height() * scale) / 2, RGB565_WHITE, scale);
 }
 
 static void displayTask(void*) {

@@ -66,6 +66,42 @@ public:
     });
   }
 
+  // (x, y) を左上として、1行を scale 倍に拡大して描く（背景は黒）。
+  // 濃度を線形補間してから濃淡の差を強めることで、拡大しても輪郭がぼけたり階段状になったりしないようにする
+  template <class Gfx>
+  void drawScaled(Gfx* gfx, const String& s, int x, int y, uint16_t color, int scale) const {
+    size_t pos = 0;
+    int previous = 0;
+    while (pos < s.length()) {
+      uint32_t code = nextCode(s, pos);
+      Glyph g;
+      if (code != ' ' && find(code, g)) {
+        int origin = code == 0x3099 || code == 0x309A ? x - previous * scale : x;
+        const uint8_t* bitmap = data + g.offset;
+        auto sample = [&](int col, int row) -> float {
+          if (col < 0 || row < 0 || col >= g.width || row >= g.height) return 0.0f;
+          return pgm_read_byte(bitmap + row * g.width + col);
+        };
+        for (int py = 0; py < g.height * scale; py++) {
+          float fy = (py + 0.5f) / scale - 0.5f;
+          int row = (int)floorf(fy);
+          float ty = fy - row;
+          for (int px = 0; px < g.width * scale; px++) {
+            float fx = (px + 0.5f) / scale - 0.5f;
+            int col = (int)floorf(fx);
+            float tx = fx - col;
+            float upper = sample(col, row) * (1 - tx) + sample(col + 1, row) * tx;
+            float lower = sample(col, row + 1) * (1 - tx) + sample(col + 1, row + 1) * tx;
+            int alpha = constrain((int)((upper * (1 - ty) + lower * ty - 128) * scale + 128), 0, 255);
+            if (alpha) gfx->drawPixel(origin + g.left * scale + px, y + (ascent - g.top) * scale + py, blend(color, alpha));
+          }
+        }
+      }
+      previous = advance(code);
+      x += previous * scale;
+    }
+  }
+
   // maxWidth で折り返して最大 lines 行を描く。入りきらなければ末尾を「...」にする
   template <class Gfx>
   void drawWrapped(Gfx* gfx, const String& s, int x, int y, int maxWidth, int lines, int lineGap,
