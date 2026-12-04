@@ -82,6 +82,8 @@ static volatile bool nasNoSource = false;              // NASに接続できず�
 static bool scanOk = false;                            // 直近のNAS列挙が成功したか
 static unsigned long lastScanMs = 0;
 static volatile bool playerStarting = true;            // 起動して最初の一覧を作り終えるまで（スプラッシュ画面を出す）
+static volatile bool reqStop = false;                  // スリープ前の停止の依頼
+static volatile bool playerStopped = false;            // 通信を閉じて、再生タスクが止まった
 
 // 設定・プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
@@ -406,8 +408,8 @@ void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフ�
 void playerSaveForSleep() {
   if (!playerMutex) return;
   xSemaphoreTake(playerMutex, portMAX_DELAY);
-  // まだ曲を選んでいなければ（復帰直後にまたスリープした場合など）、引き継ぎ待ちの曲を残す
-  const String track = currentUrl.length() ? currentUrl : resumeTrack;
+  // 引き継ぎ待ちの曲があれば（NASにまだつながらず playlist.txt を再生中など）、その曲を残す
+  const String track = resumeTrack.length() ? resumeTrack : currentUrl;
   xSemaphoreGive(playerMutex);
   sleepResume.volume = playerVolume;
   sleepResume.mode = playerMode;
@@ -424,6 +426,16 @@ void playerRestoreAfterSleep() {
   resumeTrack = sleepResume.track;
   Serial.printf("Resumed after sleep: volume %u, mode %u, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
                 resumeTrack.c_str());
+}
+
+// スリープの前に呼ぶ：再生をやめて通信を閉じ、再生タスクを止めるように依頼する
+void playerRequestStop() { reqStop = true; }
+
+// 再生タスクが止まるまで、最長 timeoutMs 待つ。止まったら true
+bool playerWaitStopped(unsigned long timeoutMs) {
+  const unsigned long startMs = millis();
+  while (!playerStopped && millis() - startMs < timeoutMs) delay(10);
+  return playerStopped;
 }
 
 static const char* stateName(PlayerState s) {
@@ -588,7 +600,7 @@ private:
 
 // ========== 再生 ==========
 static bool abortRequested() {
-  return reqReload || reqListReload || reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
+  return reqStop || reqReload || reqListReload|| reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
 }
 
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す
@@ -732,6 +744,11 @@ static void playerTask(void*) {
   int cur = -1;
   bool lastPlayOk = true;  // 直前の曲を再生できたか（失敗した曲を1曲リピートで繰り返さないため）
   for (;;) {
+    if (reqStop) {  // スリープ前：曲の通信は閉じ終わっている。NASの接続も閉じて、ここで止まる
+      nasDisconnect();
+      playerStopped = true;
+      vTaskSuspend(nullptr);
+    }
     if (WiFi.status() != WL_CONNECTED) {
       nasDisconnect();
       playerState = PLAYER_IDLE;
@@ -796,13 +813,13 @@ static void playerTask(void*) {
           idx = (cur + 1) % n;
         }
       }
-      // スリープからの復帰後、最初に一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する
+      // スリープからの復帰後、一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する。
+      // NASにつながらず playlist.txt で代替している間は、曲が見つからなくても覚えておく
       if (resumeTrack.length()) {
-        if (track < 0 && !hasSelected && step == 0) {
-          auto it = std::find(playlist.begin(), playlist.end(), resumeTrack);
-          if (it != playlist.end()) idx = it - playlist.begin();
-        }
-        resumeTrack = "";
+        auto it = std::find(playlist.begin(), playlist.end(), resumeTrack);
+        const bool found = it != playlist.end();
+        if (found && track < 0 && !hasSelected && step == 0) idx = it - playlist.begin();
+        if (found || !nasFallback) resumeTrack = "";
       }
       url = playlist[idx];
     }

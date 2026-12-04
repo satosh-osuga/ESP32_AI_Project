@@ -27,13 +27,18 @@ static void waitForRelease(uint8_t pin) {
 void enterSleep() {
   Serial.println("Entering sleep");
   if (!playerPaused) playerTogglePause();  // 音を止める
+  playerRequestStop();                     // 曲の通信を閉じて、再生タスクを止める
   displaySleep();
   digitalWrite(WIFI_LED_PIN, LOW);
-  delay(300);            // 再生タスクが止まるのを待つ
-  playerSaveForSleep();  // 音量・再生モード・曲を引き継ぐ（WiFiを切る前に。切ると曲が切り替わることがある）
+  const bool stopped = playerWaitStopped(3000);
+  playerSaveForSleep();  // 音量・再生モード・曲を引き継ぐ
   displaySaveIfDirty();  // 未保存の表示設定を書き込む
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
+  // 通信を閉じている途中でWiFiを切ると異常終了するので、再生タスクが止まったときだけ切る。
+  // 止まらない場合（接続の待ち時間中など）も、ディープスリープに入れば無線の電源は切れる
+  if (stopped) {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
   waitForRelease(SW_MODE_PIN);
 
   // スリープ中も内蔵プルアップを効かせ、スイッチが押されて LOW になったら復帰する
