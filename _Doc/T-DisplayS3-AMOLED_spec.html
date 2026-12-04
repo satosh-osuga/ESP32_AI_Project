@@ -40,7 +40,7 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#burnin">焼き付き対策</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -192,6 +192,13 @@ code{font-family:Consolas,monospace}
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.43.29.jpg" alt="VUメーター表示（一時停止中）"><figcaption>VUメーター（一時停止中。針は左端の -20 に戻り、最終行は PAUSED）</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.53.jpg" alt="時刻表示"><figcaption>時刻（大型の7セグメント風。消灯したセグメントは暗い色。1行目の右上の時刻は出さない）</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" alt="画面の明るさの調整表示"><figcaption>画面の明るさの調整（BOOT ボタンを短く押すと、最終行が3秒間 <code>LIGHT n/6</code> と段階のバーに替わる）</figcaption></figure>
+
+<h2 id="burnin">AMOLED の焼き付き対策</h2>
+<p>AMOLED（有機EL）は、同じ表示を長く続けると焼き付くことがあります。Project7 では次の2つで対策しています。</p>
+<ul>
+<li><b>表示位置をずらす:</b> 60秒ごと（<code>DISPLAY_SHIFT_INTERVAL_MS</code>）に、画面全体を数ピクセル（横は ±4px まで、縦は -2〜+4px）動かし、6分で一巡します。ときどき画面が少しずれて見えるのは、この動作で、故障ではありません。</li>
+<li><b>減光する:</b> 操作（スイッチ、Web）や状態の変化が無いまま30秒（<code>DISPLAY_DIM_MS</code>）たつと、明るさを4段階目（<code>DISPLAY_DIM_LEVEL</code>）まで下げます。選んだ明るさが4段階目以下のときは減光しません。</li>
+</ul>
 
 <h2 id="src">資料一覧</h2>
 <ul>
