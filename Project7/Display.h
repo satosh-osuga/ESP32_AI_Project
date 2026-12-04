@@ -131,10 +131,14 @@ void displaySetStatus(NetState net) {
 static volatile bool displaySleepRequested = false;
 static volatile bool displayAsleep = false;
 
-// 画面を消してパネルをスリープさせる。パネルを操作するのは描画タスクなので、依頼して完了を待つ
+const unsigned long DISPLAY_SLEEP_POPUP_MS = 2000;  // スリープ前に「Sleep」を表示する時間
+
+// 「Sleep」を表示してから、画面を消してパネルをスリープさせる。
+// パネルを操作するのは描画タスクなので、依頼して完了を待つ
 void displaySleep() {
   displaySleepRequested = true;
-  for (int i = 0; i < 100 && !displayAsleep; i++) delay(10);
+  const unsigned long startMs = millis();
+  while (!displayAsleep && millis() - startMs < DISPLAY_SLEEP_POPUP_MS + 1000) delay(10);
 }
 
 static Arduino_DataBus* displayBus = nullptr;
@@ -663,6 +667,17 @@ static void flushSpectrum() {
                                      DISPLAY_WIDTH, SPECTRUM_ROWS);
 }
 
+// 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
+static void drawSleepPopup() {
+  const int w = 220, h = 90, radius = 10;
+  const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
+  const String text = "Sleep";
+  canvas->fillRoundRect(x, y, w, h, radius, RGB565_BLACK);
+  canvas->drawRoundRect(x, y, w, h, radius, RGB565_SKYBLUE);
+  canvas->drawRoundRect(x + 1, y + 1, w - 2, h - 2, radius - 1, RGB565_SKYBLUE);
+  titleFont.draw(canvas, text, x + (w - titleFont.width(text)) / 2, y + (h - titleFont.height()) / 2, RGB565_WHITE);
+}
+
 static void displayTask(void*) {
   static ScreenData shown;
   bool first = true;
@@ -676,7 +691,11 @@ static void displayTask(void*) {
   unsigned long lastPollMs = 0;
   TickType_t frameStart = xTaskGetTickCount();
   for (;;) {
-    if (displaySleepRequested) {  // 画面を消して、このタスクはここで止まる
+    if (displaySleepRequested) {  // ポップアップを表示した後、画面を消して、このタスクはここで止まる
+      drawSleepPopup();
+      displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+      displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);  // 減光していても読めるようにする
+      vTaskDelay(pdMS_TO_TICKS(DISPLAY_SLEEP_POPUP_MS));
       displayPanel->setBrightness(0);
       displayPanel->displayOff();
       displayAsleep = true;

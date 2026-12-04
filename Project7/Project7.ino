@@ -345,6 +345,9 @@ void setup() {
   Serial.begin(SERIAL_BAUDRATE);
   pinMode(WIFI_LED_PIN, OUTPUT);
   digitalWrite(WIFI_LED_PIN, HIGH);  // 起動時から点灯し、WiFiに接続できたら消す
+  // スリープから復帰すると時刻は残っているがタイムゾーンは消えているので、NTPを始める前に設定する（無いとUTCで表示される）
+  setenv("TZ", NTP_TIMEZONE, 1);
+  tzset();
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
   if (!displayInit()) Serial.println("Display initialization failed");
