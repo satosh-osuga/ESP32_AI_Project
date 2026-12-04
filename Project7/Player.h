@@ -17,6 +17,7 @@
 #include "config.h"
 #include "Source.h"
 #include "NasSmb.h"
+#include "NasList.h"
 #include "Spectrum.h"
 
 #define MINIMP3_IMPLEMENTATION
@@ -80,6 +81,8 @@ static volatile bool reqListReload = false;            // 代替中の playlist.
 static volatile bool nasNoSource = false;              // NASに接続できず、playlist.txt にも曲が無い
 static bool scanOk = false;                            // 直近のNAS列挙が成功したか
 static unsigned long lastScanMs = 0;
+static bool firstSourceLoad = true;                    // 起動して最初の読み込み（NASは保存した一覧を使う）
+static bool nasVerifyPending = false;                  // 保存した一覧で再生中。次の曲の切れ目で列挙して確かめる
 
 // 設定・プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
@@ -235,9 +238,9 @@ static void loadSource() {
   nasNoSource = false;
   nasMode = nasConfig.enabled();
 
-  // 列挙中は空にしておく
-  std::vector<String> empty;
-  setPlaylist(empty);
+  // 列挙中は空にしておく（差し替えるので、previous には前の一覧が入る）
+  std::vector<String> previous;
+  setPlaylist(previous);
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   currentIndex = -1;
   currentUrl = "";
@@ -245,9 +248,16 @@ static void loadSource() {
   xSemaphoreGive(playerMutex);
 
   std::vector<String> list;
+  nasVerifyPending = false;
   if (nasMode) {
     playerState = PLAYER_CONNECTING;
-    scanOk = nasScan(list);
+    // 起動して最初の読み込みは、保存した一覧があれば使う（Webの「再読み込み」や nas.txt の更新では列挙し直す）
+    if (firstSourceLoad && nasListLoad(list)) {
+      scanOk = true;
+      nasVerifyPending = true;
+    } else {
+      scanOk = nasScanAndSave(list, previous);
+    }
     lastScanMs = millis();
     if (!scanOk) {
       list.clear();
@@ -256,15 +266,18 @@ static void loadSource() {
   } else {
     readPlaylistFile(list);
   }
+  firstSourceLoad = false;
   Serial.printf("Playlist loaded (%s): %u entries\n", nasMode ? "NAS" : "playlist.txt", (unsigned)list.size());
   setPlaylist(list);
 }
 
 // NASのフォルダを定期的に列挙し直す（曲と曲の間で呼ぶ）。cur は新しい一覧での位置に直す
 static void refreshNasList(int& cur) {
-  if (!nasMode || millis() - lastScanMs < (scanOk ? NAS_RESCAN_INTERVAL_MS : NAS_RETRY_INTERVAL_MS)) return;
+  if (!nasMode) return;
+  if (!nasVerifyPending && millis() - lastScanMs < (scanOk ? NAS_RESCAN_INTERVAL_MS : NAS_RETRY_INTERVAL_MS)) return;
+  nasVerifyPending = false;
   std::vector<String> list;
-  scanOk = nasScan(list);
+  scanOk = nasScanAndSave(list, playlist);  // 一覧を書き換えるのは再生タスクだけなので、読み出しに排他は不要
   lastScanMs = millis();
   if (!scanOk) {  // 失敗したら今の一覧を使い続ける
     setPlayerError(nasLastError);

@@ -107,6 +107,12 @@ static bool nasConnect() {
 }
 
 // ========== フォルダの列挙 ==========
+struct NasTrack {
+  String path;     // 共有内のパス
+  uint32_t mtime;  // 更新日時（UNIX時間・秒）
+  uint32_t size;   // サイズ（バイト）
+};
+
 static bool isMp3(const char* name) {
   size_t n = strlen(name);
   return n > 4 && strcasecmp(name + n - 4, ".mp3") == 0;
@@ -117,7 +123,7 @@ static bool isSkipped(const char* name) {
   return name[0] == '.' || name[0] == '@' || name[0] == '#' || name[0] == '$';
 }
 
-static bool scanDir(const String& path, int depth, std::vector<String>& out) {
+static bool scanDir(const String& path, int depth, std::vector<NasTrack>& out) {
   struct smb2dir* dir = smb2_opendir(nasCtx, path.c_str());
   if (!dir) {
     nasLastError = "SMB opendir failed: " + path + ": " + smb2_get_error(nasCtx);
@@ -132,7 +138,7 @@ static bool scanDir(const String& path, int depth, std::vector<String>& out) {
     if (ent->st.smb2_type == SMB2_TYPE_DIRECTORY) {
       if (depth < NAS_MAX_DEPTH) subDirs.push_back(full);
     } else if (ent->st.smb2_type == SMB2_TYPE_FILE && isMp3(ent->name) && (int)out.size() < NAS_MAX_TRACKS) {
-      out.push_back(full);
+      out.push_back({ full, (uint32_t)ent->st.smb2_mtime, (uint32_t)ent->st.smb2_size });
     }
   }
   smb2_closedir(nasCtx, dir);
@@ -156,7 +162,7 @@ static bool comparePaths(const String& a, const String& b) {
 }
 
 // 設定フォルダ以下のMP3を名前順で列挙する
-static bool nasScan(std::vector<String>& out) {
+static bool nasScan(std::vector<NasTrack>& out) {
   nasDisconnect();  // 長時間使っていない接続は切れていることがあるので、つなぎ直す
   if (!nasConnect()) return false;
   nasLastError = "";
@@ -167,7 +173,7 @@ static bool nasScan(std::vector<String>& out) {
   }
   nasFailCount = 0;
   // フォルダーごとにまとまるよう、フォルダー、ファイル名の順で並べる
-  std::sort(out.begin(), out.end(), comparePaths);
+  std::sort(out.begin(), out.end(), [](const NasTrack& a, const NasTrack& b) { return comparePaths(a.path, b.path); });
   Serial.printf("NAS scan: %u MP3 files\n", (unsigned)out.size());
   return true;
 }
