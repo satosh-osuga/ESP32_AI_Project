@@ -4,7 +4,7 @@
 
 ## libsmb2（SMB2/3 クライアント）
 
-- 場所: `Project7/src/libsmb2/`（`Project6/src/libsmb2/` にも同じものがあります）
+- 場所: `Project7/src/libsmb2/`（`Test/Project6/src/libsmb2/` にも同じものがあります）
 - ライセンス: GNU Lesser General Public License v2.1
 - 著作権: Ronnie Sahlberg ほか（各ファイルのヘッダーを参照）
 - 全文: `Project7/src/libsmb2/LICENCE-LGPL-2.1.txt`、`Project7/src/libsmb2/COPYING`
@@ -12,7 +12,7 @@
 
 ## minimp3（MP3 デコーダ）
 
-- 場所: `Project7/minimp3.h`
+- 場所: `Project7/minimp3.h`（`Test/Project4/minimp3.h`、`Test/Project6/minimp3.h` も同じものです）
 - ライセンス: CC0 1.0 Universal（パブリックドメインに準ずる）
 - 著作権: minimp3 の作者（ファイル先頭の表記を参照）
 

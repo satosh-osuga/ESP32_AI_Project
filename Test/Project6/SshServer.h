@@ -1,7 +1,7 @@
 #ifndef SSH_SERVER_H
 #define SSH_SERVER_H
 
-// 最小構成のSSH-2サーバー（SFTPサブシステム専用）。mbedTLSで実装。
+// 最小構成のSSH-2サーバー（SFTPサブシステム専用）。暗号はPSA Crypto APIを使用。
 //   鍵交換 : ecdh-sha2-nistp256
 //   ホスト鍵: ecdsa-sha2-nistp256（初回起動時に生成しNVSに保存）
 //   暗号   : aes128-ctr
@@ -11,20 +11,8 @@
 
 #include <WiFi.h>
 #include <Preferences.h>
-#include "mbedtls/aes.h"
-#include "mbedtls/md.h"
-#include "mbedtls/sha256.h"
-#include "mbedtls/entropy.h"
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/ecp.h"
-#include "mbedtls/ecdh.h"
-#include "mbedtls/ecdsa.h"
+#include "psa/crypto.h"      // 暗号処理はPSA Crypto API（mbedTLS 3.x / 4.x の両方にある）
 #include "mbedtls/base64.h"
-#include "mbedtls/bignum.h"
-#include "mbedtls/error.h"
-#if __has_include("psa/crypto.h")
-#include "psa/crypto.h"
-#endif
 
 // ========== バイト列の読み書き ==========
 struct Wr {
@@ -142,20 +130,14 @@ static const size_t SSH_TX_CAP = 33600;
 static const size_t SSH_CHAN_MAX_DATA = 32000;  // 1回のCHANNEL_DATAで送るデータ長の上限
 static const size_t SSH_KEXINIT_CAP = 4096;
 
-// ========== 共通の暗号コンテキスト・ホスト鍵 ==========
-static mbedtls_entropy_context sshEntropy;
-static mbedtls_ctr_drbg_context sshDrbg;
-static mbedtls_ecp_group sshGrp;
-static mbedtls_mpi sshHostD;
-static mbedtls_ecp_point sshHostQ;
+// ========== ホスト鍵 ==========
+static psa_key_id_t sshHostKey = 0;  // ECDSA P-256 秘密鍵
 static uint8_t sshHostBlob[160];
 static size_t sshHostBlobLen = 0;
 
-// mbedTLSのエラーをシリアルに出力
-static void sshLogError(const char* what, int ret) {
-  char buf[100];
-  mbedtls_strerror(ret, buf, sizeof(buf));
-  Serial.printf("SSH: %s failed: -0x%04X %s\n", what, (unsigned)-ret, buf);
+// PSAのエラーをシリアルに出力
+static void sshLogError(const char* what, psa_status_t st) {
+  Serial.printf("SSH: %s failed: %d\n", what, (int)st);
 }
 
 // PSRAMがあればそこから、無ければ通常ヒープから確保
@@ -166,77 +148,61 @@ static void* sshAlloc(size_t n) {
   return p;
 }
 
+// 生の鍵データをPSAに登録
+static psa_status_t sshImportKey(psa_key_type_t type, psa_algorithm_t alg, psa_key_usage_t usage,
+                                 const uint8_t* data, size_t len, psa_key_id_t* id) {
+  psa_key_attributes_t attr = psa_key_attributes_init();
+  psa_set_key_type(&attr, type);
+  psa_set_key_algorithm(&attr, alg);
+  psa_set_key_usage_flags(&attr, usage);
+  return psa_import_key(&attr, data, len, id);
+}
+
 // 初期化。成功時、ホスト鍵のフィンガープリント（OpenSSH形式 SHA256:...）を返す。
 static bool sshInit(String& fingerprint) {
-#if __has_include("psa/crypto.h")
-  psa_crypto_init();
-#endif
-  int ret;
-  mbedtls_entropy_init(&sshEntropy);
-  mbedtls_ctr_drbg_init(&sshDrbg);
-  mbedtls_ecp_group_init(&sshGrp);
-  mbedtls_mpi_init(&sshHostD);
-  mbedtls_ecp_point_init(&sshHostQ);
-
-  const char* pers = "esp32_sftp";
-  if ((ret = mbedtls_ctr_drbg_seed(&sshDrbg, mbedtls_entropy_func, &sshEntropy,
-                                   (const unsigned char*)pers, strlen(pers))) != 0) {
-    sshLogError("drbg_seed", ret);
-    return false;
-  }
-  if ((ret = mbedtls_ecp_group_load(&sshGrp, MBEDTLS_ECP_DP_SECP256R1)) != 0) {
-    sshLogError("group_load", ret);
+  psa_status_t st = psa_crypto_init();
+  if (st != PSA_SUCCESS) {
+    sshLogError("psa_crypto_init", st);
     return false;
   }
 
-  mbedtls_ecp_keypair kp;
-  mbedtls_ecp_keypair_init(&kp);
-  bool ok = false;
+  const psa_key_type_t keyType = PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1);
+  const psa_algorithm_t keyAlg = PSA_ALG_ECDSA(PSA_ALG_SHA_256);
   Preferences prefs;
-  do {
-    if (!prefs.begin("sftp", false)) {
-      Serial.println("SSH: NVS open failed");
-      break;
+  if (!prefs.begin("sftp", false)) {
+    Serial.println("SSH: NVS open failed");
+    return false;
+  }
+  uint8_t dBytes[32];  // 秘密鍵（NVSには従来と同じ32バイト形式で保存）
+  bool loaded = false;
+  if (prefs.getBytesLength("hostkey") == sizeof(dBytes)) {
+    prefs.getBytes("hostkey", dBytes, sizeof(dBytes));
+    loaded = sshImportKey(keyType, keyAlg, PSA_KEY_USAGE_SIGN_HASH, dBytes, sizeof(dBytes), &sshHostKey) == PSA_SUCCESS;
+  }
+  if (!loaded) {
+    Serial.println("SSH: generating host key (first boot)...");
+    psa_key_attributes_t attr = psa_key_attributes_init();
+    psa_set_key_type(&attr, keyType);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_algorithm(&attr, keyAlg);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT);
+    size_t dLen = 0;
+    st = psa_generate_key(&attr, &sshHostKey);
+    if (st == PSA_SUCCESS) st = psa_export_key(sshHostKey, dBytes, sizeof(dBytes), &dLen);
+    if (st != PSA_SUCCESS || dLen != sizeof(dBytes)) {
+      sshLogError("generate_key", st);
+      prefs.end();
+      return false;
     }
-    uint8_t dBytes[32];
-    bool loaded = false;
-    if (prefs.getBytesLength("hostkey") == sizeof(dBytes)) {
-      prefs.getBytes("hostkey", dBytes, sizeof(dBytes));
-      if (mbedtls_ecp_read_key(MBEDTLS_ECP_DP_SECP256R1, &kp, dBytes, sizeof(dBytes)) == 0 &&
-          mbedtls_ecp_keypair_calc_public(&kp, mbedtls_ctr_drbg_random, &sshDrbg) == 0) {
-        loaded = true;
-      }
-    }
-    if (!loaded) {
-      Serial.println("SSH: generating host key (first boot)...");
-      mbedtls_ecp_keypair_free(&kp);
-      mbedtls_ecp_keypair_init(&kp);
-      if ((ret = mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1, &kp, mbedtls_ctr_drbg_random, &sshDrbg)) != 0) {
-        sshLogError("ecp_gen_key", ret);
-        break;
-      }
-      mbedtls_mpi d;
-      mbedtls_mpi_init(&d);
-      ret = mbedtls_ecp_export(&kp, nullptr, &d, nullptr);
-      if (ret == 0) ret = mbedtls_mpi_write_binary(&d, dBytes, sizeof(dBytes));
-      mbedtls_mpi_free(&d);
-      if (ret != 0) { sshLogError("export_key", ret); break; }
-      prefs.putBytes("hostkey", dBytes, sizeof(dBytes));
-    }
-    if ((ret = mbedtls_ecp_export(&kp, &sshGrp, &sshHostD, &sshHostQ)) != 0) {
-      sshLogError("ecp_export", ret);
-      break;
-    }
-    ok = true;
-  } while (false);
+    prefs.putBytes("hostkey", dBytes, sizeof(dBytes));
+  }
   prefs.end();
-  mbedtls_ecp_keypair_free(&kp);
-  if (!ok) return false;
+  memset(dBytes, 0, sizeof(dBytes));
 
   uint8_t q[65];
   size_t qlen = 0;
-  if ((ret = mbedtls_ecp_point_write_binary(&sshGrp, &sshHostQ, MBEDTLS_ECP_PF_UNCOMPRESSED, &qlen, q, sizeof(q))) != 0) {
-    sshLogError("point_write", ret);
+  if ((st = psa_export_public_key(sshHostKey, q, sizeof(q), &qlen)) != PSA_SUCCESS) {
+    sshLogError("export_public_key", st);
     return false;
   }
   Wr w(sshHostBlob, sizeof(sshHostBlob));
@@ -247,7 +213,10 @@ static bool sshInit(String& fingerprint) {
   sshHostBlobLen = w.n;
 
   uint8_t hash[32];
-  mbedtls_sha256(sshHostBlob, sshHostBlobLen, hash, 0);
+  size_t hashLen = 0;
+  if (psa_hash_compute(PSA_ALG_SHA_256, sshHostBlob, sshHostBlobLen, hash, sizeof(hash), &hashLen) != PSA_SUCCESS) {
+    return false;
+  }
   char b64[64];
   size_t olen = 0;
   mbedtls_base64_encode((unsigned char*)b64, sizeof(b64) - 1, &olen, hash, sizeof(hash));
@@ -281,10 +250,6 @@ class SshSession {
       chBuf = (uint8_t*)sshAlloc(chCap_);
     }
     if (!rx_ || !tx_ || !pl_ || !kexC_ || !chBuf) return false;
-    mbedtls_aes_init(&aesIn_);
-    mbedtls_aes_init(&aesOut_);
-    mbedtls_md_init(&md_);
-    if (mbedtls_md_setup(&md_, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1) != 0) return false;
     return true;
   }
 
@@ -320,6 +285,9 @@ class SshSession {
   void end() {
     if (cli_) cli_.stop();
     active_ = false;
+    freeKeys(aesIn_, aesKeyIn_, macKeyIn_);
+    freeKeys(aesOut_, aesKeyOut_, macKeyOut_);
+    encIn_ = encOut_ = false;
   }
 
   // 受信処理。接続が終了したら false。
@@ -429,12 +397,58 @@ class SshSession {
   }
 
   // HMAC-SHA256（シーケンス番号＋データ）を計算
-  void macCompute(const uint8_t* key, uint32_t seq, const uint8_t* d, size_t len, uint8_t* out) {
+  bool macCompute(psa_key_id_t key, uint32_t seq, const uint8_t* d, size_t len, uint8_t* out) {
     uint8_t s[4] = {(uint8_t)(seq >> 24), (uint8_t)(seq >> 16), (uint8_t)(seq >> 8), (uint8_t)seq};
-    mbedtls_md_hmac_starts(&md_, key, 32);
-    mbedtls_md_hmac_update(&md_, s, 4);
-    mbedtls_md_hmac_update(&md_, d, len);
-    mbedtls_md_hmac_finish(&md_, out);
+    psa_mac_operation_t op = psa_mac_operation_init();
+    size_t n = 0;
+    psa_status_t st = psa_mac_sign_setup(&op, key, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    if (st == PSA_SUCCESS) st = psa_mac_update(&op, s, 4);
+    if (st == PSA_SUCCESS) st = psa_mac_update(&op, d, len);
+    if (st == PSA_SUCCESS) st = psa_mac_sign_finish(&op, out, 32, &n);
+    if (st != PSA_SUCCESS) {
+      psa_mac_abort(&op);
+      sshLogError("hmac", st);
+      return false;
+    }
+    return true;
+  }
+
+  // AES-CTRをその場で適用（lenは16の倍数）
+  bool aesCtr(psa_cipher_operation_t& op, uint8_t* buf, size_t len) {
+    size_t olen = 0;
+    psa_status_t st = psa_cipher_update(&op, buf, len, buf, len, &olen);
+    if (st != PSA_SUCCESS || olen != len) {
+      sshLogError("aes_ctr", st);
+      return false;
+    }
+    return true;
+  }
+
+  // 片方向の暗号鍵（AES-128-CTR）とMAC鍵を破棄
+  static void freeKeys(psa_cipher_operation_t& op, psa_key_id_t& aesKey, psa_key_id_t& macKey) {
+    psa_cipher_abort(&op);
+    if (aesKey != 0) psa_destroy_key(aesKey);
+    if (macKey != 0) psa_destroy_key(macKey);
+    aesKey = 0;
+    macKey = 0;
+  }
+
+  // 片方向の暗号鍵とMAC鍵を設定（以前の鍵は破棄）
+  bool setKeys(psa_cipher_operation_t& op, psa_key_id_t& aesKey, psa_key_id_t& macKey,
+               const uint8_t* key, const uint8_t* iv, const uint8_t* mac) {
+    freeKeys(op, aesKey, macKey);
+    psa_status_t st = sshImportKey(PSA_KEY_TYPE_AES, PSA_ALG_CTR, PSA_KEY_USAGE_ENCRYPT, key, 16, &aesKey);
+    if (st == PSA_SUCCESS) {
+      st = sshImportKey(PSA_KEY_TYPE_HMAC, PSA_ALG_HMAC(PSA_ALG_SHA_256), PSA_KEY_USAGE_SIGN_MESSAGE, mac, 32, &macKey);
+    }
+    // CTRは暗号化と復号が同じ演算なので、受信側も encrypt_setup を使う
+    if (st == PSA_SUCCESS) st = psa_cipher_encrypt_setup(&op, aesKey, PSA_ALG_CTR);
+    if (st == PSA_SUCCESS) st = psa_cipher_set_iv(&op, iv, 16);
+    if (st != PSA_SUCCESS) {
+      sshLogError("set_keys", st);
+      return false;
+    }
+    return true;
   }
 
   // SSHパケットを組み立てて送信（暗号化・MAC付与）
@@ -450,10 +464,12 @@ class SshSession {
     t[0] = pl >> 24; t[1] = pl >> 16; t[2] = pl >> 8; t[3] = pl;
     t[4] = (uint8_t)pad;
     memcpy(t + 5, payload, len);
-    mbedtls_ctr_drbg_random(&sshDrbg, t + 5 + len, pad);
+    psa_generate_random(t + 5 + len, pad);
     if (encOut_) {
-      macCompute(macKeyOut_, seqOut_, t, total, t + total);
-      mbedtls_aes_crypt_ctr(&aesOut_, total, &offOut_, ncOut_, sbOut_, t, t);
+      if (!macCompute(macKeyOut_, seqOut_, t, total, t + total) || !aesCtr(aesOut_, t, total)) {
+        end();
+        return false;
+      }
       total += 32;
     }
     seqOut_++;
@@ -512,7 +528,7 @@ class SshSession {
     size_t blk = encIn_ ? 16 : 8;
     if (!rxHdr_) {
       if (rxLen_ < blk) return 0;
-      if (encIn_) mbedtls_aes_crypt_ctr(&aesIn_, 16, &offIn_, ncIn_, sbIn_, rx_, rx_);
+      if (encIn_ && !aesCtr(aesIn_, rx_, 16)) return -1;
       rxPktLen_ = ((uint32_t)rx_[0] << 24) | ((uint32_t)rx_[1] << 16) | ((uint32_t)rx_[2] << 8) | rx_[3];
       if (rxPktLen_ < 12 || rxPktLen_ > SSH_MAX_PACKET || ((rxPktLen_ + 4) % blk) != 0) {
         Serial.printf("SSH: bad packet length %u\n", (unsigned)rxPktLen_);
@@ -525,9 +541,9 @@ class SshSession {
     if (rxLen_ < total + macLen) return 0;
 
     if (encIn_) {
-      if (total > 16) mbedtls_aes_crypt_ctr(&aesIn_, total - 16, &offIn_, ncIn_, sbIn_, rx_ + 16, rx_ + 16);
+      if (total > 16 && !aesCtr(aesIn_, rx_ + 16, total - 16)) return -1;
       uint8_t mac[32];
-      macCompute(macKeyIn_, seqIn_, rx_, total, mac);
+      if (!macCompute(macKeyIn_, seqIn_, rx_, total, mac)) return -1;
       uint8_t diff = 0;
       for (int i = 0; i < 32; i++) diff |= mac[i] ^ rx_[total + i];
       if (diff != 0) {
@@ -587,7 +603,7 @@ class SshSession {
     Wr w(kexS_, sizeof(kexS_));
     w.u8(SSH_MSG_KEXINIT);
     uint8_t cookie[16];
-    mbedtls_ctr_drbg_random(&sshDrbg, cookie, sizeof(cookie));
+    psa_generate_random(cookie, sizeof(cookie));
     w.bytes(cookie, sizeof(cookie));
     w.str(SSH_KEX_NAME);
     w.str(SSH_HOSTKEY_NAME);
@@ -639,10 +655,10 @@ class SshSession {
   }
 
   // 長さ付きデータをハッシュに追加
-  static void hashStr(mbedtls_sha256_context* c, const uint8_t* d, size_t len) {
+  static void hashStr(psa_hash_operation_t* c, const uint8_t* d, size_t len) {
     uint8_t l[4] = {(uint8_t)(len >> 24), (uint8_t)(len >> 16), (uint8_t)(len >> 8), (uint8_t)len};
-    mbedtls_sha256_update(c, l, 4);
-    mbedtls_sha256_update(c, d, len);
+    psa_hash_update(c, l, 4);
+    psa_hash_update(c, d, len);
   }
 
   // ECDH鍵交換：共有鍵・交換ハッシュ・署名を計算して応答、鍵を導出
@@ -653,72 +669,67 @@ class SshSession {
     const uint8_t* qc = r.str(qcLen);
     if (r.err || qcLen != 65 || qc[0] != 0x04) return false;
 
-    int ret;
-    mbedtls_ecp_point Qc, Qs;
-    mbedtls_mpi dS, z, sr, ss;
-    mbedtls_ecp_point_init(&Qc);
-    mbedtls_ecp_point_init(&Qs);
-    mbedtls_mpi_init(&dS);
-    mbedtls_mpi_init(&z);
-    mbedtls_mpi_init(&sr);
-    mbedtls_mpi_init(&ss);
+    uint8_t qs[65], kBytes[32], H[32], digest[32], sig[64];
+    size_t qsLen = 0, n = 0;
 
-    uint8_t qs[65], kBytes[32], H[32], digest[32], rb[32], sb[32];
-    size_t qsLen = 0;
-    bool ok = false;
-    do {
-      if ((ret = mbedtls_ecp_point_read_binary(&sshGrp, &Qc, qc, qcLen)) != 0) { sshLogError("read_point", ret); break; }
-      if ((ret = mbedtls_ecp_check_pubkey(&sshGrp, &Qc)) != 0) { sshLogError("check_pubkey", ret); break; }
-      if ((ret = mbedtls_ecdh_gen_public(&sshGrp, &dS, &Qs, mbedtls_ctr_drbg_random, &sshDrbg)) != 0) { sshLogError("ecdh_gen_public", ret); break; }
-      if ((ret = mbedtls_ecdh_compute_shared(&sshGrp, &z, &Qc, &dS, mbedtls_ctr_drbg_random, &sshDrbg)) != 0) { sshLogError("ecdh_compute_shared", ret); break; }
-      if ((ret = mbedtls_ecp_point_write_binary(&sshGrp, &Qs, MBEDTLS_ECP_PF_UNCOMPRESSED, &qsLen, qs, sizeof(qs))) != 0) { sshLogError("write_point", ret); break; }
-      if ((ret = mbedtls_mpi_write_binary(&z, kBytes, sizeof(kBytes))) != 0) { sshLogError("write_K", ret); break; }
+    // 一時鍵を作り、クライアントの公開鍵との共有鍵Kを求める（公開鍵の検証はPSAが行う）
+    psa_key_attributes_t attr = psa_key_attributes_init();
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDH);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DERIVE);
+    psa_key_id_t eph = 0;
+    psa_status_t st = psa_generate_key(&attr, &eph);
+    if (st == PSA_SUCCESS) st = psa_export_public_key(eph, qs, sizeof(qs), &qsLen);
+    if (st == PSA_SUCCESS) st = psa_raw_key_agreement(PSA_ALG_ECDH, eph, qc, qcLen, kBytes, sizeof(kBytes), &n);
+    if (eph != 0) psa_destroy_key(eph);
+    if (st != PSA_SUCCESS || n != sizeof(kBytes)) {
+      sshLogError("ecdh", st);
+      return false;
+    }
 
-      // K の mpint 表現
-      Wr kw(kMpint_, sizeof(kMpint_));
-      kw.mpint(kBytes, sizeof(kBytes));
-      kMpintLen_ = kw.n;
+    // K の mpint 表現
+    Wr kw(kMpint_, sizeof(kMpint_));
+    kw.mpint(kBytes, sizeof(kBytes));
+    kMpintLen_ = kw.n;
 
-      // 交換ハッシュ H
-      mbedtls_sha256_context sc;
-      mbedtls_sha256_init(&sc);
-      mbedtls_sha256_starts(&sc, 0);
-      hashStr(&sc, (const uint8_t*)vc_.c_str(), vc_.length());
-      hashStr(&sc, (const uint8_t*)vs_.c_str(), vs_.length());
-      hashStr(&sc, kexC_, kexCLen_);
-      hashStr(&sc, kexS_, kexSLen_);
-      hashStr(&sc, sshHostBlob, sshHostBlobLen);
-      hashStr(&sc, qc, qcLen);
-      hashStr(&sc, qs, qsLen);
-      mbedtls_sha256_update(&sc, kMpint_, kMpintLen_);
-      mbedtls_sha256_finish(&sc, H);
-      mbedtls_sha256_free(&sc);
+    // 交換ハッシュ H
+    psa_hash_operation_t sc = psa_hash_operation_init();
+    st = psa_hash_setup(&sc, PSA_ALG_SHA_256);
+    hashStr(&sc, (const uint8_t*)vc_.c_str(), vc_.length());
+    hashStr(&sc, (const uint8_t*)vs_.c_str(), vs_.length());
+    hashStr(&sc, kexC_, kexCLen_);
+    hashStr(&sc, kexS_, kexSLen_);
+    hashStr(&sc, sshHostBlob, sshHostBlobLen);
+    hashStr(&sc, qc, qcLen);
+    hashStr(&sc, qs, qsLen);
+    psa_hash_update(&sc, kMpint_, kMpintLen_);
+    if (st == PSA_SUCCESS) st = psa_hash_finish(&sc, H, sizeof(H), &n);
+    if (st != PSA_SUCCESS) {
+      psa_hash_abort(&sc);
+      sshLogError("exchange_hash", st);
+      return false;
+    }
 
-      if (!haveSession_) {
-        memcpy(sessionId_, H, 32);
-        haveSession_ = true;
-      }
+    if (!haveSession_) {
+      memcpy(sessionId_, H, 32);
+      haveSession_ = true;
+    }
 
-      // 署名（ECDSA/SHA-256 で H に署名）
-      mbedtls_sha256(H, 32, digest, 0);
-      if ((ret = mbedtls_ecdsa_sign(&sshGrp, &sr, &ss, &sshHostD, digest, 32, mbedtls_ctr_drbg_random, &sshDrbg)) != 0) { sshLogError("ecdsa_sign", ret); break; }
-      mbedtls_mpi_write_binary(&sr, rb, 32);
-      mbedtls_mpi_write_binary(&ss, sb, 32);
-      ok = true;
-    } while (false);
-
-    mbedtls_ecp_point_free(&Qc);
-    mbedtls_ecp_point_free(&Qs);
-    mbedtls_mpi_free(&dS);
-    mbedtls_mpi_free(&z);
-    mbedtls_mpi_free(&sr);
-    mbedtls_mpi_free(&ss);
-    if (!ok) return false;
+    // 署名（ECDSA/SHA-256 で H に署名。結果は r(32) || s(32)）
+    st = psa_hash_compute(PSA_ALG_SHA_256, H, 32, digest, sizeof(digest), &n);
+    if (st == PSA_SUCCESS) {
+      st = psa_sign_hash(sshHostKey, PSA_ALG_ECDSA(PSA_ALG_SHA_256), digest, sizeof(digest), sig, sizeof(sig), &n);
+    }
+    if (st != PSA_SUCCESS || n != sizeof(sig)) {
+      sshLogError("sign", st);
+      return false;
+    }
 
     uint8_t sigInner[80], sigBlob[128];
     Wr si(sigInner, sizeof(sigInner));
-    si.mpint(rb, 32);
-    si.mpint(sb, 32);
+    si.mpint(sig, 32);
+    si.mpint(sig + 32, 32);
     Wr sg(sigBlob, sizeof(sigBlob));
     sg.str(SSH_HOSTKEY_NAME);
     sg.str(sigInner, si.n);
@@ -733,21 +744,16 @@ class SshSession {
 
     // 鍵導出（RFC 4253 7.2）。送信側はNEWKEYS送信直後に切り替える
     uint8_t ivIn[32], ivOut[32], keyIn[32], keyOut[32], macIn[32], macOut[32];
-    derive('A', H, ivIn);
-    derive('B', H, ivOut);
-    derive('C', H, keyIn);
-    derive('D', H, keyOut);
-    derive('E', H, macIn);
-    derive('F', H, macOut);
+    if (!derive('A', H, ivIn) || !derive('B', H, ivOut) || !derive('C', H, keyIn) ||
+        !derive('D', H, keyOut) || !derive('E', H, macIn) || !derive('F', H, macOut)) {
+      return false;
+    }
     memcpy(pIvIn_, ivIn, 16);
     memcpy(pKeyIn_, keyIn, 16);
     memcpy(pMacIn_, macIn, 32);
 
     if (!sendSimple(SSH_MSG_NEWKEYS)) return false;
-    mbedtls_aes_setkey_enc(&aesOut_, keyOut, 128);
-    memcpy(ncOut_, ivOut, 16);
-    offOut_ = 0;
-    memcpy(macKeyOut_, macOut, 32);
+    if (!setKeys(aesOut_, aesKeyOut_, macKeyOut_, keyOut, ivOut, macOut)) return false;
     encOut_ = true;
 
     state_ = ST_NEWKEYS;
@@ -755,16 +761,21 @@ class SshSession {
   }
 
   // 共有鍵から用途別（IV・暗号鍵・MAC鍵）の鍵を導出
-  void derive(char x, const uint8_t* H, uint8_t* out) {
-    mbedtls_sha256_context sc;
-    mbedtls_sha256_init(&sc);
-    mbedtls_sha256_starts(&sc, 0);
-    mbedtls_sha256_update(&sc, kMpint_, kMpintLen_);
-    mbedtls_sha256_update(&sc, H, 32);
-    mbedtls_sha256_update(&sc, (const uint8_t*)&x, 1);
-    mbedtls_sha256_update(&sc, sessionId_, 32);
-    mbedtls_sha256_finish(&sc, out);
-    mbedtls_sha256_free(&sc);
+  bool derive(char x, const uint8_t* H, uint8_t* out) {
+    psa_hash_operation_t sc = psa_hash_operation_init();
+    size_t n = 0;
+    psa_status_t st = psa_hash_setup(&sc, PSA_ALG_SHA_256);
+    if (st == PSA_SUCCESS) st = psa_hash_update(&sc, kMpint_, kMpintLen_);
+    if (st == PSA_SUCCESS) st = psa_hash_update(&sc, H, 32);
+    if (st == PSA_SUCCESS) st = psa_hash_update(&sc, (const uint8_t*)&x, 1);
+    if (st == PSA_SUCCESS) st = psa_hash_update(&sc, sessionId_, 32);
+    if (st == PSA_SUCCESS) st = psa_hash_finish(&sc, out, 32, &n);
+    if (st != PSA_SUCCESS) {
+      psa_hash_abort(&sc);
+      sshLogError("derive", st);
+      return false;
+    }
+    return true;
   }
 
   // ---------- メッセージ処理 ----------
@@ -799,10 +810,7 @@ class SshSession {
         return handleEcdhInit(d, len);
       case SSH_MSG_NEWKEYS:
         if (state_ != ST_NEWKEYS) return false;
-        mbedtls_aes_setkey_enc(&aesIn_, pKeyIn_, 128);
-        memcpy(ncIn_, pIvIn_, 16);
-        offIn_ = 0;
-        memcpy(macKeyIn_, pMacIn_, 32);
+        if (!setKeys(aesIn_, aesKeyIn_, macKeyIn_, pKeyIn_, pIvIn_, pMacIn_)) return false;
         encIn_ = true;
         state_ = ST_RUNNING;
         ourKexSent_ = false;  // 次回の再鍵交換に備える
@@ -1025,12 +1033,9 @@ class SshSession {
   bool discardNext_ = false, ourKexSent_ = false, haveSession_ = false;
 
   bool encIn_ = false, encOut_ = false;
-  mbedtls_aes_context aesIn_, aesOut_;
-  uint8_t ncIn_[16], sbIn_[16], ncOut_[16], sbOut_[16];
-  size_t offIn_ = 0, offOut_ = 0;
-  uint8_t macKeyIn_[32], macKeyOut_[32];
+  psa_cipher_operation_t aesIn_ = psa_cipher_operation_init(), aesOut_ = psa_cipher_operation_init();
+  psa_key_id_t aesKeyIn_ = 0, aesKeyOut_ = 0, macKeyIn_ = 0, macKeyOut_ = 0;
   uint8_t pIvIn_[16], pKeyIn_[16], pMacIn_[32];
-  mbedtls_md_context_t md_;
   uint8_t sessionId_[32];
   uint8_t kMpint_[40];
   size_t kMpintLen_ = 0;

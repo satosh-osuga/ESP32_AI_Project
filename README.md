@@ -1,6 +1,14 @@
 # ESP32_AI_Project
 
-ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
+ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。Project7 は LILYGO T-Display-S3 AMOLED 用。
+
+## フォルダ構成
+
+| フォルダ | 内容 |
+|---|---|
+| `Test/` | Project1～Project6 のスケッチ |
+| `Project7/` | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
+| `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
 ## Project1 - WiFi + FTPサーバー
 
@@ -8,13 +16,15 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ### セットアップ
 
-1. `Project1/config.example.h` を `Project1/config.h` としてコピーし、WiFiのSSID・パスワードとFTPのパスワードを書き換える
+1. `Test/Project1/config.example.h` を `Test/Project1/config.h` としてコピーし、WiFiのSSID・パスワードとFTPのパスワードを書き換える
 2. Arduino IDE で以下を設定して書き込む
    - Board: ESP32S3 Dev Module
    - Flash Size: 16MB
    - PSRAM: OPI PSRAM
 
 `partitions.csv` により、アプリ領域 3MB×2、ファイル領域 約9.9MB を確保する。
+
+TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・ハッシュにPSA Crypto APIを使う。
 
 ### FTPS接続（暗黙的TLS）
 
@@ -42,7 +52,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ### セットアップ
 
-1. `Project2/config.example.h` を `Project2/config.h` としてコピーし、WiFiのSSIDとパスワード、SFTPのパスワードを書き換える
+1. `Test/Project2/config.example.h` を `Test/Project2/config.h` としてコピーし、WiFiのSSIDとパスワード、SFTPのパスワードを書き換える
 2. Arduino IDE で以下を設定して書き込む（`partitions.csv` がスケッチ内にあるため自動で使われる）
    - Board: ESP32S3 Dev Module
    - Flash Size: 16MB
@@ -60,7 +70,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 - ホスト: `192.168.1.224`、ポート22、ユーザー/パスワードは config.h の `SFTP_USER` / `SFTP_PASSWORD`
 - 例: `sftp admin@192.168.1.224`、WinSCP はプロトコル「SFTP」
-- SSHはmbedTLSで自前実装（鍵交換 ecdh-sha2-nistp256 / ホスト鍵 ecdsa-sha2-nistp256 / aes128-ctr / hmac-sha2-256 / パスワード認証）。同時接続は1クライアントまで
+- SSHは自前実装で、暗号処理はPSA Crypto API（esp32コア4.xのmbedTLS 4でコンパイルできる）を使う（鍵交換 ecdh-sha2-nistp256 / ホスト鍵 ecdsa-sha2-nistp256 / aes128-ctr / hmac-sha2-256 / パスワード認証）。同時接続は1クライアントまで
 - ホスト鍵は初回起動時に生成してNVSに保存し、シリアルモニタに `SHA256:...` のフィンガープリントを出力する。初回接続時の警告はこれと照合して承認する
 - 対応操作: 一覧・読み書き・削除・名前変更・フォルダ作成/削除・更新日時の設定。FATにはパーミッションや所有者が無いため固定値を返す。名前変更は変更先が既に存在すると失敗する
 
@@ -80,8 +90,8 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 ### セットアップ
 
-1. `Project3/config.example.h` を `Project3/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.225）
-2. Arduino IDE で Project2 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI）にし、Partition Scheme は `Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
+1. `Test/Project3/config.example.h` を `Test/Project3/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.225）
+2. Arduino IDE で Project2 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI）にし、Partition Scheme は `Test/Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
 3. ブラウザで `http://192.168.1.225/` を開く
 
 ### 動作
@@ -126,7 +136,7 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 
 ### セットアップ
 
-1. `Project4/config.example.h` を `Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
+1. `Test/Project4/config.example.h` を `Test/Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
 2. Arduino IDE は Project3 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / `partitions.csv`）で書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
 3. SFTPで `/playlist.txt` を編集してアップロードする（初回起動時に雛形を自動作成）
 4. `http://192.168.1.226/` で再生状態の確認・操作ができる
@@ -170,7 +180,7 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 ### 注意
 
 - FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
-- LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ。ただし `SshServer.h` の暗号処理は、esp32コア4.x（mbedTLS 4）でコンパイルできるようPSA Crypto APIに置き換えている
+- LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ
 
 ## Project5 - Wi-Fiスピーカー（PCM5102A / I2S）
 
@@ -189,13 +199,13 @@ PCの再生音をWi-Fi（TCP）で受け取り、PCM5102A DACで鳴らす。ESP3
 
 ### セットアップ
 
-1. `Project5/config.example.h` を `Project5/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.227）
+1. `Test/Project5/config.example.h` を `Test/Project5/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.227）
 2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI にして書き込む
 
 ### PCの音を鳴らす（Windows）
 
 ```
-powershell -ExecutionPolicy Bypass -File Project5\send-audio.ps1 -HostName 192.168.1.227
+powershell -ExecutionPolicy Bypass -File Test\Project5\send-audio.ps1 -HostName 192.168.1.227
 ```
 
 - 既定の再生デバイスの音を取り込んで送る（追加インストール不要）。停止は Ctrl+C。既定の再生デバイスを変えたときは起動し直す
@@ -256,7 +266,7 @@ Project4 から派生。NASの共有フォルダ（SMB2/3）またはHTTP/HTTPS�
 
 ### セットアップ
 
-1. `Project6/config.example.h` を `Project6/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.228）
+1. `Test/Project6/config.example.h` を `Test/Project6/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.228）
 2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）。外部ライブラリのインストールは不要
 3. SFTP（ポート22）で `/nas.txt`（NASを使う場合）または `/playlist.txt` を編集してアップロードする
 4. `http://<プレーヤーのIP>/` で操作する
@@ -322,7 +332,7 @@ PASSWORD=your_password
 
 ### Web画面
 
-曲名・再生状態・NASの状態・フォルダー一覧を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
+曲名・再生状態・NASの状態・フォルダー一覧を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Test/Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
 
 ### Web API
 
@@ -345,7 +355,7 @@ PASSWORD=your_password
 
 ### ライブラリ
 
-SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
+SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Test/Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
 
 ## Project7 - ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版）
 

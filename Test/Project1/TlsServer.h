@@ -6,20 +6,12 @@
 #include <errno.h>
 #include <lwip/sockets.h>
 #include "mbedtls/ssl.h"
-#include "mbedtls/entropy.h"
-#include "mbedtls/ctr_drbg.h"
 #include "mbedtls/pk.h"
-#include "mbedtls/ecp.h"
 #include "mbedtls/x509_crt.h"
-#include "mbedtls/sha256.h"
 #include "mbedtls/error.h"
-#if __has_include("psa/crypto.h")
-#include "psa/crypto.h"
-#endif
+#include "psa/crypto.h"      // 鍵生成・乱数・ハッシュはPSA Crypto API（esp32コア4.x / mbedTLS 4）
 
 // 自己署名証明書（ECDSA P-256）。初回起動時に生成してNVSに保存する。
-static mbedtls_entropy_context tlsEntropy;
-static mbedtls_ctr_drbg_context tlsDrbg;
 static mbedtls_ssl_config tlsConf;
 static mbedtls_x509_crt tlsCert;
 static mbedtls_pk_context tlsKey;
@@ -42,11 +34,21 @@ static bool tlsGenerateCert(String& certPem, String& keyPem) {
   int ret;
 
   do {
-    if ((ret = mbedtls_pk_setup(&pk, mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY))) != 0) { tlsLogError("pk_setup", ret); break; }
-    if ((ret = mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec(pk), mbedtls_ctr_drbg_random, &tlsDrbg)) != 0) { tlsLogError("ecp_gen_key", ret); break; }
+    // PSAで鍵を作り、PEMに書き出せるようにpkへ複製する
+    psa_key_attributes_t attr = psa_key_attributes_init();
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_ANY_HASH));
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_VERIFY_HASH | PSA_KEY_USAGE_EXPORT);
+    psa_key_id_t keyId = 0;
+    psa_status_t st = psa_generate_key(&attr, &keyId);
+    if (st != PSA_SUCCESS) { tlsLogError("generate_key", (int)st); break; }
+    ret = mbedtls_pk_copy_from_psa(keyId, &pk);
+    psa_destroy_key(keyId);
+    if (ret != 0) { tlsLogError("pk_copy_from_psa", ret); break; }
 
     unsigned char serial[8];
-    mbedtls_ctr_drbg_random(&tlsDrbg, serial, sizeof(serial));
+    if ((st = psa_generate_random(serial, sizeof(serial))) != PSA_SUCCESS) { tlsLogError("random", (int)st); break; }
     serial[0] &= 0x7F;
     serial[0] |= 0x01;
 
@@ -61,7 +63,7 @@ static bool tlsGenerateCert(String& certPem, String& keyPem) {
     if ((ret = mbedtls_x509write_crt_set_issuer_name(&wc, "CN=ESP32-S3 FTPS,O=ESP32_AI_Project")) != 0) { tlsLogError("set_issuer", ret); break; }
     if ((ret = mbedtls_x509write_crt_set_basic_constraints(&wc, 0, -1)) != 0) { tlsLogError("basic_constraints", ret); break; }
 
-    if ((ret = mbedtls_x509write_crt_pem(&wc, (unsigned char*)certBuf, sizeof(certBuf), mbedtls_ctr_drbg_random, &tlsDrbg)) != 0) { tlsLogError("crt_pem", ret); break; }
+    if ((ret = mbedtls_x509write_crt_pem(&wc, (unsigned char*)certBuf, sizeof(certBuf))) != 0) { tlsLogError("crt_pem", ret); break; }
     if ((ret = mbedtls_pk_write_key_pem(&pk, (unsigned char*)keyBuf, sizeof(keyBuf))) != 0) { tlsLogError("key_pem", ret); break; }
 
     certPem = certBuf;
@@ -81,29 +83,21 @@ static bool tlsParseCert(const String& certPem, const String& keyPem) {
   mbedtls_pk_init(&tlsKey);
   if (certPem.length() == 0 || keyPem.length() == 0) return false;
   if (mbedtls_x509_crt_parse(&tlsCert, (const unsigned char*)certPem.c_str(), certPem.length() + 1) != 0) return false;
-  if (mbedtls_pk_parse_key(&tlsKey, (const unsigned char*)keyPem.c_str(), keyPem.length() + 1, nullptr, 0,
-                           mbedtls_ctr_drbg_random, &tlsDrbg) != 0) return false;
+  if (mbedtls_pk_parse_key(&tlsKey, (const unsigned char*)keyPem.c_str(), keyPem.length() + 1, nullptr, 0) != 0) return false;
   return true;
 }
 
 // 初期化。成功時、証明書のSHA-256フィンガープリントを fingerprint に返す。
 static bool tlsInit(String& fingerprint) {
-#if __has_include("psa/crypto.h")
-  psa_crypto_init();
-#endif
+  psa_status_t st = psa_crypto_init();  // TLSの乱数もPSAが供給する
+  if (st != PSA_SUCCESS) {
+    tlsLogError("psa_crypto_init", (int)st);
+    return false;
+  }
   int ret;
-  mbedtls_entropy_init(&tlsEntropy);
-  mbedtls_ctr_drbg_init(&tlsDrbg);
   mbedtls_ssl_config_init(&tlsConf);
   mbedtls_x509_crt_init(&tlsCert);
   mbedtls_pk_init(&tlsKey);
-
-  const char* pers = "esp32_ftps";
-  if ((ret = mbedtls_ctr_drbg_seed(&tlsDrbg, mbedtls_entropy_func, &tlsEntropy,
-                                   (const unsigned char*)pers, strlen(pers))) != 0) {
-    tlsLogError("drbg_seed", ret);
-    return false;
-  }
 
   Preferences prefs;
   if (!prefs.begin("ftps", false)) {
@@ -133,7 +127,6 @@ static bool tlsInit(String& fingerprint) {
     tlsLogError("ssl_config_defaults", ret);
     return false;
   }
-  mbedtls_ssl_conf_rng(&tlsConf, mbedtls_ctr_drbg_random, &tlsDrbg);
   mbedtls_ssl_conf_min_tls_version(&tlsConf, MBEDTLS_SSL_VERSION_TLS1_2);
   mbedtls_ssl_conf_authmode(&tlsConf, MBEDTLS_SSL_VERIFY_NONE);
   if ((ret = mbedtls_ssl_conf_own_cert(&tlsConf, &tlsCert, &tlsKey)) != 0) {
@@ -142,7 +135,11 @@ static bool tlsInit(String& fingerprint) {
   }
 
   unsigned char hash[32];
-  mbedtls_sha256(tlsCert.raw.p, tlsCert.raw.len, hash, 0);
+  size_t hashLen = 0;
+  if ((st = psa_hash_compute(PSA_ALG_SHA_256, tlsCert.raw.p, tlsCert.raw.len, hash, sizeof(hash), &hashLen)) != PSA_SUCCESS) {
+    tlsLogError("fingerprint", (int)st);
+    return false;
+  }
   fingerprint = "";
   for (int i = 0; i < 32; i++) {
     char h[4];

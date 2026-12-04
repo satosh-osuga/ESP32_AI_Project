@@ -8,7 +8,7 @@ build/
 *.map
 
 # 同梱ライブラリのビルド定義（認証情報は含まない）
-!Project6/src/libsmb2/config.h
+!Test/Project6/src/libsmb2/config.h
 !Project7/src/libsmb2/config.h
 
 # Large sample files kept locally only (originals and video)
