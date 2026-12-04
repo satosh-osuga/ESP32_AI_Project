@@ -170,6 +170,8 @@ void sendStatus() {
   json += ",\"battery_mv\":" + String(mv);
   json += ",\"battery_pct\":" + String(mv > 0 ? batteryPercent(mv) : -1);
   json += ",\"battery_blocks\":" + String(mv > 0 ? batteryBlocks(mv) : 0);
+  json += ",\"battery_low\":" + String(BATTERY_LOW_PERCENT);
+  json += ",\"battery_warn\":" + String(BATTERY_WARN_PERCENT);
   json += ",\"display_mode\":" + String((int)displayMode) + ",";
   json += playerStatusJson() + "}";
   server.send(200, "application/json", json);

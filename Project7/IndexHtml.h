@@ -314,7 +314,7 @@ function showBattery(d) {
   const n = d.battery_blocks;
   $('batv').textContent = ' (' + (d.battery_mv / 1000).toFixed(2) + 'V)';
   $('bat').textContent = d.battery_pct + '% ' + '□'.repeat(4 - n) + '■'.repeat(n);
-  $('bat').style.color = d.battery_pct <= 20 ? 'var(--ng)' : '';
+  $('bat').style.color = d.battery_pct <= d.battery_low ? 'var(--ng)' : d.battery_pct <= d.battery_warn ? '#fb923c' : '';
 }
 
 function show(d) {

@@ -681,7 +681,9 @@ static void drawScreen(const ScreenData& d) {
     const int mv = d.batteryCv * 10;
     const int percent = batteryPercent(mv);
     const int lit = batteryBlocks(mv);
-    const uint16_t batColor = percent <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY;
+    const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                              : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                                : RGB565_LIGHTGREY;
     const String percentText = String(percent) + "%";
     const int blockW = 6, blockH = 12, blockGap = 2, blockCount = 4, gap = 10;
     const int labelW = statusFont.width("BAT:");

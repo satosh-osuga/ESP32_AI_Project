@@ -87,6 +87,7 @@ const int BATTERY_BLOCKS_OFF_MV = 2800;                // この電圧以下は�
 const int BATTERY_SAMPLES = 16;                        // 1回の測定で平均する回数
 const unsigned long BATTERY_INTERVAL_MS = 10000;       // 測り直す間隔
 const int BATTERY_LOW_PERCENT = 20;                    // これ以下は赤で表示
+const int BATTERY_WARN_PERCENT = 25;                   // これ以下（赤より上）はオレンジで表示
 
 // ========== 本体の緑色LED（HIGHで点灯） ==========
 const int WIFI_LED_PIN = 38;                           // WiFi未接続の間は点灯、接続できたら消灯
