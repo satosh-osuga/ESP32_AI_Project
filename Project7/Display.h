@@ -179,11 +179,12 @@ struct ScreenData {
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
+  int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
-           shiftY == o.shiftY && batteryCv == o.batteryCv;
+           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash;
   }
 };
 
@@ -274,6 +275,8 @@ static void collectScreenData(ScreenData& d) {
   }
   d.mode = displayMode;
   d.batteryCv = (batteryMilliVolts() + 5) / 10;
+  d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
+  if (d.splash) d.title = "Music Player";
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -581,18 +584,32 @@ static void drawClockFace(const ScreenData& d) {
   canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
 }
 
+// 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠と表示中の処理を描く
+static void drawSplash(const ScreenData& d) {
+  const int w = 360, h = 120, border = 2;
+  const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX;
+  const int y = 6 + d.shiftY + SPECTRUM_Y + (SPECTRUM_HEIGHT - h) / 2;
+  const String name = "TRIO";
+  const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
+  canvas->fillRect(x, y, w, h, RGB565_BLUE);
+  canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
+  popupFont.draw(canvas, name, x + (w - popupFont.width(name)) / 2, y + 24, RGB565_WHITE);
+  statusFont.draw(canvas, message, x + (w - statusFont.width(message)) / 2, y + 80, RGB565_SKYBLUE);
+}
+
 static void drawScreen(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
 
   canvas->fillSprite(RGB565_BLACK);
-  if (d.mode == MODE_CLOCK) drawClockFace(d);
+  if (d.splash) drawSplash(d);
+  else if (d.mode == MODE_CLOCK) drawClockFace(d);
   else if (d.mode == MODE_VU) drawMeters(d);
   else drawSpectrum(d);
 
   // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
-  int clockWidth = d.mode != MODE_CLOCK && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
   titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
   if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
@@ -757,7 +774,7 @@ static void displayTask(void*) {
     }
 
     // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）
-    bool moved = d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
+    bool moved = d.splash ? false : d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
     if (redraw) {
       if (!first && DISPLAY_DEBUG_LOG) {  // 全画面の描き直しの原因（ちらつきの調査用）
         Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d shift=%d\n",

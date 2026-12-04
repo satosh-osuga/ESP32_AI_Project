@@ -81,8 +81,7 @@ static volatile bool reqListReload = false;            // 代替中の playlist.
 static volatile bool nasNoSource = false;              // NASに接続できず、playlist.txt にも曲が無い
 static bool scanOk = false;                            // 直近のNAS列挙が成功したか
 static unsigned long lastScanMs = 0;
-static bool firstSourceLoad = true;                    // 起動して最初の読み込み（NASは保存した一覧を使う）
-static bool nasVerifyPending = false;                  // 保存した一覧で再生中。次の曲の切れ目で列挙して確かめる
+static volatile bool playerStarting = true;            // 起動して最初の一覧を作り終えるまで（スプラッシュ画面を出す）
 
 // 設定・プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
@@ -229,8 +228,17 @@ static void setPlayerError(const String& error) {
   xSemaphoreGive(playerMutex);
 }
 
+// 内部RAMの残り（現在、起動してからの最小、連続して確保できる最大）をシリアルに出す
+static void printInternalHeap() {
+  Serial.printf("Internal RAM: free %u, min %u, largest block %u bytes\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+
 // 設定を読み直してプレイリストを作る（再生タスクから呼ぶ）
 static void loadSource() {
+  PsramPreferred psram;  // 一覧は外部RAMに置く
   nasDisconnect();
   loadNasConfig();
   nasFailCount = 0;
@@ -248,16 +256,11 @@ static void loadSource() {
   xSemaphoreGive(playerMutex);
 
   std::vector<String> list;
-  nasVerifyPending = false;
   if (nasMode) {
     playerState = PLAYER_CONNECTING;
-    // 起動して最初の読み込みは、保存した一覧があれば使う（Webの「再読み込み」や nas.txt の更新では列挙し直す）
-    if (firstSourceLoad && nasListLoad(list)) {
-      scanOk = true;
-      nasVerifyPending = true;
-    } else {
-      scanOk = nasScanAndSave(list, previous);
-    }
+    // 起動して最初は、保存してある一覧を読んで、列挙した結果と比べる（同じならファイルを書き換えない）
+    if (playerStarting && nasListLoad(list)) previous.swap(list);
+    scanOk = nasScanAndSave(list, previous);
     lastScanMs = millis();
     if (!scanOk) {
       list.clear();
@@ -266,16 +269,16 @@ static void loadSource() {
   } else {
     readPlaylistFile(list);
   }
-  firstSourceLoad = false;
   Serial.printf("Playlist loaded (%s): %u entries\n", nasMode ? "NAS" : "playlist.txt", (unsigned)list.size());
   setPlaylist(list);
+  playerStarting = false;
+  printInternalHeap();
 }
 
 // NASのフォルダを定期的に列挙し直す（曲と曲の間で呼ぶ）。cur は新しい一覧での位置に直す
 static void refreshNasList(int& cur) {
-  if (!nasMode) return;
-  if (!nasVerifyPending && millis() - lastScanMs < (scanOk ? NAS_RESCAN_INTERVAL_MS : NAS_RETRY_INTERVAL_MS)) return;
-  nasVerifyPending = false;
+  if (!nasMode || millis() - lastScanMs < (scanOk ? NAS_RESCAN_INTERVAL_MS : NAS_RETRY_INTERVAL_MS)) return;
+  PsramPreferred psram;  // 一覧は外部RAMに置く
   std::vector<String> list;
   scanOk = nasScanAndSave(list, playlist);  // 一覧を書き換えるのは再生タスクだけなので、読み出しに排他は不要
   lastScanMs = millis();
@@ -331,6 +334,7 @@ static void reloadFallbackList(int& cur) {
 bool playerNasError() { return nasMode && nasFailCount > 0; }  // NASに接続できず再試行中
 bool playerNasFallback() { return nasFallback; }               // playlist.txt で代替中
 bool playerNasNoSource() { return nasNoSource; }               // NASも playlist.txt も再生できない
+bool playerIsStarting() { return playerStarting; }             // 起動して最初の一覧を作っている
 
 // メインループから定期的に呼ぶ：プレイリスト・NAS設定の更新を検知して読み直しを依頼する
 void playerPoll() {
