@@ -47,25 +47,25 @@ public:
   // (x, y) を左上として1行を描く
   template <class Gfx>
   void draw(Gfx* gfx, const String& s, int x, int y, uint16_t color) const {
-    size_t pos = 0;
-    int previous = 0;  // 直前の文字の送り幅
-    while (pos < s.length()) {
-      uint32_t code = nextCode(s, pos);
-      Glyph g;
-      if (code != ' ' && find(code, g)) {
-        // 分離した濁点・半濁点は、直前の文字の位置に重ねる
-        int origin = code == 0x3099 || code == 0x309A ? x - previous : x;
-        const uint8_t* bitmap = data + g.offset;
-        for (int row = 0; row < g.height; row++) {
-          for (int col = 0; col < g.width; col++) {
-            uint8_t alpha = pgm_read_byte(bitmap + row * g.width + col);
-            if (alpha) gfx->drawPixel(origin + g.left + col, y + ascent - g.top + row, blend(color, alpha));
-          }
+    forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) { gfx->drawPixel(px, py, blend(color, alpha)); });
+  }
+
+  // フチ（幅2画素、outline色）を付けて1行を描く。背景が何色でもよい
+  template <class Gfx>
+  void drawOutlined(Gfx* gfx, const String& s, int x, int y, uint16_t color, uint16_t outline) const {
+    // 1回目：文字の濃い部分の周りをフチの色で塗る
+    forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) {
+      if (alpha < 96) return;
+      for (int dy = -2; dy <= 2; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+          if (abs(dx) + abs(dy) < 4) gfx->drawPixel(px + dx, py + dy, outline);
         }
       }
-      previous = advance(code);
-      x += previous;
-    }
+    });
+    // 2回目：その上に文字を重ねる（縁はフチの色と混ぜる）
+    forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) {
+      if (alpha >= 24) gfx->drawPixel(px, py, mix(color, outline, alpha));
+    });
   }
 
   // maxWidth で折り返して最大 lines 行を描く。入りきらなければ末尾を「...」にする
@@ -94,6 +94,39 @@ private:
   int count;
   int ascent = 0;
   int descent = 0;
+
+  // (x, y) を左上とした1行の、濃度が0でない画素ごとに plot(x, y, 濃度) を呼ぶ
+  template <class Plot>
+  void forEachPixel(const String& s, int x, int y, Plot plot) const {
+    size_t pos = 0;
+    int previous = 0;  // 直前の文字の送り幅
+    while (pos < s.length()) {
+      uint32_t code = nextCode(s, pos);
+      Glyph g;
+      if (code != ' ' && find(code, g)) {
+        // 分離した濁点・半濁点は、直前の文字の位置に重ねる
+        int origin = code == 0x3099 || code == 0x309A ? x - previous : x;
+        const uint8_t* bitmap = data + g.offset;
+        for (int row = 0; row < g.height; row++) {
+          for (int col = 0; col < g.width; col++) {
+            uint8_t alpha = pgm_read_byte(bitmap + row * g.width + col);
+            if (alpha) plot(origin + g.left + col, y + ascent - g.top + row, alpha);
+          }
+        }
+      }
+      previous = advance(code);
+      x += previous;
+    }
+  }
+
+  // 濃度 alpha で fg を bg に重ねた色（RGB565）
+  static uint16_t mix(uint16_t fg, uint16_t bg, uint8_t alpha) {
+    const int inv = 255 - alpha;
+    uint32_t r = (((fg >> 11) & 0x1F) * alpha + ((bg >> 11) & 0x1F) * inv) / 255;
+    uint32_t g = (((fg >> 5) & 0x3F) * alpha + ((bg >> 5) & 0x3F) * inv) / 255;
+    uint32_t b = ((fg & 0x1F) * alpha + (bg & 0x1F) * inv) / 255;
+    return (r << 11) | (g << 5) | b;
+  }
 
   int32_t read32(size_t at) const {
     uint32_t v = 0;
