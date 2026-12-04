@@ -546,12 +546,11 @@ static void drawVerticalSegment(int xc, int ya, int yb, int t, uint16_t color) {
   canvas->fillTriangle(xc, yb, xc - h, yb - h, xc + h, yb - h, color);
 }
 
-// 1桁（左上 x, y、幅 w、高さ h、太さ t）。digit が負なら横棒（-）
-static void drawSegmentDigit(int x, int y, int w, int h, int t, int digit) {
+// 1桁（左上 x, y、幅 w、高さ h、太さ t、セグメント間の隙間 g）。digit が負なら横棒（-）
+static void drawSegmentDigit(int x, int y, int w, int h, int t, int digit, int g = 2) {
   // ビット0〜6 = a(上) b(右上) c(右下) d(下) e(左下) f(左上) g(中)
   static const uint8_t patterns[10] = { 63, 6, 91, 79, 102, 109, 125, 7, 127, 111 };
   const uint8_t bits = digit >= 0 && digit <= 9 ? patterns[digit] : 64;
-  const int g = 2;  // セグメント間の隙間
   const int xl = x + t / 2, xr = x + w - t / 2;
   const int yt = y + t / 2, ym = y + h / 2, yb = y + h - t / 2;
   auto color = [&](int bit) { return (bits >> bit) & 1 ? SEGMENT_ON : SEGMENT_OFF; };
@@ -584,6 +583,25 @@ static void drawClockFace(const ScreenData& d) {
   canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
 }
 
+// 1行目の右端に置く小さい HH:MM（時計モードと同じ7セグメント風）
+static const int SMALL_CLOCK_W = 13, SMALL_CLOCK_H = 24, SMALL_CLOCK_T = 3;
+static const int SMALL_CLOCK_GAP = 4, SMALL_CLOCK_COLON = 3;
+static const int SMALL_CLOCK_WIDTH = 4 * SMALL_CLOCK_W + 4 * SMALL_CLOCK_GAP + SMALL_CLOCK_COLON;
+
+static void drawSmallClock(const String& clock, int x, int y) {
+  const int w = SMALL_CLOCK_W, h = SMALL_CLOCK_H, t = SMALL_CLOCK_T, gap = SMALL_CLOCK_GAP;
+  const bool valid = clock.length() == 5;
+  auto digit = [&](int i, int dx) { drawSegmentDigit(dx, y, w, h, t, valid ? clock[i] - '0' : -1, 1); };
+
+  const int colonX = x + 2 * (w + gap);
+  digit(0, x);
+  digit(1, x + w + gap);
+  digit(3, colonX + SMALL_CLOCK_COLON + gap);
+  digit(4, colonX + SMALL_CLOCK_COLON + gap + w + gap);
+  canvas->fillRect(colonX, y + h / 3 - 1, SMALL_CLOCK_COLON, SMALL_CLOCK_COLON, SEGMENT_ON);
+  canvas->fillRect(colonX, y + h * 2 / 3 - 1, SMALL_CLOCK_COLON, SMALL_CLOCK_COLON, SEGMENT_ON);
+}
+
 // 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠と表示中の処理を描く
 static void drawSplash(const ScreenData& d) {
   const int w = 360, h = 120, border = 2;
@@ -609,9 +627,9 @@ static void drawScreen(const ScreenData& d) {
   else drawSpectrum(d);
 
   // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
-  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? titleFont.width(d.clock) + 16 : 0;
+  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? SMALL_CLOCK_WIDTH + 16 : 0;
   titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
-  if (clockWidth) titleFont.draw(canvas, d.clock, right - titleFont.width(d.clock), top, RGB565_LIGHTGREY);
+  if (clockWidth) drawSmallClock(d.clock, right - SMALL_CLOCK_WIDTH, top + 1);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
