@@ -40,7 +40,7 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#battery">バッテリー残量表示</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -202,6 +202,25 @@ code{font-family:Consolas,monospace}
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg" alt="スペクトラム表示に重ねた Sleep のポップアップ"><figcaption>スペクトラム表示でスリープするとき（青い枠の中に <code>Sleep</code>）</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg" alt="VUメーター表示に重ねた Sleep のポップアップ"><figcaption>VUメーター表示でスリープするとき</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg" alt="時刻表示に重ねた Sleep のポップアップ"><figcaption>時刻表示でスリープするとき</figcaption></figure>
+
+<h2 id="battery">Project7 のバッテリー残量表示</h2>
+<p>画面の最終行に、<code>BAT: 52% □■■■</code> の形式で残量と4段階のブロックを表示します。ブロックは右側から点灯します。</p>
+<div class="scroll"><table>
+<tr><th>ブロック表示</th><th>電圧</th><th>残量（%）</th><th>表示色</th></tr>
+<tr><td><code>■■■■</code></td><td>3.99 V 以上</td><td>76～100</td><td>薄いグレー</td></tr>
+<tr><td><code>□■■■</code></td><td>3.76～3.98 V</td><td>51～75</td><td>薄いグレー</td></tr>
+<tr><td><code>□□■■</code></td><td>3.54～3.75 V</td><td>26～50</td><td>薄いグレー</td></tr>
+<tr><td><code>□□□■</code></td><td>3.49～3.53 V</td><td>21～25</td><td>薄いグレー</td></tr>
+<tr><td><code>□□□■</code></td><td>2.81～3.48 V</td><td>0～20</td><td>赤</td></tr>
+<tr><td><code>□□□□</code></td><td>2.80 V 以下</td><td>0</td><td>赤</td></tr>
+</table></div>
+<ul>
+<li><b>残量の計算:</b> 3.30 V を 0%、4.20 V を 100% とする直線換算です（小数点以下は切り捨て）。4.20 V 以上は 100%、3.30 V 以下は 0% です。</li>
+<li><b>ブロック:</b> 2.80 V より高ければ、残量が 0% でも1個点灯します。</li>
+<li><b>測定:</b> GPIO4 の ADC で測ります（電圧は基板上で 1/2 に分圧されています）。10秒ごとに16回の平均を取り、前の値 7/8 と新しい値 1/8 で平滑化します。画面は 0.01 V 単位に丸めた値で判定します。</li>
+<li><b>注意:</b> 充電中や USB 接続中は充電 IC の電圧を測るため、実際の残量より高く表示されます。バッテリーの有無は判定しません。電池の電圧は直線的には下がらないため、残量は目安です。</li>
+<li><b>設定:</b> しきい値と測定間隔は <code>config.h</code> の <code>BATTERY_*</code> で変更できます。</li>
+</ul>
 
 <h2 id="burnin">AMOLED の焼き付き対策</h2>
 <p>AMOLED（有機EL）は、同じ表示を長く続けると焼き付くことがあります。Project7 では次の2つで対策しています。</p>
