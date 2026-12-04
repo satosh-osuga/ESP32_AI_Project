@@ -343,8 +343,8 @@ static const uint16_t METER_FRAME = RGB565(96, 70, 28);        // 文字盤の�
 static const uint16_t METER_DOME_RING = RGB565(150, 120, 60);  // 台座の縁
 static const uint16_t METER_DOME = RGB565(36, 34, 32);         // 台座
 static const char* const METER_LOGO = "TRIO";                   // 台座に入れる文字
-static const uint16_t METER_LOGO_COLOR = RGB565(139, 0, 0);      // 濃い赤
-static const uint16_t METER_LOGO_EDGE = RGB565(232, 204, 136);   // 文字のフチ（淡い金色）
+static const uint16_t METER_LOGO_COLOR = RGB565_WHITE;           // 文字色は白
+static const uint16_t METER_LOGO_EDGE = RGB565(139, 0, 0);       // 文字のフチ（濃い赤）
 const int METER_BASE_H = 26;           // 台座（台形）の高さ
 const int METER_BASE_BOTTOM_W = 224;   // 台座の下辺の幅
 const int METER_BASE_TOP_W = 184;      // 台座の上辺の幅（針の振れの両端が出てくる位置より広くする）
@@ -502,7 +502,7 @@ static void drawMeters(const ScreenData& d) {
     canvas->fillTriangle(cx - bottomHalf, baseBottom, cx + bottomHalf, baseBottom, cx - topHalf, baseTop, METER_DOME);
     canvas->fillTriangle(cx + bottomHalf, baseBottom, cx + topHalf, baseTop, cx - topHalf, baseTop, METER_DOME);
     canvas->drawLine(cx - topHalf, baseTop, cx + topHalf, baseTop, METER_DOME_RING);
-    // 台座の中央にロゴ（濃い赤の文字にフチを付ける）
+    // 台座の中央にロゴ（白い文字にフチを付ける）
     statusFont.drawOutlined(canvas, METER_LOGO, cx - statusFont.width(METER_LOGO) / 2,
                             baseTop + (METER_BASE_H - statusFont.height()) / 2 + 1, METER_LOGO_COLOR, METER_LOGO_EDGE);
   }

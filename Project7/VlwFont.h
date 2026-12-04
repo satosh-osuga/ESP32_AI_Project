@@ -50,16 +50,14 @@ public:
     forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) { gfx->drawPixel(px, py, blend(color, alpha)); });
   }
 
-  // フチ（幅2画素、outline色）を付けて1行を描く。背景が何色でもよい
+  // フチ（幅1画素、outline色）を付けて1行を描く。背景が何色でもよい
   template <class Gfx>
   void drawOutlined(Gfx* gfx, const String& s, int x, int y, uint16_t color, uint16_t outline) const {
     // 1回目：文字の濃い部分の周りをフチの色で塗る
     forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) {
       if (alpha < 96) return;
-      for (int dy = -2; dy <= 2; dy++) {
-        for (int dx = -2; dx <= 2; dx++) {
-          if (abs(dx) + abs(dy) < 4) gfx->drawPixel(px + dx, py + dy, outline);
-        }
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) gfx->drawPixel(px + dx, py + dy, outline);
       }
     });
     // 2回目：その上に文字を重ねる（縁はフチの色と混ぜる）
