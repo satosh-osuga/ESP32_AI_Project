@@ -187,7 +187,7 @@ code{font-family:Consolas,monospace}
 
 <h2 id="sample">Project7 の表示例</h2>
 <p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで動かしている画面の写真です（2026-12-03 と 12-05 の撮影。画面の部分だけを切り出して傾きを直してあります。文字の下に薄く二重に見えるのは撮影時の映り込みです）。1行目に曲名と時刻、最終行に再生状態・取得元・バッテリー・IPアドレスが表示されます。中央は表示モードで切り替わります。</p>
-<p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤、21～25% はオレンジ）。写真ごとに撮影時の残量が異なるため、点灯しているブロックの数も異なります。</p>
+<p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤、21～50% はオレンジ）。写真ごとに撮影時の残量が異なるため、点灯しているブロックの数も異なります。</p>
 <p>表示モードは、画面モード切替スイッチ（GPIO13）を短く押すか、Web 画面のディスプレイモードのボタンを押すと「スペクトラム → VUメーター → 時刻」の順に切り替わります。</p>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg" alt="スペクトラム表示"><figcaption>スペクトラム（左右12本ずつ。左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.58.54.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤。下部の台座は、左がサンプリングレート、右がビットレート）</figcaption></figure>
@@ -212,7 +212,7 @@ code{font-family:Consolas,monospace}
 <tr><th>ブロック表示</th><th>電圧</th><th>残量（%）</th><th>表示色</th></tr>
 <tr><td><code>■■■■</code></td><td>3.99 V 以上</td><td>76～100</td><td>薄いグレー</td></tr>
 <tr><td><code>□■■■</code></td><td>3.76～3.98 V</td><td>51～75</td><td>薄いグレー</td></tr>
-<tr><td><code>□□■■</code></td><td>3.54～3.75 V</td><td>26～50</td><td>薄いグレー</td></tr>
+<tr><td><code>□□■■</code></td><td>3.54～3.75 V</td><td>26～50</td><td>オレンジ</td></tr>
 <tr><td><code>□□□■</code></td><td>3.49～3.53 V</td><td>21～25</td><td>オレンジ</td></tr>
 <tr><td><code>□□□■</code></td><td>2.81～3.48 V</td><td>0～20</td><td>赤</td></tr>
 <tr><td><code>□□□□</code></td><td>2.80 V 以下</td><td>0</td><td>赤</td></tr>
