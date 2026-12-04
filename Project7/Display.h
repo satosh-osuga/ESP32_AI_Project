@@ -21,6 +21,7 @@
 #include "VlwFont.h"
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
+#include "NotoSansBold36.h"
 
 enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 
@@ -166,6 +167,7 @@ const int SPECTRUM_ROWS = 172;
 
 static const VlwFont titleFont(Latin_Hiragana_24);  // 曲名
 static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
+static const VlwFont popupFont(NotoSansBold36);     // スリープ前のポップアップ
 
 // 文字で表示する内容。前回と違うときだけ全画面を描き直す
 struct ScreenData {
@@ -669,14 +671,12 @@ static void flushSpectrum() {
 
 // 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
 static void drawSleepPopup() {
-  const int w = 320, h = 130, radius = 16, border = 4;
-  const int scale = 3;  // 文字の拡大率
+  const int w = 200, h = 80, radius = 12, border = 4;
   const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
   const String text = "Sleep";
   canvas->fillRoundRect(x, y, w, h, radius, RGB565_BLUE);  // 青い枠線
   canvas->fillRoundRect(x + border, y + border, w - border * 2, h - border * 2, radius - border, RGB565_BLACK);
-  titleFont.drawScaled(canvas, text, x + (w - titleFont.width(text) * scale) / 2,
-                       y + (h - titleFont.height() * scale) / 2, RGB565_WHITE, scale);
+  popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2, RGB565_WHITE);
 }
 
 static void displayTask(void*) {
