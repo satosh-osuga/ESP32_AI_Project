@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project7 のタスク構成（FreeRTOS）</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1d232b;--sub:#5b6674;--line:#dde1e7;--accent:#b3141c;--warn:#fff4d6;--warnline:#d99a00}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2128;--text:#e6e9ee;--sub:#9aa5b4;--line:#323945;--accent:#ff6b6f;--warn:#3a2f12;--warnline:#d99a00}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:0 0 4px;font-size:26px}
+h2{margin:36px 0 12px;font-size:19px;border-left:5px solid var(--accent);padding-left:10px}
+h3{margin:0 0 8px;font-size:16px}
+.sub{color:var(--sub)}
+nav a{display:inline-block;margin:0 12px 4px 0}
+a{color:var(--accent)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{white-space:nowrap}
+.note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
+.cores{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.core{background:var(--card);border:1px solid var(--line);padding:12px}
+.task{border:1px solid var(--line);border-left:4px solid var(--accent);padding:6px 10px;margin:8px 0}
+.task.sys{border-left-color:var(--sub);color:var(--sub)}
+code{font-family:Consolas,monospace}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Project7 のタスク構成（FreeRTOS）</h1>
+<p class="sub">ESP32-S3（2コア）上で、Project7 が処理をどのように分担しているかの概要です。値は <code>Project7</code> のソースと <code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の設定に基づきます。<br>
+<a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a> に戻る</p>
+
+<nav>
+<a href="#overview">全体像</a><a href="#tasks">タスク一覧</a><a href="#flow">データの流れ</a><a href="#sync">排他と通知</a><a href="#sleep">起動とスリープ</a><a href="#rules">変更時の注意</a>
+</nav>
+
+<h2 id="overview">全体像</h2>
+<p>画面の描画を Core 0 に、音声の再生と操作の受け付けを Core 1 に分けています。描画の負荷が再生に影響しにくい構成です。</p>
+<div class="cores">
+<div class="core">
+<h3>Core 0：画面表示（と無線）</h3>
+<div class="task"><b>display</b>（優先度 1）<br>画面の描画、FFT、VUメーター、時刻、バッテリー測定、減光と焼き付き対策</div>
+<div class="task sys"><b>システム</b><br>WiFi ドライバー、TCP/IP（lwIP）</div>
+</div>
+<div class="core">
+<h3>Core 1：再生と操作</h3>
+<div class="task"><b>buttons</b>（優先度 6）<br>スイッチの処理（GPIO 割り込みで起床）</div>
+<div class="task"><b>player</b>（優先度 5）<br>曲の取得（NAS / HTTP）、MP3 デコード、I2S 出力、曲一覧の作成</div>
+<div class="task"><b>loopTask</b>（優先度 1、Arduino の <code>loop()</code>）<br>WiFi の監視、Web サーバー、SFTP、NTP、LED、スリープの実行</div>
+</div>
+</div>
+
+<h2 id="tasks">タスク一覧</h2>
+<div class="scroll"><table>
+<tr><th>タスク</th><th>コア</th><th>優先度</th><th>スタック</th><th>実装</th><th>動く間隔・きっかけ</th></tr>
+<tr><td><code>display</code></td><td>0</td><td>1</td><td>8 KB</td><td><code>Display.h</code></td><td>40 ms ごと。表示内容の確認は 100 ms ごと</td></tr>
+<tr><td><code>buttons</code></td><td>1</td><td>6</td><td>4 KB</td><td><code>Buttons.h</code></td><td>割り込みの通知があるとき。チャタリング除去、長押し、連続入力の時刻にも起床</td></tr>
+<tr><td><code>player</code></td><td>1</td><td>5</td><td>32 KB</td><td><code>Player.h</code></td><td>常時。I2S の出力待ちや受信待ちの間は他のタスクに譲る</td></tr>
+<tr><td><code>loopTask</code></td><td>1</td><td>1</td><td>8 KB</td><td><code>Project7.ino</code></td><td><code>loop()</code> を約 1 ms の待ちを挟んで繰り返す</td></tr>
+</table></div>
+<ul>
+<li><b>buttons を最も高くしている理由:</b> 再生中や、<code>loop()</code> が Web / SFTP の処理で止まっていても、操作にすぐ反応するためです。処理は短く、通常は停止しています。</li>
+<li><b>player を loopTask より高くしている理由:</b> 音切れを防ぐためです。</li>
+<li><b>display を Core 0 に置いている理由:</b> FFT と画面転送の負荷を、再生と別のコアに分けるためです。</li>
+</ul>
+
+<h2 id="flow">データの流れ</h2>
+<div class="scroll"><table>
+<tr><th>流れ</th><th>内容</th></tr>
+<tr><td>player → I2S → DAC</td><td>デコードした音声に音量を適用して出力します</td></tr>
+<tr><td>player → display</td><td>音量を適用する前の波形をコピーします（<code>spectrumFeed()</code>）。FFT と実効値の計算は display が行います</td></tr>
+<tr><td>buttons / loopTask → player</td><td>次の曲、フォルダー移動、一時停止、音量などの要求を変数に書き、player が反映します</td></tr>
+<tr><td>buttons / loopTask → display</td><td>表示モードと明るさを変更し、display が次の確認で反映します</td></tr>
+<tr><td>buttons → loopTask</td><td>長押しでスリープの指示を立て、<code>loop()</code> が実行します</td></tr>
+</table></div>
+
+<h2 id="sync">排他と通知</h2>
+<div class="scroll"><table>
+<tr><th>仕組み</th><th>名前</th><th>守るもの・用途</th></tr>
+<tr><td>ミューテックス</td><td><code>playerMutex</code></td><td>曲の一覧、フォルダーの一覧、再生中の曲、エラー文</td></tr>
+<tr><td>クリティカルセクション</td><td><code>folderMux</code></td><td>フォルダー移動と曲指定の要求</td></tr>
+<tr><td>クリティカルセクション</td><td><code>pauseMux</code></td><td>一時停止の切り替え（buttons と loopTask の両方から呼ぶ）</td></tr>
+<tr><td>クリティカルセクション</td><td><code>spectrumMux</code></td><td>波形のコピー（コア間で受け渡す）</td></tr>
+<tr><td>タスク通知</td><td><code>buttonIsr()</code></td><td>割り込みから buttons を起こす。割り込み内では通知だけを行う</td></tr>
+<tr><td>アトミック操作</td><td><code>displayConfigDirty</code></td><td>表示設定の保存を、player と display のどちらか1回だけにする</td></tr>
+<tr><td><code>volatile</code> 変数</td><td>音量、再生状態、各種の要求</td><td>単純な値の受け渡し</td></tr>
+</table></div>
+
+<h2 id="sleep">起動とスリープ</h2>
+<ul>
+<li><b>起動:</b> <code>setup()</code> が display と buttons を先に起動し、WiFi の接続を開始してから player を起動します。player が最初の曲一覧を作り終えるまで、display はスプラッシュ画面を表示します。</li>
+<li><b>スリープ:</b> <code>loop()</code> が順に実行します。player に停止を依頼して通信を閉じ、display に <code>Sleep</code> の表示と消灯を依頼します。player の停止を確認してから WiFi を切り、ディープスリープに入ります。player と display は、依頼を処理した後に自分で停止します（<code>vTaskSuspend</code>）。</li>
+</ul>
+
+<h2 id="rules">変更時の注意</h2>
+<div class="note">
+<ul>
+<li>NAS（libsmb2）はスレッドセーフではないため、接続・列挙・読み出しはすべて player から呼びます。</li>
+<li>画面（QSPI）を操作するのは、起動後は display だけです。</li>
+<li>フラッシュ（FATFS）への書き込み中は処理が一時的に止まり、音が途切れます。表示設定は、再生中は曲の切れ目で保存します。</li>
+<li>曲の一覧は外部RAM（PSRAM）に置きます。内部RAMが不足すると、画面転送用のバッファが確保できなくなります。</li>
+<li>通信を閉じている途中で WiFi を切ると異常終了するため、player の停止を確認してから切ります。</li>
+</ul>
+</div>
+
+</main>
+</body>
+</html>

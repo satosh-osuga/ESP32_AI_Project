@@ -40,7 +40,7 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#burnin">焼き付き対策</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -170,6 +170,7 @@ code{font-family:Consolas,monospace}
 </ul>
 
 <h2 id="repo">Project7 の使用ピン</h2>
+<p>FreeRTOS のタスクと2つのコアの分担は、<a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a>にまとめています。</p>
 <p><code>Project7/config.example.h</code> の値です（資料ではなくリポジトリの内容）。</p>
 <div class="scroll"><table>
 <tr><th>用途</th><th>GPIO</th></tr>
