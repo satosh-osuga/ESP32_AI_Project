@@ -22,8 +22,8 @@ static const char* bootReasonName() {
     case ESP_RST_DEEPSLEEP: return "DeepSleep";
     case ESP_RST_SW: return "Software";
     case ESP_RST_PANIC: return "Panic";
-    case ESP_RST_INT_WDT: return "IntWatchdog";
-    case ESP_RST_TASK_WDT: return "TaskWatchdog";
+    case ESP_RST_INT_WDT: return "IntWDT";
+    case ESP_RST_TASK_WDT: return "TaskWDT";
     case ESP_RST_WDT: return "Watchdog";
     case ESP_RST_BROWNOUT: return "Brownout";
     case ESP_RST_USB: return "USB";

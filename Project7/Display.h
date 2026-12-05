@@ -19,6 +19,7 @@
 #include "Battery.h"
 #include "Spectrum.h"
 #include "Diag.h"
+#include "BootLog.h"
 #include "VlwFont.h"
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
@@ -717,8 +718,9 @@ static void drawDiag(const ScreenData& d) {
                             : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
                                                               : RGB565_WHITE;
   item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
-  item(half, top + 70, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
+  item(half, top + 70, "BOOT", bootReasonName(), RGB565_WHITE);  // 起動の理由
 
+  item(left, top + 102, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
   item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + "kbps", RGB565_WHITE);
 
   // FATFS の使用量 / 全容量（MB。小数第2位以下は切り捨て）
