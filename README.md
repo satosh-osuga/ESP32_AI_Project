@@ -1,8 +1,8 @@
 # ESP32_AI_Project
 
-ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。Project7 は LILYGO T-Display-S3 AMOLED 用。
+ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。Project7 と Project8 は LILYGO T-Display-S3 AMOLED 用。
 
-このページでは Project7 を説明する。Project1～Project6 の説明は [Test/README.md](Test/README.md) を参照。
+このページでは Project7 と Project8 を説明する。Project1～Project6 の説明は [Test/README.md](Test/README.md) を参照。
 
 ## フォルダ構成
 
@@ -10,6 +10,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 |---|---|
 | `Test/` | Project1～Project6 のスケッチ（説明は [Test/README.md](Test/README.md)） |
 | `Project7/` | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
+| `Project8/` | iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
 ## Project7 - ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版）
@@ -176,6 +177,40 @@ SFTPで直接書き換えたときは、再起動すると反映される（範�
 - `DisplayConfig.txt`、`ipconfig.txt` は、アップロード後に再起動すると反映される
 - `nasPlayList.txt`（Project7 が作る曲一覧）は編集しない。削除すると次の起動で作り直す
 - `index.html` を変えたいときは、削除して再起動すると初期内容で作り直す
+
+## Project8 - iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版）
+
+LILYGO T-Display-S3 AMOLED V1.0 を、Bluetooth LE で iPhone のカメラのシャッターを切るリモコンにする。HID 機器の「音量を上げる」キーを送るので、iPhone 側にアプリを追加する必要はない。
+
+### ボタン
+
+内蔵プルアップを使い、押すと LOW になる（配線: GPIO → スイッチ → GND）。外付けスイッチは無くても使える。
+
+| 機能 | 本体のボタン | 外付けスイッチ |
+|---|---|---|
+| シャッター | GPIO21 | GPIO42 |
+| 長押しでスリープ、押すと復帰 | BOOT (GPIO0) | GPIO13 |
+
+シャッターボタンを押している間はキーを押したままにする。長押しの動作（連写や動画撮影）は、iPhone 本体の音量ボタンと同じで、iPhone の設定による。
+
+### 使い方
+
+1. 書き込み後、iPhone の「設定」→「Bluetooth」で `T-Display Shutter` を選んで接続する
+2. 画面に `CONNECTED` と表示されたら、iPhone のカメラアプリを開いてシャッターボタンを押す
+
+2回目以降は自動で接続する。接続できなくなった場合は、iPhone の Bluetooth 設定でこの機器の登録を解除してから、接続し直す。カメラアプリ以外が開いているときは、iPhone の音量が上がる。
+
+### 画面と省電力
+
+- 接続状態、撮影回数（起動してからシャッターを送った回数）、電池残量を表示する。電池残量は iPhone にも通知する
+- 30秒間操作が無いと減光し、10分間操作が無いとスリープする
+- 焼き付き対策として、表示位置を定期的にずらす
+
+### ビルド
+
+- 必要なライブラリ: GFX Library for Arduino。BLE は ESP32 ボードパッケージ（4.0.0 で確認）に含まれる
+- ボードの設定は Project7 と同じ
+- ピンや時間の設定は `Project8/Settings.h` で変更する
 
 ## ライセンス
 
