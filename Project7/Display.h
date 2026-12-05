@@ -632,7 +632,10 @@ const int DIAG_METER_ROW_FIRST = 166;
 const int DIAG_METER_ROWS = 72;
 
 static float diagLevel[SPECTRUM_CHANNELS];  // 横メーターの値（0〜1）
+static float diagPeak[SPECTRUM_CHANNELS];   // 最高点の値（0〜1）
+static unsigned long diagPeakMs[SPECTRUM_CHANNELS];
 static int diagShownBlocks[SPECTRUM_CHANNELS];
+static int diagShownPeak[SPECTRUM_CHANNELS];  // 最高点（白）のブロック数
 const int DIAG_BLOCKS = 40;
 
 // 新しい音量に合わせて横メーターを動かす。変化があれば true
@@ -643,18 +646,28 @@ static bool updateDiagMeters() {
   else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
 
   bool changed = false;
+  const unsigned long now = millis();
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     diagLevel[ch] = max(levels[ch], diagLevel[ch] - 0.04f);  // 上がるときはすぐ、下がるときは少しずつ
+    // 最高点：スペクトラム画面と同じく PEAK_HOLD_MS の間残し、その後は素早く落とす
+    if (diagLevel[ch] >= diagPeak[ch]) {
+      diagPeak[ch] = diagLevel[ch];
+      diagPeakMs[ch] = now;
+    } else if (now - diagPeakMs[ch] > PEAK_HOLD_MS) {
+      diagPeak[ch] = max(diagLevel[ch], diagPeak[ch] - 0.075f);
+    }
     const int blocks = (int)(diagLevel[ch] * DIAG_BLOCKS + 0.5f);
-    if (blocks != diagShownBlocks[ch]) {
+    const int peak = (int)(diagPeak[ch] * DIAG_BLOCKS + 0.5f);
+    if (blocks != diagShownBlocks[ch] || peak != diagShownPeak[ch]) {
       diagShownBlocks[ch] = blocks;
+      diagShownPeak[ch] = peak;
       changed = true;
     }
   }
   return changed;
 }
 
-// L と R の2段の横メーター。右端の2割は赤
+// L と R の2段の横メーター。右端の2割は赤。最高点は白いブロックで描く
 static void drawDiagMeters(const ScreenData& d) {
   const int left = 8 + d.shiftX, top = 6 + d.shiftY;
   const int barX = left + 28, pitch = 12, width = 9, height = 22;
@@ -665,7 +678,8 @@ static void drawDiagMeters(const ScreenData& d) {
     diagFont.draw(canvas, ch == 0 ? "L" : "R", left, y + 1, RGB565_WHITE);
     for (int i = 0; i < DIAG_BLOCKS; i++) {
       const uint16_t on = i >= DIAG_BLOCKS * 4 / 5 ? RGB565_RED : RGB565_SKYBLUE;
-      canvas->fillRect(barX + i * pitch, y, width, height, i < diagShownBlocks[ch] ? on : SEGMENT_OFF);
+      const uint16_t color = i == diagShownPeak[ch] - 1 ? RGB565_WHITE : i < diagShownBlocks[ch] ? on : SEGMENT_OFF;
+      canvas->fillRect(barX + i * pitch, y, width, height, color);
     }
   }
 }
