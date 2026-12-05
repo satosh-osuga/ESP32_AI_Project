@@ -20,6 +20,7 @@
 #include "Spectrum.h"
 #include "Diag.h"
 #include "BootLog.h"
+#include "SplashLogo.h"
 #include "VlwFont.h"
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
@@ -735,19 +736,46 @@ static void drawDiag(const ScreenData& d) {
   drawDiagMeters(d);
 }
 
-// 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠と表示中の処理を描く
+// 乱数の代わりに、位置から決まる値（-range〜range）を返す。描き直しても模様が変わらないようにする
+static int splashNoise(uint32_t a, uint32_t b, int range) {
+  uint32_t h = a * 374761393u + b * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (int)((h ^ (h >> 16)) % (range * 2 + 1)) - range;
+}
+
+// アルミのヘアライン仕上げ風の色。上から3分の1あたりを明るくし、行ごとの濃淡と、横に流れる細かいむらを重ねる
+static uint16_t aluminumColor(int col, int row, int h) {
+  const float t = (float)row / (h - 1);
+  float shine = 1.0f - fabsf(t - 0.35f) / 0.55f;
+  if (shine < 0) shine = 0;
+  const int length = 28;  // むら1つの長さ（px）。隣の値との間はなめらかにつなぐ
+  const int pos = col + 100 + splashNoise(row, 1, length);  // 行ごとに区切りの位置をずらす
+  const int seg = pos / length, frac = pos % length;
+  const int streak = (splashNoise(row, seg + 2, 10) * (length - frac) + splashNoise(row, seg + 3, 10) * frac) / length;
+  const int v = constrain(168 + (int)(52 * shine) + splashNoise(row, 0, 11) + streak + splashNoise(col, row + 500, 3), 0, 252);
+  return RGB565(v, v, v + 3);  // わずかに青みを付ける
+}
+
+// 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠、ロゴ、表示中の処理を描く
 static void drawSplash(const ScreenData& d) {
-  const int w = 360, h = 120, border = 2;
+  const int w = 400, h = 160, border = 2;
   const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX;
   const int y = 6 + d.shiftY + SPECTRUM_Y + (SPECTRUM_HEIGHT - h) / 2;
-  const String name = "TRIO";
+  const int logoX = (w - SPLASH_LOGO_W) / 2, logoY = 20;
   const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);
-  // 面の色はVUメーターの文字盤と同じ（上下の濃淡を、枠の高さに合わせる）
-  auto faceAt = [&](int row) { return meterFaceColor(row * (METER_PANEL_H - 1) / (h - 1)); };
-  for (int row = border; row < h - border; row++) canvas->drawFastHLine(x + border, y + row, w - border * 2, faceAt(row));
-  popupFont.drawOutlined(canvas, name, x + (w - popupFont.width(name)) / 2, y + 28, RGB565_BLACK, METER_LOGO_EDGE);  // 黒い文字に、濃い赤の1pxのフチ
-  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 80, METER_INK, faceAt(90));
+  for (int row = border; row < h - border; row++) {
+    for (int col = border; col < w - border; col++) {
+      uint16_t color = aluminumColor(col, row, h);
+      const int lx = col - logoX, ly = row - logoY;
+      if (lx >= 0 && lx < SPLASH_LOGO_W && ly >= 0 && ly < SPLASH_LOGO_H) {
+        const uint8_t alpha = pgm_read_byte(&SPLASH_LOGO[ly * SPLASH_LOGO_W + lx]);
+        if (alpha) color = canvas->alphaBlend(alpha, METER_INK, color);
+      }
+      canvas->drawPixel(x + col, y + row, color);
+    }
+  }
+  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 130, METER_INK, RGB565(205, 205, 208));
 }
 
 static void drawScreen(const ScreenData& d) {
