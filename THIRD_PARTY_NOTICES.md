@@ -18,7 +18,7 @@
 
 ## Noto フォント（ビットマップ変換したフォント配列）
 
-- 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`
+- 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）
 - ライセンス: SIL Open Font License 1.1（https://openfontlicense.org/）
 - 著作権: Noto フォントの各著作権者（Google ほか）。正確な表示は元のフォントファイルに従います。
 

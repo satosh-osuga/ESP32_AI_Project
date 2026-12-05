@@ -23,7 +23,7 @@
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
 #include "NotoSansBold36.h"
-#include "NotoSansMonoSCB20.h"
+#include "NotoSansMonoSCB27.h"
 
 enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 
@@ -182,7 +182,7 @@ const int SPECTRUM_ROWS = 172;
 static const VlwFont titleFont(Latin_Hiragana_24);  // 曲名
 static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
 static const VlwFont popupFont(NotoSansBold36);     // スリープ前のポップアップ
-static const VlwFont diagFont(NotoSansMonoSCB20, 11);  // 診断画面（等幅。1文字の幅は11px）
+static const VlwFont diagFont(NotoSansMonoSCB27, 15);  // 診断画面（等幅。1文字の幅は15px）
 
 // 文字で表示する内容。前回と違うときだけ全画面を描き直す
 struct ScreenData {
@@ -675,7 +675,7 @@ static void drawDiagMeters(const ScreenData& d) {
   canvas->fillRect(0, top + 164, DISPLAY_WIDTH, DIAG_METER_ROW_FIRST + DIAG_METER_ROWS - (top + 164), RGB565_BLACK);
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     const int y = top + 168 + ch * 30;
-    diagFont.draw(canvas, ch == 0 ? "L" : "R", left, y + 1, RGB565_WHITE);
+    diagFont.draw(canvas, ch == 0 ? "L" : "R", left, y, RGB565_WHITE);
     for (int i = 0; i < DIAG_BLOCKS; i++) {
       const uint16_t on = i >= DIAG_BLOCKS * 4 / 5 ? RGB565_RED : RGB565_SKYBLUE;
       const uint16_t color = i == diagShownPeak[ch] - 1 ? RGB565_WHITE : i < diagShownBlocks[ch] ? on : SEGMENT_OFF;
@@ -691,12 +691,12 @@ static void drawDiag(const ScreenData& d) {
   const uint16_t label = RGB565_SKYBLUE;
   // 見出しと値を1組描く
   auto item = [&](int x, int y, const char* name, const String& value, uint16_t color) {
-    diagFont.draw(canvas, name, x, y + 3, label);
-    diagFont.draw(canvas, value, x + 72, y + 3, color);
+    diagFont.draw(canvas, name, x, y, label);
+    diagFont.draw(canvas, value, x + 84, y, color);
   };
 
-  diagFont.draw(canvas, "DIAG", left, top + 3, RGB565_WHITE);
-  diagFont.draw(canvas, v.datetime, right - diagFont.width(v.datetime), top + 3, RGB565_WHITE);
+  diagFont.draw(canvas, "DIAG", left, top, RGB565_WHITE);
+  diagFont.draw(canvas, v.datetime, right - diagFont.width(v.datetime), top, RGB565_WHITE);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // CPUの負荷（数値と棒）
@@ -704,7 +704,7 @@ static void drawDiag(const ScreenData& d) {
     const int x = core == 0 ? left : half;
     const int y = top + 38;
     item(x, y, core == 0 ? "CPU0" : "CPU1", String(v.cpu[core]) + "%", RGB565_WHITE);
-    const int barX = x + 142, barW = 104;
+    const int barX = x + 154, barW = 90;
     canvas->drawRect(barX, y + 5, barW, 16, RGB565_DARKGREY);
     canvas->fillRect(barX + 2, y + 7, (barW - 4) * v.cpu[core] / 100, 12, v.cpu[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
   }
