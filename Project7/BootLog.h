@@ -3,7 +3,7 @@
 #ifndef BOOT_LOG_H
 #define BOOT_LOG_H
 
-// 起動ログ。起動のたびに、起動した時刻・起動の理由・電池の電圧を FATFS の /Log/boot.log に追記する。
+// 起動ログ。起動とスリープのたびに、時刻・理由・電池の電圧を FATFS の /Log/boot.log に追記する。
 // フォルダとファイルは無ければ作る。メインループから呼ぶ。
 
 #include <Arduino.h>
@@ -32,26 +32,20 @@ static const char* bootReasonName() {
   }
 }
 
-// 起動ログを1回だけ書く。時刻が合うまで（最長 BOOT_LOG_TIME_WAIT_MS）待つ。
-// now を true にすると、待たずに書く（スリープする前に使う）
-static void bootLogWrite(bool now = false) {
-  static bool written = false;
-  if (written) return;
-  const time_t current = time(nullptr);
+static bool bootLogTimeValid(time_t at) {
   struct tm t;
-  localtime_r(&current, &t);
-  const bool timeValid = t.tm_year >= 120;  // 2020年以降なら、時刻が合っているとみなす
-  const int mv = batteryCachedMv();         // 0 は未測定
-  if (!now && millis() < BOOT_LOG_TIME_WAIT_MS && (!timeValid || mv == 0)) return;
-  written = true;
+  localtime_r(&at, &t);
+  return t.tm_year >= 120;  // 2020年以降なら、時刻が合っているとみなす
+}
 
+// 1行を追記する。at はその出来事の時刻（時刻が合っていなければ「----」と記録する）
+static void bootLogAppend(time_t at, const char* event, const char* reason) {
   char when[24] = "----/--/-- --:--:--";
-  if (timeValid) {
-    const time_t booted = current - (time_t)(millis() / 1000);  // 起動した時刻に戻す
-    localtime_r(&booted, &t);
+  if (bootLogTimeValid(at)) {
+    struct tm t;
+    localtime_r(&at, &t);
     strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &t);
   }
-
   if (!FFat.exists(BOOT_LOG_DIR) && !FFat.mkdir(BOOT_LOG_DIR)) {
     Serial.println("Failed to create " BOOT_LOG_DIR);
     return;
@@ -62,11 +56,31 @@ static void bootLogWrite(bool now = false) {
     return;
   }
   char line[80];
-  snprintf(line, sizeof(line), "%s  boot  %-12s  BAT %.2fV", when, bootReasonName(), mv / 1000.0f);
+  snprintf(line, sizeof(line), "%s  %-5s %-12s  BAT %.2fV", when, event, reason,
+           batteryCachedMv() / 1000.0f);  // 電圧の 0.00V は未測定
   f.print(line);
   f.print("\r\n");
   f.close();
   Serial.println(line);
+}
+
+// 起動ログを1回だけ書く。時刻が合うまで（最長 BOOT_LOG_TIME_WAIT_MS）待つ。
+// now を true にすると、待たずに書く（スリープする前に使う）
+static void bootLogWrite(bool now = false) {
+  static bool written = false;
+  if (written) return;
+  const time_t current = time(nullptr);
+  const bool timeValid = bootLogTimeValid(current);
+  if (!now && millis() < BOOT_LOG_TIME_WAIT_MS && (!timeValid || batteryCachedMv() == 0)) return;
+  written = true;
+  // 起動した時刻に戻す（時刻が合っていないときは、そのまま渡して「----」にする）
+  bootLogAppend(timeValid ? current - (time_t)(millis() / 1000) : current, "boot", bootReasonName());
+}
+
+// スリープする前に、寝た理由を記録する。起動の記録がまだなら、先に書く
+static void bootLogSleep(bool lowBattery) {
+  bootLogWrite(true);
+  bootLogAppend(time(nullptr), "sleep", lowBattery ? "LowBattery" : "Manual");
 }
 
 #endif  // BOOT_LOG_H

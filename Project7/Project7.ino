@@ -402,7 +402,7 @@ void loop() {
       session.end();
       sftpReset();
     }
-    bootLogWrite(true);  // 起動ログが未記録なら、スリープする前に書く
+    bootLogSleep(lowBattery);  // 寝た理由を記録する
     enterSleep();
   }
   updateStatus();
