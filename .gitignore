@@ -20,3 +20,7 @@ _music/
 
 # Third-party datasheets kept locally only
 _Doc/**/*.pdf
+
+# 作業ルール（公開しない）
+_MD_/
+CLAUDE.md
