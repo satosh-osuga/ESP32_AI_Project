@@ -13,11 +13,11 @@
 static int batteryMv = 0;                   // 平滑化した電圧（mV）。0 は未測定
 static unsigned long batteryMeasuredMs = 0;  // 最後に測った時刻
 
-// ADC を何回か読んで平均し、分圧を戻した電圧（mV）を返す
+// ADC を何回か読んで平均し、分圧を戻して、個体差を補正した電圧（mV）を返す
 static int batteryReadMv() {
   uint32_t sum = 0;
   for (int i = 0; i < BATTERY_SAMPLES; i++) sum += analogReadMilliVolts(BATTERY_ADC_PIN);
-  return (int)(sum / BATTERY_SAMPLES) * 2;
+  return (int)(sum / BATTERY_SAMPLES) * 2 * BATTERY_ADC_SCALE_PERMILLE / 1000;
 }
 
 // 一定間隔で測り直し、電圧を平滑化して返す（急な変化を抑える）。単位は mV
