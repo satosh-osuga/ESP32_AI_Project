@@ -180,7 +180,7 @@ SFTPで直接書き換えたときは、再起動すると反映される（範�
 
 ## Project8 - iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版）
 
-LILYGO T-Display-S3 AMOLED V1.0 を、Bluetooth LE で iPhone のカメラのシャッターを切るリモコンにする。HID 機器の「音量を上げる」キーを送るので、iPhone 側にアプリを追加する必要はない。
+LILYGO T-Display-S3 AMOLED V1.0 を、Bluetooth LE で iPhone のカメラのシャッターを切るリモコンにする。HID 機器の「音量を上げる」キーを送るので、iPhone 側にアプリを追加する必要はない。機器はキーボードとして登録されるため、接続中は iPhone の画面キーボードが表示されないことがある。
 
 ### ボタン
 

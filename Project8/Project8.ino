@@ -3,7 +3,7 @@
 //
 // Project8 : iPhone 用カメラシャッターリモコン（LILYGO T-Display-S3 AMOLED V1.0）
 //
-// Bluetooth LE の HID 機器（コンシューマーコントロール）として iPhone に接続し、
+// Bluetooth LE の HID 機器（キーボード＋コンシューマーコントロール）として iPhone に接続し、
 // ボタンを押すと「音量を上げる」を送る。iPhone のカメラアプリは音量ボタンでシャッターが切れる。
 // 押している間はキーを押したままにするので、長押しの動作は iPhone 本体の音量ボタンと同じになる。
 
@@ -16,12 +16,36 @@
 #include "Button.h"
 
 // ---------- HID ----------
-static const uint8_t REPORT_ID_CONSUMER = 1;
+static const uint8_t REPORT_ID_KEYBOARD = 1;
+static const uint8_t REPORT_ID_CONSUMER = 2;
 static const uint8_t KEY_VOLUME_UP = 0x01;  // レポートのビット0
 
-// 音量上げの1ビットだけを持つコンシューマーコントロール。
-// キーボードを含まないので、接続中も iPhone の画面キーボードは使える
+// 市販のシャッターリモコンに合わせて、キーボードと、音量上げの1ビットを持つコンシューマーコントロールで構成する。
+// キーボードのキーは送らない。接続中は iPhone の画面キーボードが表示されないことがある
 static const uint8_t REPORT_MAP[] = {
+  USAGE_PAGE(1), 0x01,                  // Generic Desktop
+  USAGE(1), 0x06,                       // Keyboard
+  COLLECTION(1), 0x01,                  // Application
+  REPORT_ID(1), REPORT_ID_KEYBOARD,
+  USAGE_PAGE(1), 0x07,                  // Keyboard/Keypad
+  USAGE_MINIMUM(1), 0xE0,               // 修飾キー
+  USAGE_MAXIMUM(1), 0xE7,
+  LOGICAL_MINIMUM(1), 0x00,
+  LOGICAL_MAXIMUM(1), 0x01,
+  REPORT_SIZE(1), 0x01,
+  REPORT_COUNT(1), 0x08,
+  HIDINPUT(1), 0x02,
+  REPORT_SIZE(1), 0x08,
+  REPORT_COUNT(1), 0x01,
+  HIDINPUT(1), 0x01,                    // 予約
+  LOGICAL_MINIMUM(1), 0x00,
+  LOGICAL_MAXIMUM(1), 0x65,
+  USAGE_MINIMUM(1), 0x00,
+  USAGE_MAXIMUM(1), 0x65,
+  REPORT_SIZE(1), 0x08,
+  REPORT_COUNT(1), 0x06,
+  HIDINPUT(1), 0x00,                    // 同時押し6キー
+  END_COLLECTION(0),
   USAGE_PAGE(1), 0x0C,                  // Consumer
   USAGE(1), 0x01,                       // Consumer Control
   COLLECTION(1), 0x01,                  // Application
@@ -87,6 +111,7 @@ static bool bleInit() {
   hid->pnp(0x02, 0x303A, 0x8001, 0x0100);  // 0x303A は Espressif の USB ベンダーID
   hid->hidInfo(0x00, 0x01);
   hid->reportMap(REPORT_MAP, sizeof(REPORT_MAP));
+  hid->inputReport(REPORT_ID_KEYBOARD);  // 宣言だけで、送信はしない
   inputReport = hid->inputReport(REPORT_ID_CONSUMER);
   inputReport.onSubscribe([](BLECharacteristic&, const BLEConnInfo&, uint16_t value) {
     Serial.printf("Subscribe 0x%04X\n", value);
@@ -101,7 +126,7 @@ static bool bleInit() {
   server.start();
 
   BLEAdvertising advertising = BLE.getAdvertising();
-  advertising.setAppearance(BLE_APPEARANCE_HID_GENERIC);
+  advertising.setAppearance(BLE_APPEARANCE_HID_KEYBOARD);
   advertising.setScanResponse(true);
   advertising.start();
   return true;
