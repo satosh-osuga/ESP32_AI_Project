@@ -53,8 +53,8 @@ static void sendKey(uint8_t bits) {
     return;
   }
   inputReport.setValue(&bits, 1);
-  const bool ok = (bool)inputReport.notify();
-  Serial.printf("Key 0x%02X %s\n", bits, ok ? "sent" : "send failed");
+  Serial.printf("Key 0x%02X\n", bits);
+  inputReport.notify();  // 送信の結果は onStatus で出す（notify() の戻り値は失敗でも OK になる）
 }
 
 static bool bleInit() {
@@ -88,6 +88,16 @@ static bool bleInit() {
   hid->hidInfo(0x00, 0x01);
   hid->reportMap(REPORT_MAP, sizeof(REPORT_MAP));
   inputReport = hid->inputReport(REPORT_ID_CONSUMER);
+  inputReport.onSubscribe([](BLECharacteristic&, const BLEConnInfo&, uint16_t value) {
+    Serial.printf("Subscribe 0x%04X\n", value);
+  });
+  inputReport.onStatus([](BLECharacteristic&, BLECharacteristic::NotifyStatus status, uint32_t code) {
+    if (status == BLECharacteristic::SUCCESS_NOTIFY) {
+      Serial.println("Notify OK");
+    } else {
+      Serial.printf("Notify failed (status=%d code=%u)\n", (int)status, (unsigned)code);
+    }
+  });
   server.start();
 
   BLEAdvertising advertising = BLE.getAdvertising();
