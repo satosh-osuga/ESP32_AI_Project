@@ -13,6 +13,7 @@
 #include "Display.h"
 #include "Buttons.h"
 #include "Sleep.h"
+#include "BootLog.h"
 #include "IndexHtml.h"
 
 // ========== 状態 ==========
@@ -401,6 +402,7 @@ void loop() {
       session.end();
       sftpReset();
     }
+    bootLogWrite(true);  // 起動ログが未記録なら、スリープする前に書く
     enterSleep();
   }
   updateStatus();
@@ -410,6 +412,7 @@ void loop() {
   }
   handleWiFi();
   reportTimeSync();
+  bootLogWrite();
   playerPoll();
   if (serverStarted) server.handleClient();
   if (wifiPhase == WIFI_PHASE_CONNECTED) handleSftp();
