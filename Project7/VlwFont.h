@@ -14,7 +14,8 @@
 
 class VlwFont {
 public:
-  explicit VlwFont(const uint8_t* data) : data(data), count(read32(0)) {
+  // spaceWidth は空白の幅（0 なら文字の高さから決める）。等幅フォントでは文字の幅を指定する
+  explicit VlwFont(const uint8_t* data, int spaceWidth = 0) : data(data), count(read32(0)), spaceWidth(spaceWidth) {
     // 行の高さは、実際の文字の上端と下端から求める
     for (int i = 0; i < count; i++) {
       Glyph g = glyphAt(i);
@@ -90,6 +91,7 @@ private:
 
   const uint8_t* data;
   int count;
+  int spaceWidth;
   int ascent = 0;
   int descent = 0;
 
@@ -156,7 +158,7 @@ private:
   int advance(uint32_t code) const {
     Glyph g;
     if (code != ' ' && find(code, g)) return g.advance;
-    return height() * 2 / 7;  // 空白（フォントに含まれないことがある）
+    return spaceWidth ? spaceWidth : height() * 2 / 7;  // 空白（フォントに含まれないことがある）
   }
 
   // start から maxWidth に収まる範囲の終わり（バイト位置）。最低1文字は進める
