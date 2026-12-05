@@ -714,17 +714,17 @@ static void drawDiag(const ScreenData& d) {
                             : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
                                                               : RGB565_WHITE;
   item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
-  item(half, top + 70, "WiFi", v.rssi ? String(v.rssi) + " dBm" : String("--"), RGB565_WHITE);
+  item(half, top + 70, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
 
-  item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + " kbps", RGB565_WHITE);
+  item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + "kbps", RGB565_WHITE);
 
   // FATFS の使用量 / 全容量（MB。小数第2位以下は切り捨て）
   auto mb = [](uint32_t kb) {
     const uint32_t tenths = kb * 10 / 1024;
     return String(tenths / 10) + "." + String(tenths % 10);
   };
-  item(left, top + 134, "FATFS", mb(v.totalKb - v.freeKb) + " / " + mb(v.totalKb) + " MB", RGB565_WHITE);
-  item(half, top + 134, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + " kHz",
+  item(left, top + 134, "FATFS", mb(v.totalKb - v.freeKb) + "/" + mb(v.totalKb) + "MB", RGB565_WHITE);
+  item(half, top + 134, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz",
        RGB565_WHITE);
 
   drawDiagMeters(d);
