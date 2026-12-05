@@ -1,0 +1,371 @@
+# Project1～Project6
+
+ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ。Project7（T-Display-S3 AMOLED版）の説明と、ライセンスは [リポジトリの README](../README.md) を参照。
+
+記載しているファイルのパスは、リポジトリの最上位フォルダからの位置。
+
+## Project1 - WiFi + FTPサーバー
+
+固定IPでWiFiに接続し、内蔵Flash（LittleFS）上のファイルをFTPS（暗黙的TLS）で読み書きできるようにする。
+
+### セットアップ
+
+1. `Test/Project1/config.example.h` を `Test/Project1/config.h` としてコピーし、WiFiのSSID・パスワードとFTPのパスワードを書き換える
+2. Arduino IDE で以下を設定して書き込む
+   - Board: ESP32S3 Dev Module
+   - Flash Size: 16MB
+   - PSRAM: OPI PSRAM
+
+`partitions.csv` により、アプリ領域 3MB×2、ファイル領域 約9.9MB を確保する。
+
+TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・ハッシュにPSA Crypto APIを使う。
+
+### FTPS接続（暗黙的TLS）
+
+- ホスト: config.h の `LOCAL_IP`（初期値 192.168.1.223）、ポート990
+- WinSCP: プロトコル「FTP」、暗号化「TLS/SSL 暗黙的な暗号化」、ポート990
+- パッシブモードのみ対応（データポート 50009）。同時接続は1クライアントまで
+- 自己署名証明書（ECDSA P-256）を初回起動時に自動生成してNVSに保存する。初回接続時に表示される証明書の警告は、シリアルモニタに出力される SHA-256 フィンガープリントと一致することを確認して承認する
+- 更新日時: 一覧に各ファイル・フォルダの更新日時（日本時間）を表示する。アップロード時はクライアントが送る元ファイルの日時（MFMT）を保存し、フォルダは作成時と、中身を増減させたときに現在時刻へ更新する
+- パーミッション: LittleFSには無いため、既定値（ファイル644、フォルダ755）と異なるモードだけを `/.perms` に保存する（一覧には表示されない）。`SITE CHMOD` で変更でき、所有者ビットのみ判定する（r: 読み出し・一覧、w: 上書き・フォルダ内の作成/削除/名前変更、x: フォルダへの移動）
+- 証明書を作り直したいときは、Arduino IDEの「Erase All Flash Before Sketch Upload」を有効にして書き込む
+
+### LED（WS2812 / GPIO48）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・FTP未接続 | 青点滅 |
+| FTPクライアント接続中 | 緑点滅 |
+| エラー（ファイルシステム初期化失敗、IP設定失敗、TLS初期化失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+## Project2 - WiFi + SFTPサーバー（FATFS）
+
+固定IP（192.168.1.224）でWiFiに接続し、内蔵Flash上のFATFSをSFTPで読み書きできるようにする。時刻はNTP（JST）で取得する。
+
+### セットアップ
+
+1. `Test/Project2/config.example.h` を `Test/Project2/config.h` としてコピーし、WiFiのSSIDとパスワード、SFTPのパスワードを書き換える
+2. Arduino IDE で以下を設定して書き込む（`partitions.csv` がスケッチ内にあるため自動で使われる）
+   - Board: ESP32S3 Dev Module
+   - Flash Size: 16MB
+   - PSRAM: OPI PSRAM
+
+`partitions.csv` により、アプリ領域 3MB×2、FATFS領域（ラベル `ffat`）約9.9MB を確保する。
+
+### 設定ファイル（ipconfig.txt）
+
+- FATFS直下の `ipconfig.txt` に IP・ユーザー名・パスワードを保存する（`IP=` / `USER=` / `PASSWORD=` の行形式、`#` はコメント）
+- ファイルが無いときは config.h の初期値（`LOCAL_IP` / `SFTP_USER` / `SFTP_PASSWORD`）で自動作成する
+- ファイルがあれば起動時に読み込んで設定する。SFTPで編集して再起動すれば反映される（パスワードは平文で保存される）
+
+### SFTP接続
+
+- ホスト: `192.168.1.224`、ポート22、ユーザー/パスワードは config.h の `SFTP_USER` / `SFTP_PASSWORD`
+- 例: `sftp admin@192.168.1.224`、WinSCP はプロトコル「SFTP」
+- SSHは自前実装で、暗号処理はPSA Crypto API（esp32コア4.xのmbedTLS 4でコンパイルできる）を使う（鍵交換 ecdh-sha2-nistp256 / ホスト鍵 ecdsa-sha2-nistp256 / aes128-ctr / hmac-sha2-256 / パスワード認証）。同時接続は1クライアントまで
+- ホスト鍵は初回起動時に生成してNVSに保存し、シリアルモニタに `SHA256:...` のフィンガープリントを出力する。初回接続時の警告はこれと照合して承認する
+- 対応操作: 一覧・読み書き・削除・名前変更・フォルダ作成/削除・更新日時の設定。FATにはパーミッションや所有者が無いため固定値を返す。名前変更は変更先が既に存在すると失敗する
+
+### LED（WS2812 / GPIO48）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・SFTP未接続 | 青点滅 |
+| SFTPクライアント接続中 | 緑点滅 |
+| エラー（FATFSマウント失敗、SSH初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+## Project3 - WiFi + 簡易Webサーバー（FATFS）
+
+固定IPでWiFiに接続し、`WebServer` ライブラリで簡易Webサーバー（ポート80）とSFTPサーバー（ポート22、Project2と同じ実装）を動かす。`/index.html` はFATFSに格納し、NTPで時刻を取得してWS2812で状態を表示する。
+
+### セットアップ
+
+1. `Test/Project3/config.example.h` を `Test/Project3/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.225）
+2. Arduino IDE で Project2 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI）にし、Partition Scheme は `Test/Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
+3. ブラウザで `http://192.168.1.225/` を開く
+
+### 動作
+
+- FATFS: 起動時にマウントし、`/index.html` が無ければ初期内容で自動作成する。`/` と `/index.html` でこのファイルを返す（中身を差し替えれば表示が変わる）
+- 時刻: WiFi接続後にNTP（ntp.nict.jp 等、JST）で同期し、1時間ごとに再同期する。同期時にシリアルへ出力する
+- `/api/status` : IP・RSSI・稼働時間・空きヒープ・現在時刻のJSON（初期の index.html が1秒ごとに取得して表示）
+
+### LED（WS2812 / GPIO48、Project2と同じ定義）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・Webアクセス無し | 青点滅 |
+| Webクライアントがアクセス中（直近3秒以内にリクエスト） | 緑点滅 |
+| エラー（FATFS初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+### SFTP
+
+- Project2 の `SshServer.h` / `Sftp.h` をそのまま流用。ホスト: IP（初期 192.168.1.225）、ポート22、初期ユーザー `admin` / `change_me`
+- IP・ユーザー名・パスワードは FATFS の `/ipconfig.txt` で変更できる（無ければ初期値で自動作成、編集後に再起動で反映）
+- SFTPで `/index.html` を上書きアップロードすれば、Webの表示内容を差し替えられる
+- LED: SFTPクライアント接続中も緑点滅
+
+## Project4 - ネットワーク音楽プレーヤー（PCM5102A / I2S）
+
+Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インターネット上のMP3をHTTP/HTTPSで取得し、PCM5102A DACでステレオ再生する。再生リスト（URL一覧）はFATFSの `/playlist.txt` で、SFTPで差し替えられる。
+
+### 配線（PCM5102Aモジュール）
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO4 |
+| LCK (LRCK) | GPIO5 |
+| DIN | GPIO6 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND（SCKをGNDに落とすと内蔵PLLでクロック生成） |
+| XSMT | 3.3V（ミュート解除） |
+
+ピンは `config.h` の `I2S_*_PIN` で変更できる（GPIO26〜37はPSRAM/Flashで使用、48はLED）。
+
+### セットアップ
+
+1. `Test/Project4/config.example.h` を `Test/Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
+2. Arduino IDE は Project3 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / `partitions.csv`）で書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
+3. SFTPで `/playlist.txt` を編集してアップロードする（初回起動時に雛形を自動作成）
+4. `http://192.168.1.226/` で再生状態の確認・操作ができる
+
+### 白色LED
+
+| LED | ピン | 表示 |
+|---|---|---|
+| 再生中 | GPIO1 | 再生中は点滅（500ms点灯・500ms消灯）。停止・一時停止・読み込み中は消灯 |
+| WiFi | GPIO2 | WiFi接続中は点灯、それ以外は消灯 |
+
+配線: 3.3V → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GPIO。GPIOがLOWで点灯する。
+
+### 操作スイッチ
+
+| SW | ピン | 機能 |
+|---|---|---|
+| 音量下げ | GPIO17 | 1回で5下げる（長押しで連続） |
+| 音量上げ | GPIO15 | 1回で5上げる（長押しで連続） |
+| 再生/停止 | GPIO16 | 一時停止と再開の切り替え（長く止めると接続が切れ、次の曲に進むことがある） |
+
+配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。GPIO35〜37はOPI PSRAMが使用するため使えない。
+
+### プレイリスト（/playlist.txt）
+
+- 1行1URL（`http://` または `https://`）。`#` で始まる行と空行は無視。最大100曲、末尾まで再生したら先頭に戻る
+- SFTPで内容を変えてアップロードすると約2〜4秒後に自動で読み直し、先頭の曲から再生し直す（再起動不要）
+- HTTPSは証明書を検証しない（自己署名・期限切れでも接続する）。リダイレクトは追従する（ただし `http://` から `https://` への転送は不可。その場合は `https://` のURLを書く）
+
+### 再生仕様
+
+- 対応形式: MP3（MPEG-1/2/2.5 Layer III、CBR/VBR、モノラルは両チャンネルに複製）。ID3v2タグは読み飛ばす
+- 受信バッファ128KB（PSRAM）。1/4溜まってから再生を開始し、10秒無受信・HTTPエラー・接続失敗の曲は5秒後に次へ進む
+- 再生は専用タスク（core 1）で動くため、Web/SFTP操作中も途切れにくい
+- 音量は0〜100（2乗カーブ、初期値60）
+
+### Web API
+
+`/api/status`（状態＋プレイヤー情報のJSON）、`/api/next`、`/api/prev`、`/api/pause`（再生/一時停止の切替）、`/api/volume?v=0-100`
+
+### 注意
+
+- FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
+- LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ
+
+## Project5 - Wi-Fiスピーカー（PCM5102A / I2S）
+
+PCの再生音をWi-Fi（TCP）で受け取り、PCM5102A DACで鳴らす。ESP32-S3はBluetooth Classic（A2DP）に対応していないため、BluetoothではなくWi-Fiを使う。
+
+### 配線（PCM5102Aモジュール）
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO5 |
+| LCK (LRCK) | GPIO6 |
+| DIN | GPIO7 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND |
+| XSMT | 3.3V（ミュート解除） |
+
+### セットアップ
+
+1. `Test/Project5/config.example.h` を `Test/Project5/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.227）
+2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI にして書き込む
+
+### PCの音を鳴らす（Windows）
+
+```
+powershell -ExecutionPolicy Bypass -File Test\Project5\send-audio.ps1 -HostName 192.168.1.227
+```
+
+- 既定の再生デバイスの音を取り込んで送る（追加インストール不要）。停止は Ctrl+C。既定の再生デバイスを変えたときは起動し直す
+- PC側のスピーカーからも同じ音が出る
+- 切断されたときは3秒後に自動で再接続する
+
+### 受信仕様
+
+- TCPポート5000に、ヘッダなしの生PCM（48000Hz / 16bit LE / ステレオ）を送る
+- 接続は1つだけで、新しい接続が来たら切り替える。認証・暗号化はないので、信頼できるLAN内で使う
+- 約100ms溜まってから再生する
+
+### 音量・状態
+
+`http://192.168.1.227/` で状態表示と音量（0〜100、初期値60）の操作ができる。APIは `/api/status`、`/api/volume?v=0-100`
+
+### LED（WS2812 / GPIO48）
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| WiFi接続中（再接続中を含む） | 赤点滅 |
+| WiFi接続済み・接続待ち | 青点滅 |
+| 音声の送信元が接続中 | 緑点滅 |
+| エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+
+## Project6 - ネットワーク音楽プレーヤー（NAS対応・スイッチ割り込み版）
+
+Project4 から派生。NASの共有フォルダ（SMB2/3）またはHTTP/HTTPSのMP3を、PCM5102A DACでステレオ再生する。フォルダー単位の操作ができ、操作スイッチは割り込みで処理する。
+
+### 配線
+
+| PCM5102A | ESP32-S3 |
+|---|---|
+| BCK | GPIO4 |
+| LCK (LRCK) | GPIO5 |
+| DIN | GPIO6 |
+| VIN / GND | 3V3 / GND |
+| SCK, FLT, DEMP, FMT | GND |
+| XSMT | 3.3V（ミュート解除） |
+
+| スイッチ | ピン | 機能 |
+|---|---|---|
+| 音量下げ | GPIO17 | 1回で5下げる（長押しで連続） |
+| 音量上げ | GPIO15 | 1回で5上げる（長押しで連続） |
+| 再生/一時停止 | GPIO16 | 一時停止と再開の切り替え |
+| 前フォルダー | GPIO7 | 前のフォルダーの先頭曲へ |
+| 次フォルダー | GPIO18 | 次のフォルダーの先頭曲へ |
+
+配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。
+
+| 白色LED | ピン | 表示 |
+|---|---|---|
+| 再生中 | GPIO1 | 再生中は点滅 |
+| WiFi | GPIO2 | WiFi接続中は点灯 |
+
+配線: 3.3V → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GPIO（LOWで点灯）。ピン番号は `config.h` で変更できる。
+
+### セットアップ
+
+1. `Test/Project6/config.example.h` を `Test/Project6/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.228）
+2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）。外部ライブラリのインストールは不要
+3. SFTP（ポート22）で `/nas.txt`（NASを使う場合）または `/playlist.txt` を編集してアップロードする
+4. `http://<プレーヤーのIP>/` で操作する
+
+FATFSに以前の `/ipconfig.txt` が残っている場合は、そちらのIP・ユーザー名・パスワードが使われる（SFTPの使い方は Project3 と同じ）。以前の `/index.html` が残っている場合は、SFTPで削除して再起動すると新しい画面が作られる。
+
+### NASの設定（/nas.txt）
+
+初回起動時に雛形を作成する。SFTPで編集してアップロードすると自動で読み直す。
+
+```
+SERVER=192.168.1.10
+SHARE=music
+FOLDER=jazz
+USER=player
+PASSWORD=your_password
+```
+
+- `SERVER` はNASのIPアドレス、`SHARE` は共有名、`FOLDER` は共有内のフォルダ（空なら共有全体、区切りは `/`）。`USER` が空ならゲスト接続
+- `SERVER` と `SHARE` を設定するとNASを再生し、`playlist.txt` はNASに接続できないときの代替になる
+- NAS側でSMB2以上を有効にする（SMB1のみのNASには接続できない）
+- パスワードはFATFSに平文で保存される。このプレーヤー用に、音楽の共有だけを読み取れるユーザーを作ることを推奨
+
+### URLのプレイリスト（/playlist.txt）
+
+1行1URL（`http://` または `https://`）、`#` で始まる行と空行は無視、最大100曲。`nas.txt` が未設定のときと、NASに接続できないときに再生する。LAN内のHTTPサーバーも指定できる（URL中の空白は `%20`、日本語などはUTF-8のパーセントエンコード）。HTTPSは証明書を検証しない。FTP・SFTP・DLNAでの取得には対応していない。
+
+### 自動プレイリストと再生
+
+- NASの `FOLDER` 以下のMP3（サブフォルダは4階層まで、最大500曲）をフォルダー、ファイル名の順（大文字小文字を区別しない）で再生し、末尾まで来たら先頭に戻る
+- `.` `@` `#` `$` で始まる名前（隠しファイル、`@eaDir`、`#recycle` など）は除く
+- 起動時、`nas.txt` の更新時、Webの「再読み込み」で列挙して先頭から再生する。ほかに約10分ごとに曲の切れ目で列挙し直し、続きから再生する
+- 音量は0〜100（初期値60）
+
+#### 曲一覧の保存（Project7、/nasPlayList.txt）
+
+NASを列挙した結果を FATFS の `/nasPlayList.txt` に保存する。
+
+- 起動時（スリープからの復帰を含む）は、画面の1行目と最終行を表示し、中央にスプラッシュ画面（青い枠の中はアルミのヘアライン仕上げ風の背景で、黒の `TRIO` と `Stereo Integrated Amplifier` のロゴ、`Connecting WiFi...` / `Making track list...`）を出す。その間にNASを列挙して一覧を作り、終わるとスプラッシュ画面を消して再生を始める。その後は約10分ごとに曲の切れ目で列挙し直す
+- 一覧は外部RAM（PSRAM）に置く。一覧を作るたびに、内部RAMの残りをシリアルに `Internal RAM: free ...` と出す
+- 曲ごとに「共有内のパスと更新日時」のハッシュ値を内部RAMの表に持ち、列挙し直した結果と比べる。追加・更新・削除があったときだけファイルを書き換える（書き換えるのは曲の切れ目）。件数はシリアルに `NAS list saved: ... (added, updated, removed)` と出る
+- NASの変更は、列挙し直すまで反映されない。削除された曲は再生に失敗して次の曲に進む。すぐに反映するときは Web画面の「再読み込み」を押す
+- ファイルが無い・壊れている・`nas.txt` の `SERVER` / `SHARE` / `FOLDER` が変わった場合は、新しく作る。SFTPで削除すると、次の起動で作り直す
+
+1行が1曲で、項目はタブ区切り（先頭に `Source=`（設定）と `Count=`（曲数）の行がある）。
+
+| 項目 | 内容 |
+|---|---|
+| ハッシュ値 | パスと更新日時から計算した値（FNV-1a、16進8桁） |
+| 更新日時 | UNIX時間（秒） |
+| サイズ | バイト |
+| パス | 共有内のパス（UTF-8） |
+
+### フォルダー操作
+
+- 曲が入っているフォルダーを一覧にする（`playlist.txt` の場合は、URLのフォルダー部分が同じ連続した行を1フォルダーとする）
+- Web画面の一覧でフォルダーを選ぶと、そのフォルダーの先頭の曲から再生する。「前フォルダー」「次フォルダー」ボタンとスイッチでも移動できる（端まで行くと反対側に戻る）
+- フォルダー移動をすると、一時停止中でも再生を始める。再生は選んだフォルダーで止まらず、次のフォルダーへ続く
+
+### NASに接続できないとき
+
+- 10秒ごとに再試行し、Web画面にエラーと理由を表示する
+- 失敗が連続3回（`NAS_MAX_FAILURES`）になると `playlist.txt` の再生に切り替える。接続タイムアウトの場合、切り替わるまで約50秒かかる。タイムアウト以外の失敗（認証エラー、共有名やフォルダの誤りなど）も数える
+- 3回失敗した時点で `playlist.txt` に曲が無いときは、切り替えずにエラー表示（赤点滅）にして再試行を続ける。NASに接続できるか、`playlist.txt` にURLを書くと復帰する
+- `playlist.txt` に切り替えた後は自動ではNASに戻らない。Webの「再読み込み」、`nas.txt` の更新、再起動のいずれかでNASに接続し直す
+- `SMB connect failed: Timeout expired and no connection exists` は、NASのTCPポート445に10秒以内に接続できなかったことを示す。`SERVER` のIPアドレス、NASの電源とSMBサービス、同じLANにあるか、NASのファイアウォールを確認する
+
+### LED（WS2812 / GPIO48）
+
+上の行ほど優先して表示する。
+
+| 状態 | 表示 |
+|---|---|
+| 起動直後 | 消灯 |
+| エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
+| WiFi接続中（再接続中を含む） | 赤点滅（白色のWiFi LEDは消灯） |
+| NASに接続できず、`playlist.txt` にも曲が無い | 赤点滅（白色のWiFi LEDは点灯） |
+| NASに接続できず再試行中 | 紫点滅 |
+| NASに接続できず `playlist.txt` で再生中 | 紫点灯 |
+| SFTPクライアント接続中、またはWebアクセス中 | 緑点滅 |
+| WiFi接続済み・クライアント未接続 | 青点滅 |
+
+### Web画面
+
+曲名・再生状態・NASの状態・フォルダー一覧を表示し、再生操作と音量調整ができる（ダークテーマ、スマートフォン対応、外部リソースは読み込まない）。初期内容は `Test/Project6/IndexHtml.h` に定義している。起動時に `/index.html` が無いときだけ書き出すので、`IndexHtml.h` を変更した場合も `/index.html` を削除して再起動する。
+
+### Web API
+
+| API | 内容 |
+|---|---|
+| `/api/status` | 状態（JSON） |
+| `/api/next`、`/api/prev`、`/api/pause` | 次の曲、前の曲、再生/一時停止の切り替え |
+| `/api/volume?v=0-100` | 音量 |
+| `/api/rescan` | 読み直して先頭から再生 |
+| `/api/folders` | フォルダー一覧（JSON） |
+| `/api/folder?i=N` | 指定フォルダー（0始まり）の先頭から再生 |
+| `/api/prevfolder`、`/api/nextfolder` | 前後のフォルダーへ移動 |
+
+`/api/status` の `player` には、`source`（`nas` / `list`）、`error`、`nas`（`off` / `ok` / `error` / `fallback`）、`nas_failures`、`folder`（再生中のフォルダー番号）、`list_ver`（一覧が変わると変化する値）などが含まれる。
+
+### スイッチ処理
+
+- GPIO割り込み（両エッジ）で専用タスク（core 1、優先度6）を起こし、タスク側でチャタリング除去（30ms）と長押しの連続入力を処理する。割り込みハンドラは通知だけを行う
+- メインループがWeb/SFTPの処理で止まっている間もスイッチが反応する
+
+### ライブラリ
+
+SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Test/Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
