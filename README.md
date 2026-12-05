@@ -387,9 +387,11 @@ Project6 を LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし�
 | BCK | GPIO10 |
 | LCK (LRCK) | GPIO11 |
 | DIN | GPIO12 |
-| VIN / GND | 3V3 / GND |
+| VIN / GND | VSYS / GND |
 | SCK, FLT, DEMP, FMT | GND |
 | XSMT | 3.3V（ミュート解除） |
+
+PCM5102Aモジュールの VIN は VSYS ピンに接続する（5V 入力に対応し、レギュレータを内蔵するモジュールの場合）。3.3V ピンに接続すると、電池駆動で電圧が下がったとき（3.75V 以下）に周期的なノイズが出た。
 
 | スイッチ | ピン | 機能 |
 |---|---|---|
