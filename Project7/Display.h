@@ -136,6 +136,8 @@ const unsigned long DISPLAY_SLEEP_POPUP_MS = 2000;  // スリープ前に「Slee
 
 // 「Sleep」を表示してから、画面を消してパネルをスリープさせる。
 // パネルを操作するのは描画タスクなので、依頼して完了を待つ
+static volatile bool displayLowBattery = false;  // スリープ前のポップアップに「Low Battery」を出す
+
 void displaySleep() {
   displaySleepRequested = true;
   const unsigned long startMs = millis();
@@ -715,9 +717,9 @@ static void flushSpectrum() {
 
 // 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
 static void drawSleepPopup() {
-  const int w = 200, h = 80, border = 2;
+  const String text = displayLowBattery ? "Low Battery" : "Sleep";
+  const int w = max(200, popupFont.width(text) + 48), h = 80, border = 2;  // 長い文字は枠を広げる
   const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
-  const String text = "Sleep";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);  // 青い枠線
   canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
   popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2 + 4, RGB565_WHITE);

@@ -394,7 +394,9 @@ void setup() {
 
 // メインループ
 void loop() {
-  if (buttonSleepRequested) {
+  const bool lowBattery = batteryNeedsSleep();
+  if (buttonSleepRequested || lowBattery) {
+    displayLowBattery = lowBattery;
     if (wasActive || session.active()) {  // SFTPの接続中なら、開いているファイルを閉じる
       session.end();
       sftpReset();

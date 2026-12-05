@@ -3,11 +3,13 @@
 #ifndef SLEEP_H
 #define SLEEP_H
 
-// スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押しで入り、同じスイッチを押すと復帰する。
+// スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押し、または電池の電圧低下で入り、
+// 画面モード切替スイッチを押すと復帰する。
 // 復帰は再起動と同じで、setup() から始まる（音量・再生モード・再生中の曲は Player.h で引き継ぐ）。
 // Buttons.h の後に include する。
 
 #include <WiFi.h>
+#include <HWCDC.h>
 #include <esp_sleep.h>
 #include <driver/rtc_io.h>
 #include "config.h"
@@ -21,6 +23,25 @@ static void waitForRelease(uint8_t pin) {
     if (digitalRead(pin) == LOW) pressedMs = millis();
     delay(5);
   }
+}
+
+// 電池の電圧が BATTERY_SLEEP_MV 以下の状態が BATTERY_SLEEP_HOLD_MS 続いたら true。メインループから呼ぶ。
+// USB給電中はスリープしない（PCとの接続は直接調べる。充電器だけの場合は、電圧が高くなることで除く）
+static bool batteryNeedsSleep() {
+  static unsigned long lowSinceMs = 0;
+  static bool low = false;
+  const int mv = batteryCachedMv();  // 0 は未測定
+  if (BATTERY_SLEEP_MV <= 0 || mv == 0 || mv > BATTERY_SLEEP_MV || HWCDC::isPlugged()) {
+    low = false;
+    return false;
+  }
+  if (!low) {
+    low = true;
+    lowSinceMs = millis();
+  }
+  if (millis() - lowSinceMs < BATTERY_SLEEP_HOLD_MS) return false;
+  Serial.printf("Low battery: %d mV\n", mv);
+  return true;
 }
 
 // メインループから呼ぶ。戻らない

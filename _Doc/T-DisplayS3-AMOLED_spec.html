@@ -238,6 +238,7 @@ code{font-family:Consolas,monospace}
 <li><b>ブロック:</b> 2.80 V より高ければ、残量が 0% でも1個点灯します。</li>
 <li><b>測定:</b> GPIO4 の ADC で測ります（電圧は基板上で 1/2 に分圧されています）。10秒ごとに16回の平均を取り、前の値 7/8 と新しい値 1/8 で平滑化します。画面は 0.01 V 単位に丸めた値で判定します。</li>
 <li><b>注意:</b> 充電中や USB 接続中は充電 IC の電圧を測るため、実際の残量より高く表示されます。バッテリーの有無は判定しません。電池の電圧は直線的には下がらないため、残量は目安です。</li>
+<li><b>電圧低下時のスリープ:</b> 3.35 V 以下の状態が 60 秒続くと、画面に <code>Low Battery</code> と表示してスリープします。USB 接続中はスリープしません（PC との接続は直接判定し、充電器だけの場合は電圧が高くなることで除きます）。<code>BATTERY_SLEEP_MV</code>（0 で無効）と <code>BATTERY_SLEEP_HOLD_MS</code> で変更できます。</li>
 <li><b>設定:</b> しきい値と測定間隔は <code>config.h</code> の <code>BATTERY_*</code>（赤は <code>BATTERY_LOW_PERCENT</code>、オレンジは <code>BATTERY_WARN_PERCENT</code>） で変更できます。</li>
 </ul>
 
