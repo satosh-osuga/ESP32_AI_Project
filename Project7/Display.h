@@ -758,10 +758,10 @@ static uint16_t aluminumColor(int col, int row, int h) {
 
 // 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠、ロゴ、表示中の処理を描く
 static void drawSplash(const ScreenData& d) {
-  const int w = 400, h = 160, border = 2;
+  const int w = 400, h = 80, border = 2;
   const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX;
   const int y = 6 + d.shiftY + SPECTRUM_Y + (SPECTRUM_HEIGHT - h) / 2;
-  const int logoX = (w - SPLASH_LOGO_W) / 2, logoY = 20;
+  const int logoX = (w - SPLASH_LOGO_W) / 2, logoY = 4;
   const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);
   for (int row = border; row < h - border; row++) {
@@ -775,7 +775,7 @@ static void drawSplash(const ScreenData& d) {
       canvas->drawPixel(x + col, y + row, color);
     }
   }
-  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 130, METER_INK, RGB565(205, 205, 208));
+  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 60, METER_INK, RGB565(205, 205, 208));
 }
 
 static void drawScreen(const ScreenData& d) {
