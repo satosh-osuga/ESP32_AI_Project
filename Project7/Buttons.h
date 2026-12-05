@@ -4,7 +4,7 @@
 #define BUTTONS_H
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・
-// 画面モード（長押しでスリープ）・画面輝度
+// 画面モード（長押しでスリープ）・画面輝度（画面モードとの同時押しで診断画面）
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
@@ -84,6 +84,26 @@ static void onLongPress(uint8_t pin) {
   Serial.println("SW: sleep");
 }
 
+// 画面モード切替と画面輝度切替は、同時押し（診断画面の切り替え）と区別するため、離したときに処理する。
+// longFired は、今の押下の処理を済ませた（同時押し・長押しに使った）ことを表す
+static void updateChordButton(Button& b, bool level, unsigned long now) {
+  if (!level) {
+    if (!b.longFired) onButton(b.pin);
+    return;
+  }
+  b.pressStartMs = now;
+  b.longFired = false;
+  const uint8_t otherPin = b.pin == SW_MODE_PIN ? SW_BRIGHTNESS_PIN : SW_MODE_PIN;
+  for (Button& other : buttons) {
+    if (other.pin != otherPin || !other.pressed) continue;
+    b.longFired = true;
+    other.longFired = true;
+    displayWake();
+    displayToggleDiag();
+    Serial.println("SW: diagnostics");
+  }
+}
+
 // 安定時間が経過したボタンの状態確定と、長押しの連続入力を処理する
 static void updateButton(Button& b, unsigned long now) {
   if (b.settling) {
@@ -92,17 +112,15 @@ static void updateButton(Button& b, unsigned long now) {
     bool level = digitalRead(b.pin) == LOW;
     if (level != b.pressed) {
       b.pressed = level;
+      if (b.pin == SW_MODE_PIN || b.pin == SW_BRIGHTNESS_PIN) {
+        updateChordButton(b, level, now);
+        return;
+      }
       if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
-        if (b.longPress) {
-          b.pressStartMs = now;
-          b.longFired = false;
-        } else {
-          onButton(b.pin);
-        }
+        onButton(b.pin);
       } else {
         b.repeat = b.canRepeat;
-        if (b.longPress && !b.longFired) onButton(b.pin);  // 短押しは、離したときに処理する
       }
       return;
     }

@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Battery.h"
 #include "Spectrum.h"
+#include "Diag.h"
 #include "VlwFont.h"
 #include "Latin_Hiragana_24.h"
 #include "NotoSansBold15.h"
@@ -35,6 +36,8 @@ static volatile int displayLevel = DISPLAY_BRIGHTNESS_DEFAULT_LEVEL;  // 明る�
 enum DisplayMode { MODE_SPECTRUM = 1, MODE_VU = 2, MODE_CLOCK = 3 };
 const int DISPLAY_MODE_COUNT = 3;
 static volatile int displayMode = MODE_SPECTRUM;
+const int MODE_DIAG = 100;                // 診断画面（表示モードの順番には入れず、設定にも保存しない）
+static volatile bool displayDiag = false;  // 診断画面を表示中
 
 // 設定ファイル（FATFS）。変更から DISPLAY_CONFIG_SAVE_DELAY_MS 後に書き込む（連続操作での書き込みを避ける）
 const char* DISPLAY_CONFIG_FILE = "/DisplayConfig.txt";
@@ -107,8 +110,15 @@ void displayCycleBrightness() {
   displayConfigChanged();
 }
 
-// 表示モードを次へ（スペクトラム → VUメーター → 時刻 → スペクトラム）
+// 診断画面の表示を切り替える
+void displayToggleDiag() { displayDiag = !displayDiag; }
+
+// 表示モードを次へ（スペクトラム → VUメーター → 時刻 → スペクトラム）。診断画面の表示中は、閉じるだけ
 void displayCycleMode() {
+  if (displayDiag) {
+    displayDiag = false;
+    return;
+  }
   displayMode = displayMode % DISPLAY_MODE_COUNT + 1;
   displayConfigChanged();
 }
@@ -116,6 +126,7 @@ void displayCycleMode() {
 // 表示モードを指定する（1:スペクトラム、2:VUメーター、3:時刻）。範囲外なら次のモードへ
 void displaySetMode(int mode) {
   if (mode >= 1 && mode <= DISPLAY_MODE_COUNT) {
+    displayDiag = false;
     displayMode = mode;
     displayConfigChanged();
   } else {
@@ -183,11 +194,13 @@ struct ScreenData {
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
   int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
   uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
+  DiagData diag;                // 診断画面の値（診断画面の表示中だけ集める）
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
-           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps;
+           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
+           diag == o.diag;
   }
 };
 
@@ -278,7 +291,9 @@ static void collectScreenData(ScreenData& d) {
   } else {
     d.clock = "";
   }
-  d.mode = displayMode;
+  d.mode = displayDiag ? MODE_DIAG : (int)displayMode;
+  d.diag = DiagData();
+  if (d.mode == MODE_DIAG) diagCollect(d.diag);
   d.batteryCv = (batteryMilliVolts() + 5) / 10;
   d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
@@ -609,6 +624,92 @@ static void drawSmallClock(const String& clock, int x, int y) {
   canvas->fillRect(colonX, y + h * 2 / 3 - 1, SMALL_CLOCK_COLON, SMALL_CLOCK_COLON, SEGMENT_ON);
 }
 
+// ---------- 診断画面 ----------
+// 左右の音量の横メーターを書き換えるときに転送する行（表示位置をずらす範囲を含む。偶数にする）
+const int DIAG_METER_ROW_FIRST = 166;
+const int DIAG_METER_ROWS = 72;
+
+static float diagLevel[SPECTRUM_CHANNELS];  // 横メーターの値（0〜1）
+static int diagShownBlocks[SPECTRUM_CHANNELS];
+const int DIAG_BLOCKS = 40;
+
+// 新しい音量に合わせて横メーターを動かす。変化があれば true
+static bool updateDiagMeters() {
+  static float levels[SPECTRUM_CHANNELS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumLevels(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    diagLevel[ch] = max(levels[ch], diagLevel[ch] - 0.04f);  // 上がるときはすぐ、下がるときは少しずつ
+    const int blocks = (int)(diagLevel[ch] * DIAG_BLOCKS + 0.5f);
+    if (blocks != diagShownBlocks[ch]) {
+      diagShownBlocks[ch] = blocks;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// L と R の2段の横メーター。右端の2割は赤
+static void drawDiagMeters(const ScreenData& d) {
+  const int left = 8 + d.shiftX, top = 6 + d.shiftY;
+  const int barX = left + 28, pitch = 12, width = 9, height = 22;
+  // 上の行の文字を消さないよう、メーターの行だけを塗りつぶす
+  canvas->fillRect(0, top + 164, DISPLAY_WIDTH, DIAG_METER_ROW_FIRST + DIAG_METER_ROWS - (top + 164), RGB565_BLACK);
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    const int y = top + 168 + ch * 30;
+    titleFont.draw(canvas, ch == 0 ? "L" : "R", left, y - 2, RGB565_WHITE);
+    for (int i = 0; i < DIAG_BLOCKS; i++) {
+      const uint16_t on = i >= DIAG_BLOCKS * 4 / 5 ? RGB565_RED : RGB565_SKYBLUE;
+      canvas->fillRect(barX + i * pitch, y, width, height, i < diagShownBlocks[ch] ? on : SEGMENT_OFF);
+    }
+  }
+}
+
+static void drawDiag(const ScreenData& d) {
+  const DiagData& v = d.diag;
+  const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
+  const int half = left + 268;
+  const uint16_t label = RGB565_SKYBLUE;
+  // 見出しと値を1組描く
+  auto item = [&](int x, int y, const char* name, const String& value, uint16_t color) {
+    titleFont.draw(canvas, name, x, y, label);
+    titleFont.draw(canvas, value, x + 72, y, color);
+  };
+
+  titleFont.draw(canvas, "DIAG", left, top, RGB565_WHITE);
+  titleFont.draw(canvas, v.datetime, right - titleFont.width(v.datetime), top, RGB565_WHITE);
+  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
+
+  // CPUの負荷（数値と棒）
+  for (int core = 0; core < 2; core++) {
+    const int x = core == 0 ? left : half;
+    const int y = top + 38;
+    item(x, y, core == 0 ? "CPU0" : "CPU1", String(v.cpu[core]) + "%", RGB565_WHITE);
+    const int barX = x + 142, barW = 104;
+    canvas->drawRect(barX, y + 5, barW, 16, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, y + 7, (barW - 4) * v.cpu[core] / 100, 12, v.cpu[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
+  }
+
+  const int percent = batteryPercent(v.batteryMv);
+  const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                            : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                              : RGB565_WHITE;
+  item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
+  item(half, top + 70, "WiFi", v.rssi ? String(v.rssi) + " dBm" : String("--"), RGB565_WHITE);
+
+  item(left, top + 102, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + " kHz",
+       RGB565_WHITE);
+  item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + " kbps", RGB565_WHITE);
+
+  item(left, top + 134, "FATFS", " free " + String(v.freeKb / 1024.0f, 2) + " / " + String(v.totalKb / 1024.0f, 2) + " MB",
+       RGB565_WHITE);
+
+  drawDiagMeters(d);
+}
+
 // 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠と表示中の処理を描く
 static void drawSplash(const ScreenData& d) {
   const int w = 360, h = 120, border = 2;
@@ -630,6 +731,10 @@ static void drawScreen(const ScreenData& d) {
   const int top = 6 + d.shiftY;
 
   canvas->fillSprite(RGB565_BLACK);
+  if (!d.splash && d.mode == MODE_DIAG) {  // 診断画面は、1行目と最終行も専用の内容にする
+    drawDiag(d);
+    return;
+  }
   if (d.splash) drawSplash(d);
   else if (d.mode == MODE_CLOCK) drawClockFace(d);
   else if (d.mode == MODE_VU) drawMeters(d);
@@ -803,7 +908,9 @@ static void displayTask(void*) {
     }
 
     // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）
-    bool moved = d.splash ? false : d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU ? updateMeters() : false;
+    bool moved = d.splash ? false : d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU     ? updateMeters()
+                 : d.mode == MODE_DIAG ? updateDiagMeters()
+                                       : false;
     if (redraw) {
       if (!first && DISPLAY_DEBUG_LOG) {  // 全画面の描き直しの原因（ちらつきの調査用）
         Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d shift=%d\n",
@@ -815,6 +922,10 @@ static void displayTask(void*) {
       shown = d;
       drawScreen(shown);
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    } else if (moved && shown.mode == MODE_DIAG) {
+      drawDiagMeters(shown);
+      displayPanel->draw16bitBeRGBBitmap(0, DIAG_METER_ROW_FIRST, canvasPixels() + DIAG_METER_ROW_FIRST * DISPLAY_WIDTH,
+                                         DISPLAY_WIDTH, DIAG_METER_ROWS);
     } else if (moved) {
       if (shown.mode == MODE_VU) drawMeters(shown);
       else drawSpectrum(shown);
