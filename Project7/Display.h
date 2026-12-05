@@ -687,7 +687,7 @@ static void drawDiagMeters(const ScreenData& d) {
 static void drawDiag(const ScreenData& d) {
   const DiagData& v = d.diag;
   const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
-  const int half = left + 268;
+  const int half = left + 272;
   const uint16_t label = RGB565_SKYBLUE;
   // 見出しと値を1組描く
   auto item = [&](int x, int y, const char* name, const String& value, uint16_t color) {
@@ -716,11 +716,15 @@ static void drawDiag(const ScreenData& d) {
   item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
   item(half, top + 70, "WiFi", v.rssi ? String(v.rssi) + " dBm" : String("--"), RGB565_WHITE);
 
-  item(left, top + 102, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + " kHz",
-       RGB565_WHITE);
   item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + " kbps", RGB565_WHITE);
 
-  item(left, top + 134, "FATFS", "free " + String(v.freeKb / 1024.0f, 2) + " / " + String(v.totalKb / 1024.0f, 2) + " MB",
+  // FATFS の使用量 / 全容量（MB。小数第2位以下は切り捨て）
+  auto mb = [](uint32_t kb) {
+    const uint32_t tenths = kb * 10 / 1024;
+    return String(tenths / 10) + "." + String(tenths % 10);
+  };
+  item(left, top + 134, "FATFS", mb(v.totalKb - v.freeKb) + " / " + mb(v.totalKb) + " MB", RGB565_WHITE);
+  item(half, top + 134, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + " kHz",
        RGB565_WHITE);
 
   drawDiagMeters(d);
