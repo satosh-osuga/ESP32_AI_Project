@@ -198,7 +198,7 @@ LILYGO T-Display-S3 AMOLED V1.0 を、Bluetooth LE で iPhone のカメラのシ
 1. 書き込み後、iPhone の「設定」→「Bluetooth」で `T-Display Shutter` を選んで接続する
 2. 画面に `CONNECTED` と表示されたら、iPhone のカメラアプリを開いてシャッターボタンを押す
 
-2回目以降は自動で接続する。接続できなくなった場合は、iPhone の Bluetooth 設定でこの機器の登録を解除してから、接続し直す。カメラアプリ以外が開いているときは、iPhone の音量が上がる。
+接続のとき、iPhone にペアリングの確認が表示されたら許可する。ペアリングが終わるまで、画面には `PAIRING...` と表示される。2回目以降は自動で接続する。接続できなくなった場合は、iPhone の Bluetooth 設定でこの機器の登録を解除してから、接続し直す。カメラアプリ以外が開いているときは、iPhone の音量が上がる。
 
 ### 画面と省電力
 

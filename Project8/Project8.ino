@@ -42,10 +42,19 @@ static BLEHIDDevice* hid = nullptr;
 static BLECharacteristic inputReport;
 static volatile bool connected = false;
 
+// iPhone がキー入力の通知を受け取る状態（ペアリングが終わり、通知を有効にした状態）
+static bool hostReady() {
+  return connected && inputReport.getSubscribedCount() > 0;
+}
+
 static void sendKey(uint8_t bits) {
-  if (!connected) return;
+  if (!hostReady()) {
+    Serial.println("Key not sent: iPhone is not ready");
+    return;
+  }
   inputReport.setValue(&bits, 1);
-  inputReport.notify();
+  const bool ok = (bool)inputReport.notify();
+  Serial.printf("Key 0x%02X %s\n", bits, ok ? "sent" : "send failed");
 }
 
 static bool bleInit() {
@@ -55,11 +64,17 @@ static bool bleInit() {
   BLESecurity security = BLE.getSecurity();
   security.setIOCapability(BLEIOCapability::NoInputNoOutput);
   security.setAuthenticationMode(true, false, true);
+  security.onAuthenticationComplete([](const BLEConnInfo& conn, bool success) {
+    Serial.printf("Pairing %s (encrypted=%d bonded=%d)\n", success ? "OK" : "failed", conn.isEncrypted(), conn.isBonded());
+  });
 
   BLEServer server = BLE.createServer();
-  server.onConnect([](BLEServer, const BLEConnInfo&) {
+  server.onConnect([](BLEServer, const BLEConnInfo& conn) {
     connected = true;
     Serial.println("BLE connected");
+    // 機器の側から暗号化を要求する。要求しないと iPhone はペアリングせず、キー入力も自動接続も働かない
+    const BTStatus status = BLE.getSecurity().startSecurity(conn);
+    if (!status) Serial.printf("Security request failed: %s\n", status.toString());
   });
   server.onDisconnect([](BLEServer, const BLEConnInfo&, uint8_t reason) {
     connected = false;
@@ -116,7 +131,7 @@ static void drawCentered(const char* text, int centerX, int y, int size, uint16_
 }
 
 static void draw() {
-  const bool link = connected;
+  const bool link = hostReady();
   const bool pressed = link && shutterButton.pressed;
   const int x = shiftX, y = shiftY;
   canvas->fillScreen(RGB565_BLACK);
@@ -135,7 +150,7 @@ static void draw() {
     snprintf(text, sizeof(text), "SHOTS %d", shotCount);
     drawCentered(text, cx, 110 + y, 4, RGB565_WHITE);
   } else {
-    drawCentered("WAITING...", cx, 40 + y, 4, RGB565_ORANGE);
+    drawCentered(connected ? "PAIRING..." : "WAITING...", cx, 40 + y, 4, RGB565_ORANGE);
     drawCentered("iPhone: Settings > Bluetooth", cx, 100 + y, 2, RGB565_LIGHTGREY);
     drawCentered(BLE_DEVICE_NAME, cx, 130 + y, 2, RGB565_WHITE);
   }
@@ -228,6 +243,7 @@ void setup() {
 
 void loop() {
   static bool shownConnected = false;
+  static bool shownReady = false;
   static bool powerHandled = true;  // 起動時から押されている電源ボタンは無視する
   static unsigned long batteryMs = 0, shiftMs = 0;
   static int shiftStep = 0;
@@ -235,7 +251,7 @@ void loop() {
 
   if (buttonChanged(shutterButton)) {
     sendKey(shutterButton.pressed ? KEY_VOLUME_UP : 0);  // 描画より先に送る
-    if (shutterButton.pressed && connected) shotCount++;
+    if (shutterButton.pressed && hostReady()) shotCount++;
     wakeScreen();
     redraw = true;
   }
@@ -248,9 +264,12 @@ void loop() {
     enterSleep();
   }
 
-  if (connected != shownConnected) {
+  const bool ready = hostReady();
+  if (connected != shownConnected || ready != shownReady) {
     shownConnected = connected;
-    if (shownConnected) hid->setBatteryLevel(battery);
+    shownReady = ready;
+    Serial.printf("State: connected=%d ready=%d\n", shownConnected, shownReady);
+    if (shownReady) hid->setBatteryLevel(battery);
     wakeScreen();
     redraw = true;
   }
