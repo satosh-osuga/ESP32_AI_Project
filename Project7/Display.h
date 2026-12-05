@@ -144,16 +144,19 @@ void displaySetStatus(NetState net) {
 static volatile bool displaySleepRequested = false;
 static volatile bool displayAsleep = false;
 
-const unsigned long DISPLAY_SLEEP_POPUP_MS = 2000;  // スリープ前に「Sleep」を表示する時間
+const unsigned long DISPLAY_SLEEP_POPUP_MS = 2000;        // スリープ前に「Sleep」を表示する時間
+const unsigned long DISPLAY_LOW_BATTERY_POPUP_MS = 10000;  // 電圧低下で「Low Battery」を表示する時間
 
-// 「Sleep」を表示してから、画面を消してパネルをスリープさせる。
+// 「Sleep」または「Low Battery」を表示してから、画面を消してパネルをスリープさせる。
 // パネルを操作するのは描画タスクなので、依頼して完了を待つ
 static volatile bool displayLowBattery = false;  // スリープ前のポップアップに「Low Battery」を出す
+
+static unsigned long displayPopupMs() { return displayLowBattery ? DISPLAY_LOW_BATTERY_POPUP_MS : DISPLAY_SLEEP_POPUP_MS; }
 
 void displaySleep() {
   displaySleepRequested = true;
   const unsigned long startMs = millis();
-  while (!displayAsleep && millis() - startMs < DISPLAY_SLEEP_POPUP_MS + 1000) delay(10);
+  while (!displayAsleep && millis() - startMs < displayPopupMs() + 1000) delay(10);
 }
 
 static Arduino_DataBus* displayBus = nullptr;
@@ -867,7 +870,7 @@ static void displayTask(void*) {
       drawSleepPopup();
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
       displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);  // 減光していても読めるようにする
-      vTaskDelay(pdMS_TO_TICKS(DISPLAY_SLEEP_POPUP_MS));
+      vTaskDelay(pdMS_TO_TICKS(displayPopupMs()));
       displayPanel->setBrightness(0);
       displayPanel->displayOff();
       displayAsleep = true;
