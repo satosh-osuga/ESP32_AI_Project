@@ -40,7 +40,7 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#battery">バッテリー残量表示</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#dac">PCM5102A モジュール</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#battery">バッテリー残量表示</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
 </nav>
 
 <h2 id="overview">概要</h2>
@@ -153,6 +153,18 @@ code{font-family:Consolas,monospace}
 <li>電池は TP4065 を通して USB から充電する</li>
 </ul>
 
+<h2 id="dac">PCM5102A モジュール</h2>
+<p>Project7 の音声出力に使用している DAC モジュールの資料です。モジュールによって部品の印字などが異なる場合があるため、実物と照らし合わせて確認してください。</p>
+<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image1.jpg" alt="PCM5102A モジュールの端子配置"><figcaption>端子配置</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image2.jpg" alt="PCM5102A モジュールの回路図"><figcaption>回路図</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image4.jpg" alt="PCM5102A モジュールの表と裏"><figcaption>表と裏。裏面にジャンパ（H1L～H4L）があります</figcaption></figure>
+<ul>
+<li><b>電源:</b> 回路図では、VIN（5V）から2つの 3.3V レギュレータ（ME6211C33）で、アナログ用とデジタル用の電源を作ります。</li>
+<li><b>電圧の確認:</b> <code>A3V3</code> と <code>AGND</code> の間で、アナログ電源の電圧を測定できます。</li>
+<li><b>ジャンパ:</b> 回路図の設定は、H1L（FLT）、H2L（DEMP）、H4L（FMT）が Low、H3L（XSMT）が High です。</li>
+<li><b>電池駆動時のノイズ:</b> VIN を本体の 3.3V ピンに接続した状態で、電池電圧が 3.75 V 以下になると周期的なノイズが発生し、USB を接続すると消える事象を確認しています。電源電圧の低下が原因と考えられます。対策として VIN を VSYS ピンに接続する方法を検討しています（効果は未確認です）。</li>
+</ul>
+
 <h2 id="ide">書き込み（Arduino IDE）</h2>
 <div class="scroll"><table>
 <tr><th>項目</th><th>設定値</th></tr>
@@ -241,6 +253,7 @@ code{font-family:Consolas,monospace}
 <li><a href="T-DisplayS3-AMOLED/image3.jpg">部品側の写真</a></li>
 <li><a href="T-DisplayS3-AMOLED/image4.jpg">ピン配置図</a></li>
 <li><a href="T-DisplayS3-AMOLED/image5.jpg">各方向の外観</a></li>
+<li>PCM5102A モジュール：<a href="T-DisplayS3-AMOLED/PCM5102A_image1.jpg">端子配置</a>、<a href="T-DisplayS3-AMOLED/PCM5102A_image2.jpg">回路図</a>、<a href="T-DisplayS3-AMOLED/PCM5102A_image4.jpg">表と裏</a></li>
 <li>Project7 の表示例：<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg">スペクトラム</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.58.54.jpg">VUメーター（再生中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg">時刻</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg">明るさの調整</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.59.25.jpg">起動中のスプラッシュ画面</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg">バッテリー残量 11%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg">Web 画面（11%）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg">バッテリー残量が少ないとき</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg">バッテリー残量 0%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg">Web 画面のバッテリー表示</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg">スリープ（スペクトラム）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg">スリープ（VUメーター）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg">スリープ（時刻）</a></li>
 <li><a href="https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Display-S3-AMOLED/main/schematic/T-DISPLAY-S3-AMOLED.pdf">回路図（LILYGO、PDF）</a></li>
 <li><a href="https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series">LilyGo-AMOLED-Series（README）</a></li>
