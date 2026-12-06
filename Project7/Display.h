@@ -42,6 +42,21 @@ static volatile int displayMode = MODE_SPECTRUM;
 const int MODE_DIAG = 100;                // 診断画面（表示モードの順番には入れず、設定にも保存しない）
 static volatile bool displayDiag = false;  // 診断画面を表示中
 
+// VUメーターの文字盤の面の色。{ 上下の端の色, 中央（上寄り）の明るい色 }
+struct MeterFaceStyle {
+  const char* name;
+  uint8_t edge[3], light[3];
+};
+static const MeterFaceStyle METER_FACE_STYLES[] = {
+  { "Yellow", { 233, 178, 84 }, { 255, 236, 176 } },  // 既定
+  { "Blue", { 110, 160, 225 }, { 200, 225, 255 } },
+  { "Orange", { 235, 130, 50 }, { 255, 200, 140 } },
+  { "White", { 215, 215, 210 }, { 255, 255, 250 } },
+  { "Green", { 130, 190, 100 }, { 215, 245, 185 } },
+};
+const int METER_FACE_STYLE_COUNT = sizeof(METER_FACE_STYLES) / sizeof(METER_FACE_STYLES[0]);
+static volatile int meterFaceStyle = 0;  // METER_FACE_STYLES の番号
+
 // 設定ファイル（FATFS）。変更から DISPLAY_CONFIG_SAVE_DELAY_MS 後に書き込む（連続操作での書き込みを避ける）
 const char* DISPLAY_CONFIG_FILE = "/DisplayConfig.txt";
 const unsigned long DISPLAY_CONFIG_SAVE_DELAY_MS = 3000;
@@ -63,8 +78,10 @@ static void displaySaveConfig() {
   f.print("# Display settings (edit and reboot to apply; the player rewrites this file when you change them with the buttons)\r\n");
   f.print("# DisplayMode: 1 = spectrum, 2 = VU meter, 3 = clock\r\n");
   f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
+  f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green)\r\n");
   f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
   f.print("Bright=" + String((int)displayLevel) + "\r\n");
+  f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
   f.close();
 }
 
@@ -99,9 +116,15 @@ void displayLoadConfig() {
     int n = val.toInt();
     if (key == "DISPLAYMODE" && n >= 1 && n <= DISPLAY_MODE_COUNT) displayMode = n;
     else if (key == "BRIGHT" && n >= 1 && n <= DISPLAY_LEVEL_COUNT) displayLevel = n;
+    else if (key == "VUFACE") {
+      for (int i = 0; i < METER_FACE_STYLE_COUNT; i++) {
+        if (val.equalsIgnoreCase(METER_FACE_STYLES[i].name)) meterFaceStyle = i;
+      }
+    }
   }
   f.close();
-  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel);
+  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel,
+                METER_FACE_STYLES[meterFaceStyle].name);
 }
 
 // 操作があったときに呼ぶ：減光を解除する
@@ -455,7 +478,10 @@ static uint16_t meterFaceColor(int row) {
   const float t = (float)row / (METER_PANEL_H - 1);
   float f = 1.0f - fabsf(t - 0.42f) / 0.6f;
   if (f < 0) f = 0;
-  const int r = 233 + (int)((255 - 233) * f), g = 178 + (int)((236 - 178) * f), b = 84 + (int)((176 - 84) * f);
+  const MeterFaceStyle& st = METER_FACE_STYLES[meterFaceStyle];
+  const int r = st.edge[0] + (int)((st.light[0] - st.edge[0]) * f);
+  const int g = st.edge[1] + (int)((st.light[1] - st.edge[1]) * f);
+  const int b = st.edge[2] + (int)((st.light[2] - st.edge[2]) * f);
   return RGB565(r, g, b);
 }
 
