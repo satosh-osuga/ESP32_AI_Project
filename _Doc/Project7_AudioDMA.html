@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project7 の音声出力（I2S と DMA）</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1d232b;--sub:#5b6674;--line:#dde1e7;--accent:#b3141c;--warn:#fff4d6;--warnline:#d99a00}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2128;--text:#e6e9ee;--sub:#9aa5b4;--line:#323945;--accent:#ff6b6f;--warn:#3a2f12;--warnline:#d99a00}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:0 0 4px;font-size:26px}
+h2{margin:36px 0 12px;font-size:19px;border-left:5px solid var(--accent);padding-left:10px}
+.sub{color:var(--sub)}
+nav a{display:inline-block;margin:0 12px 4px 0}
+a{color:var(--accent)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{white-space:nowrap}
+.note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
+pre{background:var(--card);border:1px solid var(--line);padding:10px 14px;overflow-x:auto}
+code{font-family:Consolas,monospace}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Project7 の音声出力（I2S と DMA）</h1>
+<p class="sub">MP3 を PCM5102A（I2S DAC）へ送る部分の仕組みと、DMA バッファの既定値、途切れとの関係をまとめた資料です。値は <code>Project7/Player.h</code>、<code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の <code>ESP_I2S</code> ライブラリに基づきます。<br>
+<a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a> | <a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a></p>
+
+<nav>
+<a href="#flow">送り方</a><a href="#default">DMA バッファの既定値</a><a href="#time">周波数と余裕の時間</a><a href="#case">48 kHz・320 kbps の場合</a><a href="#result">結論</a><a href="#change">増やす場合</a>
+</nav>
+
+<h2 id="flow">送り方</h2>
+<p>音声データは、次の順で PCM5102A へ届きます。</p>
+<table>
+<tr><th>段階</th><th>処理</th><th>どこで</th></tr>
+<tr><td>1. 受信</td><td>NAS（SMB）、DLNA、URL から MP3 のデータを受け取り、受信バッファへ溜める（<code>STREAM_BUFFER_SIZE</code> = 128 KB。PSRAM に確保）</td><td>再生タスク（core 1）</td></tr>
+<tr><td>2. デコード</td><td>minimp3 で 1 フレーム（1152 サンプル）ずつ 16 bit の PCM にし、音量を掛ける</td><td>再生タスク</td></tr>
+<tr><td>3. 受け渡し</td><td><code>i2s.write()</code> で PCM をドライバーへ渡す。DMA バッファに空きが無ければ、空くまで待つ</td><td>再生タスク</td></tr>
+<tr><td>4. 送出</td><td>DMA が、バッファの内容を CPU を使わずに I2S の出力（BCK、LRCK、DOUT）へ送り続ける</td><td>ハードウェア（I2S + DMA）</td></tr>
+</table>
+<ul>
+<li>I2S の設定は <code>i2s.begin(I2S_MODE_STD, 周波数, 16 bit, ステレオ)</code> です。周波数が変わる曲では <code>configureTX</code> で設定し直します。</li>
+<li>DMA を使うため、CPU が WiFi や画面の描画をしていても、バッファに残りがある間は音が途切れません。</li>
+<li>再生の速さは、I2S のクロック（<code>write</code> が待つ時間）で決まります。</li>
+<li>MP3 のデコード結果は 16 bit です。24 bit のファイル（FLAC など）は、現在は再生できません。</li>
+</ul>
+
+<h2 id="default">DMA バッファの既定値</h2>
+<p><code>ESP_I2S</code> の既定値のままです（<code>ESP_I2S.cpp</code> の <code>dma_desc_num</code>、<code>dma_frame_num</code>）。</p>
+<table>
+<tr><th>項目</th><th>値</th></tr>
+<tr><td>バッファの数（<code>dma_desc_num</code>）</td><td>6 個</td></tr>
+<tr><td>1 個あたりのフレーム数（<code>dma_frame_num</code>）</td><td>240 フレーム（左右 1 サンプルずつを 1 フレームと数える）</td></tr>
+<tr><td>1 フレームの大きさ</td><td>16 bit × 2 ch = 4 バイト</td></tr>
+<tr><td>1 個の大きさ</td><td>240 × 4 = 960 バイト</td></tr>
+<tr><td>全体</td><td>6 × 240 = 1440 フレーム（5760 バイト。内部 RAM）</td></tr>
+</table>
+
+<h2 id="time">周波数と余裕の時間</h2>
+<p>バッファの大きさ（フレーム数）は周波数で変わりませんが、溜められる時間は周波数で変わります。周波数が高いほど、同じバッファでも余裕の時間は短くなります。</p>
+<div class="scroll"><table>
+<tr><th>サンプリング周波数</th><th>DMA バッファが保つ時間<br>（1440 フレーム ÷ 周波数）</th><th>MP3 1 フレームの長さ<br>（1152 サンプル ÷ 周波数）</th></tr>
+<tr><td>32 kHz</td><td>45.0 ms</td><td>36.0 ms</td></tr>
+<tr><td>44.1 kHz</td><td>32.7 ms</td><td>26.1 ms</td></tr>
+<tr><td>48 kHz</td><td>30.0 ms</td><td>24.0 ms</td></tr>
+</table></div>
+<p class="sub">MPEG-1 Layer III（32、44.1、48 kHz）の場合です。</p>
+<div class="note">再生タスクが、DMA バッファが保つ時間（約 30 ms）より長く <code>write</code> を呼べないと、バッファが空になって音が途切れます。</div>
+
+<h2 id="case">48 kHz・320 kbps の場合</h2>
+<table>
+<tr><th>項目</th><th>内容</th></tr>
+<tr><td>データ量</td><td>320 kbps は約 40 KB/s。WiFi には軽い負荷です。受信バッファ（128 KB）には約 3.2 秒ぶんが入り、通信の揺れはここで吸収されます。DMA バッファが守るのは、CPU の処理が遅れたときだけです。</td></tr>
+<tr><td>デコードの時間</td><td>1 フレーム（24 ms ぶん）あたり数 ms の見込みで、枠に対して余裕があります（実測はしていません）。</td></tr>
+<tr><td>再生タスク</td><td>core 1、優先度 5（メインループより高い）。画面の描画は core 0 で動くため、ふだんは再生を止めません。</td></tr>
+<tr><td>出力形式</td><td>MP3 のデコード結果は 16 bit のため、「24 bit」の形式では出力しません。</td></tr>
+</table>
+
+<h2 id="result">結論</h2>
+<ul>
+<li>48 kHz・320 kbps を含め、DMA バッファは既定値（6 個 × 240 フレーム）のままで足りています。</li>
+<li>ファイル転送（SFTP）や DLNA の一覧づくりをしながらの再生でも、音の途切れは確認されていません（実機で聞いて確認）。</li>
+<li>このため、DMA バッファの設定は変更していません。</li>
+</ul>
+
+<h2 id="change">増やす場合（参考）</h2>
+<p>将来、途切れが出たときは、バッファの数を増やします。<code>i2s.begin</code> の前に、ドライバーの設定を変える必要があります（<code>ESP_I2S</code> の既定値は、ライブラリ内のマクロに固定されているため、ライブラリ側の変更または ESP-IDF のドライバーを直接使う形になります）。</p>
+<table>
+<tr><th>バッファの数</th><th>保つ時間（48 kHz）</th><th>内部 RAM</th></tr>
+<tr><td>6 個（既定）</td><td>30 ms</td><td>5760 バイト</td></tr>
+<tr><td>12 個</td><td>60 ms</td><td>11520 バイト</td></tr>
+</table>
+<p>内部 RAM の最大連続ブロックは、起動直後で約 94 KB のため、12 個にしても確保できます。</p>
+
+<p class="sub">出典: <code>Project7/Player.h</code>（<code>setI2sRate</code>、<code>decodeStream</code>）、<code>Project7/config.example.h</code>、<code>ESP_I2S.cpp</code>（Arduino-ESP32 4.0.0）</p>
+</main>
+</body>
+</html>
