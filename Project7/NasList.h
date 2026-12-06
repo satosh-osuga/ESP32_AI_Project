@@ -38,7 +38,7 @@ struct PsramPreferred {
 };
 
 static String nasSourceKey() {
-  if (nasConfig.dlna) return "DLNA:" + nasConfig.dlnaUrl + "|" + nasConfig.dlnaName + "|" + nasConfig.server + "/" + nasConfig.dlnaFolder;
+  if (nasConfig.dlna) return "DLNA:" + nasConfig.dlnaUrl + "|" + nasConfig.dlnaName + "|" + nasConfig.server + "/" + nasConfig.dlnaFolder + "/" + nasConfig.dlnaMaxFolders;
   return nasConfig.server + "/" + nasConfig.share + "/" + nasConfig.folder;
 }
 

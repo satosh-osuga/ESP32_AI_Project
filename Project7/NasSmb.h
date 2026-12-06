@@ -21,6 +21,7 @@ struct NasConfig {
   String server, share, folder, user, password;
   bool dlna = false;                     // TYPE=DLNA
   String dlnaUrl, dlnaName, dlnaFolder;  // DLNA_URL、DLNA_NAME、DLNA_FOLDER
+  int dlnaMaxFolders = 0;                // DLNA_MAX_FOLDERS：曲があるフォルダーの数の上限（0：制限なし）
   bool enabled() const { return dlna || (server.length() > 0 && share.length() > 0); }
 };
 
@@ -51,6 +52,8 @@ static bool ensureNasConfigFile() {
   f.print("DLNA_URL=\r\n");
   f.print("DLNA_NAME=\r\n");
   f.print("DLNA_FOLDER=\r\n");
+  f.print("# DLNA_MAX_FOLDERS = max number of folders that contain MP3 files (0 = no limit)\r\n");
+  f.print("DLNA_MAX_FOLDERS=0\r\n");
   f.close();
   return true;
 }
@@ -78,6 +81,7 @@ static void loadNasConfig() {
     else if (key == "DLNA_URL") c.dlnaUrl = val;
     else if (key == "DLNA_NAME") c.dlnaName = val;
     else if (key == "DLNA_FOLDER") c.dlnaFolder = val;
+    else if (key == "DLNA_MAX_FOLDERS") c.dlnaMaxFolders = max((int)val.toInt(), 0);
   }
   if (f) f.close();
   // フォルダは "a/b" の形にそろえる

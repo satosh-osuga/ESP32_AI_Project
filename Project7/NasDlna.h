@@ -256,12 +256,18 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
   return true;
 }
 
+static int dlnaFolderCount = 0;  // 曲があったフォルダーの数（DLNA_MAX_FOLDERS の判定用）
+
+static bool dlnaFolderLimitReached() { return nasConfig.dlnaMaxFolders > 0 && dlnaFolderCount >= nasConfig.dlnaMaxFolders; }
+
 static void dlnaWalk(const String& id, const String& label, int depth, std::vector<NasTrack>& out) {
   std::vector<DlnaChild> subs;
+  const size_t before = out.size();
   if (!dlnaList(id, label, subs, &out)) return;  // 読めないフォルダは飛ばして続ける
+  if (out.size() > before) dlnaFolderCount++;
   if (depth >= DLNA_MAX_DEPTH) return;
   for (const DlnaChild& sub : subs) {
-    if ((int)out.size() >= NAS_MAX_TRACKS) break;
+    if ((int)out.size() >= NAS_MAX_TRACKS || dlnaFolderLimitReached()) break;
     dlnaWalk(sub.id, (label.length() ? label + "/" : String()) + dlnaSafeTitle(sub.title), depth + 1, out);
   }
 }
@@ -324,6 +330,7 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
     Serial.println(nasLastError);
     return false;
   }
+  dlnaFolderCount = 0;
   dlnaWalk(id, "", 0, out);
   if (out.empty() && nasLastError.length()) return false;
   Serial.printf("DLNA scan: %u MP3 files\n", (unsigned)out.size());
