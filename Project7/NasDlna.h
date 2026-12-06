@@ -213,8 +213,7 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
     const int returned = xmlText(resp, "NumberReturned", 0, -1).toInt();
     const int total = xmlText(resp, "TotalMatches", 0, -1).toInt();
     String didl = xmlUnescape(xmlText(resp, "Result", 0, -1));
-    Serial.printf("DLNA Browse %s: returned %d, total %d, xml %u bytes\n", id.c_str(), returned, total, (unsigned)didl.length());
-    if (didl.length() == 0) Serial.println(resp.substring(0, 300));
+    if (didl.length() == 0) Serial.printf("DLNA Browse %s: empty result: %s\n", id.c_str(), resp.substring(0, 300).c_str());
     resp = "";
     int pos = 0;
     for (;;) {
@@ -229,7 +228,6 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       const int gt = didl.indexOf('>', a);
       String title = xmlUnescape(xmlText(didl, "dc:title", a, e));
       if (isContainer) {
-        Serial.printf("  container id=%s title=%s\n", xmlAttr(didl, a, gt, "id").c_str(), title.c_str());
         if (title.length() && gt > 0) subs.push_back({ xmlUnescape(xmlAttr(didl, a, gt, "id")), title });
         continue;
       }
