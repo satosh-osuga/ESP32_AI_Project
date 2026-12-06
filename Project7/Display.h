@@ -966,6 +966,16 @@ static void displayTask(void*) {
       }
       redraw = first || !(d == shown);
 
+      // 設定ファイルが消されていたら、保存が必要な状態にする（作り直しは下の保存処理が行う）。10秒に1回確認する
+      static unsigned long lastConfigCheckMs = 0;
+      if (millis() - lastConfigCheckMs >= 10000) {
+        lastConfigCheckMs = millis();
+        if (!displayConfigDirty && !FFat.exists(DISPLAY_CONFIG_FILE)) {
+          Serial.printf("%s not found. Creating with current values\n", DISPLAY_CONFIG_FILE);
+          displayConfigChanged();
+        }
+      }
+
       // 変更した設定（表示モード・明るさ）の保存。フラッシュ書き込み中は描画と音声がとぎれるので、
       // 再生中は曲のつなぎ目（displayTrackGap）まで待つ。停止・一時停止中は、操作が落ち着いてから保存する
       if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS &&
