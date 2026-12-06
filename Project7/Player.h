@@ -345,6 +345,7 @@ bool playerIsStarting() { return playerStarting; }             // 起動して�
 void playerPoll() {
   if (millis() - lastPlaylistCheckMs < PLAYLIST_CHECK_INTERVAL_MS) return;
   lastPlaylistCheckMs = millis();
+  ensureNasConfigFile();  // 動作中に消されたら、初期値で作り直す（読み直しは1回で済むよう、署名を取る前に作る）
   String sig = sourceSignature();
   if (sig == lastLoadedSig) {
     pendingSig = sig;
@@ -477,6 +478,7 @@ String playerStatusJson() {
   s += ",\"count\":" + String(count);
   s += ",\"url\":\"" + jsonEscape(entryLabel(url)) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
+  s += ",\"type\":\"" + String(nasConfig.dlna ? "dlna" : "smb") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
   s += ",\"nas\":\"" + String(nasFallback ? "fallback" : !nasMode ? "off" : nasFailCount > 0 ? "error" : "ok") + "\"";
   s += ",\"nas_failures\":" + String(nasFailCount);

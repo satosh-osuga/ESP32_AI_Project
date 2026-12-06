@@ -346,8 +346,9 @@ function show(d) {
   $('dispTxt').textContent = '画面：' + dm.name;
   $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
 
-  if (p.nas == 'ok') badge('ok', 'NAS');
-  else if (p.nas == 'error') badge('ng', 'NAS再試行 ' + p.nas_failures + '回');
+  const nasName = p.type == 'dlna' ? 'DLNA' : 'NAS';
+  if (p.nas == 'ok') badge('ok', nasName);
+  else if (p.nas == 'error') badge('ng', nasName + '再試行 ' + p.nas_failures + '回');
   else if (p.nas == 'fallback') badge('warn', 'playlist.txt（代替）');
   else badge('ok', 'playlist.txt');
   showError(p.error);
