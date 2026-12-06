@@ -496,7 +496,7 @@ static void drawMeters(const ScreenData& d) {
       if (i) {
         float mid = pos - 0.5f / arcSteps;
         bool red = mid > METER_RED_POS;
-        const float w = red ? 8.0f : 3.0f;
+        const float w = red ? 4.0f + 3.0f * (mid - METER_RED_POS) / (1.0f - METER_RED_POS) : 3.0f - mid / METER_RED_POS;
         drawThickLine(px, py0, x, y, w, red ? METER_RED : METER_INK);
       }
       px = x;
