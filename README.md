@@ -25,7 +25,8 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 TYPE=DLNA
 DLNA_URL=http://192.168.1.10:8200/rootDesc.xml
 DLNA_NAME=
-DLNA_FOLDER=
+DLNA_FOLDER=Folders/MusicServer/1.JPOP
+DLNA_MAX_FOLDERS=5
 ```
 
 | 項目 | 内容 |
@@ -33,14 +34,17 @@ DLNA_FOLDER=
 | `TYPE` | `SMB`（既定）または `DLNA` |
 | `DLNA_URL` | サーバーの記述ファイルの URL。MiniDLNA の標準は `http://（IPアドレス）:8200/rootDesc.xml` |
 | `DLNA_NAME` | `DLNA_URL` が空のとき、サーバー名の一部で探す（SSDP）。`DLNA_URL` と `DLNA_NAME` の両方が空で `SERVER` があれば `http://（SERVER）:8200/rootDesc.xml` を使い、`SERVER` も空なら最初に見つかったサーバーを使う |
+| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前を `/` でつないで指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。例: `Folders/MusicServer/1.JPOP`。空なら `Folders`、`Music/Folders`、`Browse Folders`、`All Music`、`Music/All Music`、`Music` の順に探す |
 | `DLNA_MAX_FOLDERS` | 曲があるフォルダーの数の上限。サーバーの並び順で、この数のフォルダーまでを一覧にする。0 または未指定なら制限なし。フォルダーごとに Browse の通信をするので、数を減らすと一覧づくりが速くなり、内部RAMの消費も減る |
-| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前で `Music/Folders` のように指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。空なら `Folders`、`Music/Folders`、`Browse Folders`、`All Music`、`Music/All Music`、`Music` の順に探す |
 
 - `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
-- サーバーの並び順で、MP3 だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲、フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
-- 画面の取得元の表示は `DLNA` になる。
+- サーバーの並び順で、MP3 だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
+- 画面の取得元の表示と、Web 画面右上のバッジは `DLNA` になる（Web 画面は、本体の `index.html` を消して再起動すると新しい内容で作り直す）。
+- 曲の一覧は、`DLNA_FOLDER`、`DLNA_MAX_FOLDERS` などの設定を変えると作り直す。
 - 曲名とフォルダー名は、サーバーが返すタイトル（MiniDLNA ではタグの情報）を使う。
-- 動作は実機で未確認。MiniDLNA 以外のサーバーは、`DLNA_FOLDER` の指定が必要な場合がある。
+- MiniDLNA で動作を確認した（ルート直下に `Folders` があり、その下に音楽のフォルダーがある構成）。MiniDLNA 以外のサーバーは、`DLNA_FOLDER` の指定が必要な場合がある。
+- フォルダーごとに Browse の通信をするので、曲があるフォルダーが多いと一覧づくりに時間がかかり、内部RAMも消費する（確認した構成では、526曲で約5秒、5フォルダーに制限すると約0.3秒）。
+- `nas.txt` が無いときは、`config.h` の初期値で作る（起動時と、動作中に消されたとき）。
 
 ### 配線
 
@@ -91,7 +95,7 @@ FreeRTOS のタスクと2つのコアの分担は、[Project7 のタスク構成
 | 位置 | 内容 |
 |---|---|
 | 1行目 | 曲名（1行。入りきらなければ末尾を「...」にする）、右端に時刻（時計モードと同じ7セグメント風の `HH:MM`。NTPで時刻が合うまでは表示しない） |
-| 最終行 | 左: 再生状態（`PLAYING` / `PAUSED` など）、中央: 取得元と状態（`NAS` / `playlist.txt` は緑、`NAS: RETRY n` は紫、`NAS down`（NASに接続できず `playlist.txt` で再生中）は濃い赤、`NAS: NO SOURCE` は赤）、右: IPアドレス（WiFi未接続のときは通信状態） |
+| 最終行 | 左: 再生状態（`PLAYING` / `PAUSED` など）、中央: 取得元と状態（`NAS` / `DLNA` / `playlist.txt` は緑、`NAS: RETRY n` は紫、`NAS down`（NASに接続できず `playlist.txt` で再生中）は濃い赤、`NAS: NO SOURCE` は赤）、右: IPアドレス（WiFi未接続のときは通信状態） |
 
 - 時刻モードでも、1行目（曲名。右上の時刻は出さない）と最終行は他のモードと同じ
 - 音量を変えると、最終行が音量バー（`VOL n`）に切り替わり、最後の操作から3秒後に元の状態表示へ戻る（スイッチでもWeb画面でも同じ）
