@@ -17,6 +17,30 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 
 [Project6](Test/README.md) を LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし）へ移植したもの。RGB LED と白色LEDの代わりに、内蔵の画面に再生状態を表示する。NAS・プレイリスト・SFTP・Web画面・Web API の使い方は Project6 と同じ。
 
+### DLNA（MiniDLNA）で再生する
+
+`nas.txt` の `TYPE` で、NAS の共有フォルダ（SMB）と DLNA サーバーを切り替える。`TYPE` を書かない、または `SMB` のときは従来どおり SMB で再生する。
+
+```
+TYPE=DLNA
+DLNA_URL=http://192.168.1.10:8200/rootDesc.xml
+DLNA_NAME=
+DLNA_FOLDER=
+```
+
+| 項目 | 内容 |
+|---|---|
+| `TYPE` | `SMB`（既定）または `DLNA` |
+| `DLNA_URL` | サーバーの記述ファイルの URL。MiniDLNA の標準は `http://（IPアドレス）:8200/rootDesc.xml` |
+| `DLNA_NAME` | `DLNA_URL` が空のとき、サーバー名の一部で探す（SSDP）。`DLNA_URL` と `DLNA_NAME` の両方が空で `SERVER` があれば `http://（SERVER）:8200/rootDesc.xml` を使い、`SERVER` も空なら最初に見つかったサーバーを使う |
+| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前で `Music/Folders` のように指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。空なら `Music/Folders`、`Browse Folders`、`Music/All Music`、`Music` の順に探す |
+
+- `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
+- サーバーの並び順で、MP3 だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲、フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
+- 画面の取得元の表示は `DLNA` になる。
+- 曲名とフォルダー名は、サーバーが返すタイトル（MiniDLNA ではタグの情報）を使う。
+- 動作は実機で未確認。MiniDLNA 以外のサーバーは、`DLNA_FOLDER` の指定が必要な場合がある。
+
 ### 配線
 
 | PCM5102A | ボードのピン |

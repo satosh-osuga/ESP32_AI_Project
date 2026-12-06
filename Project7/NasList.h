@@ -37,7 +37,10 @@ struct PsramPreferred {
   ~PsramPreferred() { heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL); }
 };
 
-static String nasSourceKey() { return nasConfig.server + "/" + nasConfig.share + "/" + nasConfig.folder; }
+static String nasSourceKey() {
+  if (nasConfig.dlna) return "DLNA:" + nasConfig.dlnaUrl + "|" + nasConfig.dlnaName + "|" + nasConfig.server + "/" + nasConfig.dlnaFolder;
+  return nasConfig.server + "/" + nasConfig.share + "/" + nasConfig.folder;
+}
 
 // 共有内のパスと更新日時のハッシュ値（FNV-1a）
 static uint32_t nasTrackHash(const String& path, uint32_t mtime) {

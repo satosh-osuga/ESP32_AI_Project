@@ -230,7 +230,7 @@ static bool isUrl(const String& s) { return s.startsWith("http://") || s.startsW
 
 // パスまたはURLから曲名（拡張子なしのファイル名）を取り出す。フォントに無い文字があれば「---」
 static String trackTitle(const String& track) {
-  String s = track;
+  String s = entryLabel(track);
   if (isUrl(s)) {
     int q = s.indexOf('?');
     if (q >= 0) s = s.substring(0, q);
@@ -267,7 +267,7 @@ static void collectScreenData(ScreenData& d) {
     d.source = "NAS down";                 // 代替の playlist.txt で再生中（長い文字を避けて短く表示する）
     d.sourceColor = RGB565(170, 0, 0);     // 濃い赤（エラーの赤 RGB565_RED より暗い）
   } else {
-    d.source = nasMode ? "NAS" : "playlist.txt";
+    d.source = nasMode ? (nasConfig.dlna ? "DLNA" : "NAS") : "playlist.txt";
     d.sourceColor = RGB565_GREEN;
   }
 

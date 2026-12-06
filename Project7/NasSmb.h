@@ -19,7 +19,9 @@
 
 struct NasConfig {
   String server, share, folder, user, password;
-  bool enabled() const { return server.length() > 0 && share.length() > 0; }
+  bool dlna = false;                     // TYPE=DLNA
+  String dlnaUrl, dlnaName, dlnaFolder;  // DLNA_URL、DLNA_NAME、DLNA_FOLDER
+  bool enabled() const { return dlna || (server.length() > 0 && share.length() > 0); }
 };
 
 static NasConfig nasConfig;
@@ -34,7 +36,9 @@ static bool ensureNasConfigFile() {
   Serial.printf("%s not found. Creating with default values\n", NAS_CONFIG_FILE);
   File f = FFat.open(NAS_CONFIG_FILE, "w");
   if (!f) return false;
-  f.print("# NAS (SMB) settings. Upload via SFTP: reloaded automatically.\r\n");
+  f.print("# NAS settings. Upload via SFTP: reloaded automatically.\r\n");
+  f.print("# TYPE = SMB (default) or DLNA (MiniDLNA etc.)\r\n");
+  f.print("TYPE=SMB\r\n");
   f.print("# If SERVER and SHARE are set, all MP3 files under FOLDER are played (playlist.txt is not used).\r\n");
   f.print("# SERVER = IP address of the NAS, SHARE = share name, FOLDER = path inside the share (empty = whole share)\r\n");
   f.print("SERVER=" + String(NAS_SERVER) + "\r\n");
@@ -42,6 +46,11 @@ static bool ensureNasConfigFile() {
   f.print("FOLDER=" + String(NAS_FOLDER) + "\r\n");
   f.print("USER=" + String(NAS_USER) + "\r\n");
   f.print("PASSWORD=" + String(NAS_PASSWORD) + "\r\n");
+  f.print("# DLNA (TYPE=DLNA): DLNA_URL = http://ip:8200/rootDesc.xml (empty: use SERVER with port 8200, or search by DLNA_NAME)\r\n");
+  f.print("# DLNA_NAME = part of the server name for the search, DLNA_FOLDER = container path (empty: Music/Folders)\r\n");
+  f.print("DLNA_URL=\r\n");
+  f.print("DLNA_NAME=\r\n");
+  f.print("DLNA_FOLDER=\r\n");
   f.close();
   return true;
 }
@@ -65,12 +74,19 @@ static void loadNasConfig() {
     else if (key == "FOLDER") c.folder = val;
     else if (key == "USER") c.user = val;
     else if (key == "PASSWORD") c.password = val;
+    else if (key == "TYPE") c.dlna = val.equalsIgnoreCase("DLNA");
+    else if (key == "DLNA_URL") c.dlnaUrl = val;
+    else if (key == "DLNA_NAME") c.dlnaName = val;
+    else if (key == "DLNA_FOLDER") c.dlnaFolder = val;
   }
   if (f) f.close();
   // フォルダは "a/b" の形にそろえる
   c.folder.replace('\\', '/');
   while (c.folder.startsWith("/")) c.folder.remove(0, 1);
   while (c.folder.endsWith("/")) c.folder.remove(c.folder.length() - 1);
+  c.dlnaFolder.replace('\\', '/');
+  while (c.dlnaFolder.startsWith("/")) c.dlnaFolder.remove(0, 1);
+  while (c.dlnaFolder.endsWith("/")) c.dlnaFolder.remove(c.dlnaFolder.length() - 1);
   nasConfig = c;
 }
 
@@ -112,6 +128,16 @@ struct NasTrack {
   uint32_t mtime;  // 更新日時（UNIX時間・秒）
   uint32_t size;   // サイズ（バイト）
 };
+
+// 一覧の項目：SMBは共有内のパス、DLNAは「表示用のパス<TAB>URL」、playlist.txt は URL
+static String entryLabel(const String& e) {
+  int t = e.indexOf('\t');
+  return t < 0 ? e : e.substring(0, t);
+}
+static String entryUrl(const String& e) {
+  int t = e.indexOf('\t');
+  return t < 0 ? e : e.substring(t + 1);
+}
 
 static bool isMp3(const char* name) {
   size_t n = strlen(name);
@@ -161,8 +187,18 @@ static bool comparePaths(const String& a, const String& b) {
   return c < 0;
 }
 
-// 設定フォルダ以下のMP3を名前順で列挙する
+#include "NasDlna.h"
+
+// 設定フォルダ以下のMP3を名前順で列挙する（DLNAはサーバーの並び順）
 static bool nasScan(std::vector<NasTrack>& out) {
+  if (nasConfig.dlna) {
+    if (!dlnaScan(out)) {
+      nasFailCount = nasFailCount + 1;
+      return false;
+    }
+    nasFailCount = 0;
+    return true;
+  }
   nasDisconnect();  // 長時間使っていない接続は切れていることがあるので、つなぎ直す
   if (!nasConnect()) return false;
   nasLastError = "";

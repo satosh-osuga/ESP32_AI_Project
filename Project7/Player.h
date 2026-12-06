@@ -165,12 +165,14 @@ static void readPlaylistFile(std::vector<String>& list) {
 
 // パスまたはURLのフォルダー部分
 static String dirOf(const String& entry) {
-  int slash = entry.lastIndexOf('/');
-  return slash < 0 ? String() : entry.substring(0, slash);
+  const String label = entryLabel(entry);
+  int slash = label.lastIndexOf('/');
+  return slash < 0 ? String() : label.substring(0, slash);
 }
 
 // 表示名：NASは設定フォルダーからの相対パス
 static String folderName(const String& dir) {
+  if (nasMode && nasConfig.dlna) return dir.length() ? dir : String("(ルート)");
   if (nasConfig.folder.length()) {
     if (dir == nasConfig.folder) return "(ルート)";
     if (dir.startsWith(nasConfig.folder + "/")) return dir.substring(nasConfig.folder.length() + 1);
@@ -473,7 +475,7 @@ String playerStatusJson() {
   String s = "\"player\":{\"state\":\"" + String(stateName(playerState)) + "\"";
   s += ",\"index\":" + String(idx + 1);
   s += ",\"count\":" + String(count);
-  s += ",\"url\":\"" + jsonEscape(url) + "\"";
+  s += ",\"url\":\"" + jsonEscape(entryLabel(url)) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
   s += ",\"nas\":\"" + String(nasFallback ? "fallback" : !nasMode ? "off" : nasFailCount > 0 ? "error" : "ok") + "\"";
@@ -511,7 +513,7 @@ String playerTracksJson(int folder) {
   const int count = folders[folder].count;
   String s = "{\"start\":" + String(start) + ",\"tracks\":[";
   for (int i = start; i < start + count && i < (int)playlist.size(); i++) {
-    String name = playlist[i];
+    String name = entryLabel(playlist[i]);
     bool url = name.startsWith("http://") || name.startsWith("https://");
     if (url) {
       int q = name.indexOf('?');
@@ -727,6 +729,16 @@ static bool decodeStream(AudioSource& src) {
 
 // NASのファイル（共有内のパス）またはURLを開いて再生する
 static bool playTrack(const String& track, bool fromNas) {
+  if (fromNas && nasConfig.dlna) {  // DLNA：項目の URL を HTTP で取得する
+    HttpSource src;
+    if (!src.open(entryUrl(track))) {
+      setPlayerError("DLNA: cannot open " + entryLabel(track));
+      return false;
+    }
+    Serial.printf("Playing: %s (%d bytes)\n", entryLabel(track).c_str(), src.size());
+    setPlayerError("");
+    return decodeStream(src);
+  }
   if (fromNas) {
     SmbSource src;
     if (!src.open(track)) {
