@@ -204,7 +204,11 @@ code{font-family:Consolas,monospace}
 <p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤、21～50% はオレンジ）。写真ごとに撮影時の残量が異なるため、点灯しているブロックの数も異なります。</p>
 <p>表示モードは、画面モード切替スイッチ（GPIO13）を短く押すか、Web 画面のディスプレイモードのボタンを押すと「スペクトラム → VUメーター → 時刻」の順に切り替わります。</p>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg" alt="スペクトラム表示"><figcaption>スペクトラム（左右12本ずつ。左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.58.54.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤。下部の台座は、左がサンプリングレート、右がビットレート）</figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.12.04.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤で、だんだん太くなる。下部の台座は、左がサンプリングレート、右がビットレート。1行目の右上は、診断画面と同じ等幅フォントの時刻）。面の色は <code>VuFace=Orange</code> の例</figcaption></figure>
+<p>VUメーターの文字盤の面の色は、<code>DisplayConfig.txt</code> の <code>VuFace</code> で選びます（<code>Yellow</code>（既定）、<code>Blue</code>、<code>Orange</code>、<code>White</code>、<code>Green</code>。変更したら再起動）。</p>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.09.jpg" alt="VUメーター（Blue）"><figcaption><code>VuFace=Blue</code></figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.56.jpg" alt="VUメーター（White）"><figcaption><code>VuFace=White</code></figcaption></figure>
+<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.14.43.jpg" alt="VUメーター（Green）"><figcaption><code>VuFace=Green</code></figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg" alt="時刻表示"><figcaption>時刻（大型の7セグメント風。消灯したセグメントは暗い色。1行目の右上の時刻は出さない）</figcaption></figure>
 <figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" alt="画面の明るさの調整表示"><figcaption>画面の明るさの調整（画面輝度切替スイッチを押すと、最終行が3秒間 <code>LIGHT n/6</code> と段階のバーに替わる）</figcaption></figure>
 
