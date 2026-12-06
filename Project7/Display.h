@@ -496,7 +496,7 @@ static void drawMeters(const ScreenData& d) {
       if (i) {
         float mid = pos - 0.5f / arcSteps;
         bool red = mid > METER_RED_POS;
-        float w = red ? 2.0f + 3.0f * (mid - METER_RED_POS) / (1.0f - METER_RED_POS) : 3.0f - mid / METER_RED_POS;
+        const float w = red ? 8.0f : 3.0f;
         drawThickLine(px, py0, x, y, w, red ? METER_RED : METER_INK);
       }
       px = x;
@@ -612,23 +612,11 @@ static void drawClockFace(const ScreenData& d) {
   canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
 }
 
-// 1行目の右端に置く小さい HH:MM（時計モードと同じ7セグメント風）
-static const int SMALL_CLOCK_W = 13, SMALL_CLOCK_H = 24, SMALL_CLOCK_T = 3;
-static const int SMALL_CLOCK_GAP = 4, SMALL_CLOCK_COLON = 3;
-static const int SMALL_CLOCK_WIDTH = 4 * SMALL_CLOCK_W + 4 * SMALL_CLOCK_GAP + SMALL_CLOCK_COLON;
+// 1行目の右端に置く小さい HH:MM（診断画面と同じ等幅フォント。時刻が合うまでは --:--）
+static const int SMALL_CLOCK_WIDTH = 5 * 15;  // 1文字の幅は15px
 
 static void drawSmallClock(const String& clock, int x, int y) {
-  const int w = SMALL_CLOCK_W, h = SMALL_CLOCK_H, t = SMALL_CLOCK_T, gap = SMALL_CLOCK_GAP;
-  const bool valid = clock.length() == 5;
-  auto digit = [&](int i, int dx) { drawSegmentDigit(dx, y, w, h, t, valid ? clock[i] - '0' : -1, 1); };
-
-  const int colonX = x + 2 * (w + gap);
-  digit(0, x);
-  digit(1, x + w + gap);
-  digit(3, colonX + SMALL_CLOCK_COLON + gap);
-  digit(4, colonX + SMALL_CLOCK_COLON + gap + w + gap);
-  canvas->fillRect(colonX, y + h / 3 - 1, SMALL_CLOCK_COLON, SMALL_CLOCK_COLON, SEGMENT_ON);
-  canvas->fillRect(colonX, y + h * 2 / 3 - 1, SMALL_CLOCK_COLON, SMALL_CLOCK_COLON, SEGMENT_ON);
+  diagFont.draw(canvas, clock.length() == 5 ? clock : String("--:--"), x, y, SEGMENT_ON);
 }
 
 // ---------- 診断画面 ----------
