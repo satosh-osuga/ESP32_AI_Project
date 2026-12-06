@@ -213,6 +213,8 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
     const int returned = xmlText(resp, "NumberReturned", 0, -1).toInt();
     const int total = xmlText(resp, "TotalMatches", 0, -1).toInt();
     String didl = xmlUnescape(xmlText(resp, "Result", 0, -1));
+    Serial.printf("DLNA Browse %s: returned %d, total %d, xml %u bytes\n", id.c_str(), returned, total, (unsigned)didl.length());
+    if (didl.length() == 0) Serial.println(resp.substring(0, 300));
     resp = "";
     int pos = 0;
     for (;;) {
@@ -227,6 +229,7 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       const int gt = didl.indexOf('>', a);
       String title = xmlUnescape(xmlText(didl, "dc:title", a, e));
       if (isContainer) {
+        Serial.printf("  container id=%s title=%s\n", xmlAttr(didl, a, gt, "id").c_str(), title.c_str());
         if (title.length() && gt > 0) subs.push_back({ xmlUnescape(xmlAttr(didl, a, gt, "id")), title });
         continue;
       }
@@ -301,8 +304,10 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
   if (nasConfig.dlnaFolder.length()) {
     candidates.push_back(nasConfig.dlnaFolder);
   } else {  // 指定が無ければ、MiniDLNA の音楽のフォルダー表示を探す
+    candidates.push_back("Folders");  // 音楽だけのサーバー（ルート直下）
     candidates.push_back("Music/Folders");
     candidates.push_back("Browse Folders");
+    candidates.push_back("All Music");
     candidates.push_back("Music/All Music");
     candidates.push_back("Music");
   }
@@ -318,6 +323,7 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
   }
   if (!found) {
     if (!nasLastError.length()) nasLastError = "DLNA: folder not found";
+    Serial.println(nasLastError);
     return false;
   }
   dlnaWalk(id, "", 0, out);

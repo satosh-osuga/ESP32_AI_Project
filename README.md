@@ -33,7 +33,7 @@ DLNA_FOLDER=
 | `TYPE` | `SMB`（既定）または `DLNA` |
 | `DLNA_URL` | サーバーの記述ファイルの URL。MiniDLNA の標準は `http://（IPアドレス）:8200/rootDesc.xml` |
 | `DLNA_NAME` | `DLNA_URL` が空のとき、サーバー名の一部で探す（SSDP）。`DLNA_URL` と `DLNA_NAME` の両方が空で `SERVER` があれば `http://（SERVER）:8200/rootDesc.xml` を使い、`SERVER` も空なら最初に見つかったサーバーを使う |
-| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前で `Music/Folders` のように指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。空なら `Music/Folders`、`Browse Folders`、`Music/All Music`、`Music` の順に探す |
+| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前で `Music/Folders` のように指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。空なら `Folders`、`Music/Folders`、`Browse Folders`、`All Music`、`Music/All Music`、`Music` の順に探す |
 
 - `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
 - サーバーの並び順で、MP3 だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲、フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
