@@ -19,6 +19,7 @@ static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
 static std::atomic<bool> pcmFlushRequest{false};
 static volatile uint32_t pcmRate = 44100;       // リングの中身のサンプリング周波数（空のときだけ変更する）
 static volatile bool pcmOutputFailed = false;
+static volatile uint32_t pcmUnderruns = 0;      // 出力する音声が足りなくなった回数（途切れの目安）
 
 static uint32_t audioOutUsed() { return pcmHead.load() - pcmTail.load(); }
 static uint32_t audioOutFree() { return PCM_RING_FRAMES - audioOutUsed(); }
@@ -102,6 +103,7 @@ static bool audioOutStartI2s(uint32_t rate) {
 static void audioOutTask(void*) {
   static int32_t out[PCM_OUT_FRAMES * 2];
   static int16_t wave[PCM_OUT_FRAMES * 2];
+  bool feeding = false;  // 直前まで音声を出していた
   for (;;) {
     if (pcmFlushRequest) {
       pcmTail.store(pcmHead.load());
@@ -109,6 +111,8 @@ static void audioOutTask(void*) {
     }
     const uint32_t used = audioOutUsed();
     if (used == 0 || playerPaused) {  // 何も送らなければ、DMAは無音になる
+      if (feeding && used == 0 && !playerPaused) pcmUnderruns = pcmUnderruns + 1;
+      feeding = false;
       delay(2);
       continue;
     }
@@ -123,6 +127,7 @@ static void audioOutTask(void*) {
       continue;
     }
     pcmOutputFailed = false;
+    feeding = true;
     memcpy(out, pcmRing + pos * 2, n * 2 * sizeof(int32_t));
 
     // 画面のスペクトラム用（音量を下げても表示が小さくならないよう、適用前に渡す）。

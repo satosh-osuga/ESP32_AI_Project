@@ -624,6 +624,10 @@ static bool decodeStream(AudioSource& src) {
   playerState = PLAYER_BUFFERING;
   uint64_t bitrateSum = 0, bitrateSamples = 0;  // 平均ビットレートの計算用（VBRはフレームごとに変わる）
   uint64_t flacBytes = 0, flacFrames = 0;
+  // FLACの再生中の内訳（5秒ごとにシリアルへ出す）
+  uint32_t usReceive = 0, usDecode = 0, usConvert = 0, minUsed = PCM_RING_FRAMES;
+  uint32_t underrunStart = pcmUnderruns;
+  unsigned long statMs = millis();
 
   for (;;) {
     if (abortRequested()) break;
@@ -645,6 +649,7 @@ static bool decodeStream(AudioSource& src) {
       bufLen -= bufPos;
       bufPos = 0;
     }
+    const uint32_t receiveStart = micros();
     while (bufLen < cap) {
       int n = src.read(streamBuf + bufLen, cap - bufLen);
       if (n < 0) ok = false;
@@ -652,8 +657,19 @@ static bool decodeStream(AudioSource& src) {
       bufLen += n;
       lastDataMs = millis();
     }
+    usReceive += micros() - receiveStart;
     if (!ok) break;
     bool ended = src.ended();
+    if (flac && millis() - statMs >= 5000) {
+      const uint32_t ms = millis() - statMs;
+      Serial.printf("FLAC load: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%, underrun %u\n",
+                    (unsigned)(usReceive / ms / 10), (unsigned)(usDecode / ms / 10), (unsigned)(usConvert / ms / 10),
+                    (unsigned)(minUsed * 100ULL / PCM_RING_FRAMES), (unsigned)(pcmUnderruns - underrunStart));
+      usReceive = usDecode = usConvert = 0;
+      minUsed = PCM_RING_FRAMES;
+      underrunStart = pcmUnderruns;
+      statMs = millis();
+    }
 
     // ID3v2タグを読み飛ばす
     if (!id3Checked && (bufLen - bufPos >= 10 || ended)) {
@@ -690,6 +706,12 @@ static bool decodeStream(AudioSource& src) {
       }
       started = true;
       if (remain >= 4 && memcmp(streamBuf + bufPos, "fLaC", 4) == 0) {
+        if (remain >= 22) {  // ファイル先頭の情報（STREAMINFO）
+          const uint8_t* s = streamBuf + bufPos;
+          Serial.printf("FLAC header: %u Hz, %d bit, %d ch, block %u\n",
+                        (unsigned)((s[18] << 12) | (s[19] << 4) | (s[20] >> 4)), (((s[20] & 1) << 4) | (s[21] >> 4)) + 1,
+                        ((s[20] >> 1) & 7) + 1, (unsigned)((s[10] << 8) | s[11]));
+        }
         esp_audio_simple_dec_cfg_t cfg = {};
         cfg.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC;
         if (esp_audio_simple_dec_open(&cfg, &flac) != ESP_AUDIO_ERR_OK) {
@@ -715,7 +737,9 @@ static bool decodeStream(AudioSource& src) {
       esp_audio_simple_dec_out_t frame = {};
       frame.buffer = decodeBuf;
       frame.len = decodeBufSize;
+      const uint32_t decodeStart = micros();
       esp_audio_err_t err = esp_audio_simple_dec_process(flac, &raw, &frame);
+      usDecode += micros() - decodeStart;
       if (err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && frame.needed_size > decodeBufSize) {
         uint8_t* bigger = (uint8_t*)heap_caps_realloc(decodeBuf, frame.needed_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (bigger) {
@@ -752,11 +776,15 @@ static bool decodeStream(AudioSource& src) {
       }
       if (!audioOutSetRate(info.sample_rate, abortRequested)) break;
       const uint32_t frames = frame.decoded_size / (info.channel * (info.bits_per_sample / 8));
+      if (!playerRate) Serial.printf("First block: %u bytes, %d bit\n", (unsigned)frame.decoded_size, info.bits_per_sample);
       setTrackFormat(info.sample_rate, info.bits_per_sample, info.channel);
       flacFrames += frames;
       if (flacBytes) playerBitrate = (uint32_t)(flacBytes * 8 * info.sample_rate / flacFrames / 1000);
       playerState = PLAYER_PLAYING;
+      if (flacFrames > info.sample_rate) minUsed = min(minUsed, audioOutUsed());  // 再生開始の1秒は含めない
+      const uint32_t convertStart = micros();
       if (!audioOutPush(frame.buffer, frames, info.bits_per_sample, info.channel, abortRequested)) break;
+      usConvert += micros() - convertStart;
       continue;
     }
 
