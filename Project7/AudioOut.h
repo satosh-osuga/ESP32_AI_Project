@@ -13,6 +13,10 @@
 static const uint32_t PCM_RING_FRAMES = 65536;  // 左右1組を1フレームとする（512KB。96kHzで約0.7秒分）。2のべき乗にすること
 static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレーム数（DMAバッファ1個分）
 
+// 出し始めは、少したまるまで待つ（デコードの出だしは間隔が空くことがあり、すぐ出すと一瞬途切れる）
+static const uint32_t PCM_START_FRAMES = 4096;   // 44.1kHzで約0.09秒分
+static const uint32_t PCM_START_WAIT_MS = 100;   // たまらなくても、この時間が過ぎたら出す（曲の終わりの短い残りなど）
+
 static int32_t* pcmRing = nullptr;
 static std::atomic<uint32_t> pcmHead{0};        // 書き込んだフレーム数
 static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
@@ -104,6 +108,7 @@ static void audioOutTask(void*) {
   static int32_t out[PCM_OUT_FRAMES * 2];
   static int16_t wave[PCM_OUT_FRAMES * 2];
   bool feeding = false;  // 直前まで音声を出していた
+  unsigned long waitStart = 0;  // 出し始めの待ちを始めた時刻（0: 待っていない）
   for (;;) {
     if (pcmFlushRequest) {
       pcmTail.store(pcmHead.load());
@@ -113,9 +118,18 @@ static void audioOutTask(void*) {
     if (used == 0 || playerPaused) {  // 何も送らなければ、DMAは無音になる
       if (feeding && used == 0 && !playerPaused) pcmUnderruns = pcmUnderruns + 1;
       feeding = false;
+      waitStart = 0;
       delay(2);
       continue;
     }
+    if (!feeding && used < PCM_START_FRAMES) {
+      if (!waitStart) waitStart = millis() | 1;
+      if (millis() - waitStart < PCM_START_WAIT_MS) {
+        delay(2);
+        continue;
+      }
+    }
+    waitStart = 0;
     const uint32_t tail = pcmTail.load();
     const uint32_t pos = tail & (PCM_RING_FRAMES - 1);
     const int n = (int)min(min(used, (uint32_t)PCM_OUT_FRAMES), PCM_RING_FRAMES - pos);
