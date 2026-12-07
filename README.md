@@ -197,6 +197,8 @@ SFTPで直接書き換えたときは、再起動すると反映される（範�
 
 設定ファイル（`nas.txt`、`playlist.txt`、`ipconfig.txt`、`DisplayConfig.txt`、`index.html`）は、SFTP で読み書きする。WinSCP の場合は次のように設定する。
 
+同時に接続できるのは2つまで（WinSCP は、内蔵エディターで編集したファイルの保存に2つ目の接続を使うことがある）。片方の接続が開いているファイルは、もう片方からは書き換え、削除、名前の変更ができない。
+
 <img src="_Doc/WebImage/WinSCP_Image1.jpg" alt="WinSCP のログイン画面" width="480">
 
 | 項目 | 値 |

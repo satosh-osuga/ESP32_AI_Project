@@ -28,8 +28,8 @@ WebServer server(HTTP_PORT);
 bool sftpStarted = false;
 String hostKeyFingerprint;
 WiFiServer sftpServer(SFTP_PORT);
-SshSession session;
-bool wasActive = false;
+SshSession sessions[SFTP_MAX_SESSIONS];
+bool wasActive[SFTP_MAX_SESSIONS] = {};
 
 // ========== IP・認証情報の設定ファイル ==========
 IPAddress localIp = LOCAL_IP;  // 実行時のIP（既定はconfig.h）
@@ -334,8 +334,7 @@ void handleWiFi() {
     case WIFI_PHASE_CONNECTED:
       if (WiFi.status() != WL_CONNECTED) {
         Serial.println("WiFi connection lost. Reconnecting...");
-        session.end();
-        sftpReset();
+        closeSftpSessions();
         startWiFi();
       }
       break;
@@ -349,32 +348,47 @@ void handleWiFi() {
 }
 
 // ========== SFTPセッション ==========
+// SFTPの接続をすべて閉じる（開いているファイルも閉じる）
+void closeSftpSessions() {
+  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
+    if (!wasActive[i] && !sessions[i].active()) continue;
+    sessions[i].end();
+    sftpReset(i);
+    wasActive[i] = false;
+  }
+}
+
 // SFTPクライアントの受付と受信データの処理
 void handleSftp() {
   if (sftpServer.hasClient()) {
     WiFiClient incoming = sftpServer.accept();
-    if (session.active()) {
-      incoming.stop();  // 同時接続は1クライアントまで
+    int slot = -1;
+    for (int i = 0; i < SFTP_MAX_SESSIONS && slot < 0; i++) {
+      if (!sessions[i].active()) slot = i;
+    }
+    if (slot < 0) {
+      Serial.println("SSH client rejected: too many connections");
+      incoming.stop();
     } else {
-      sftpReset();
-      Serial.print("SSH client connected: ");
+      sftpReset(slot);
+      Serial.printf("SSH client connected (%d): ", slot + 1);
       Serial.println(incoming.remoteIP());
-      session.begin(incoming);
+      sessions[slot].begin(incoming);
     }
   }
 
-  if (!session.active()) {
-    if (wasActive) {
-      wasActive = false;
-      sftpReset();
-      Serial.println("SSH client disconnected");
+  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
+    if (sessions[i].active()) {
+      wasActive[i] = true;
+      sessions[i].poll();
+      if (sessions[i].active()) sftpPump(sessions[i], i);
     }
-    return;
+    if (!sessions[i].active() && wasActive[i]) {
+      wasActive[i] = false;
+      sftpReset(i);
+      Serial.printf("SSH client disconnected (%d)\n", i + 1);
+    }
   }
-  wasActive = true;
-
-  session.poll();
-  if (session.active()) sftpPump(session);
 }
 
 // ========== メイン ==========
@@ -406,7 +420,9 @@ void setup() {
                 (unsigned)(FFat.totalBytes() / 1024));
   loadIpConfig();  // ipconfig.txt からIP・認証情報を設定
 
-  if (!sshInit(hostKeyFingerprint) || !session.allocBuffers() || !sftpInit()) {
+  bool sshOk = sshInit(hostKeyFingerprint) && sftpInit();
+  for (int i = 0; sshOk && i < SFTP_MAX_SESSIONS; i++) sshOk = sessions[i].allocBuffers();
+  if (!sshOk) {
     Serial.println("SSH initialization failed");
     fatalError = true;
     return;
@@ -433,10 +449,7 @@ void loop() {
   const bool lowBattery = batteryNeedsSleep();
   if (buttonSleepRequested || lowBattery) {
     displayLowBattery = lowBattery;
-    if (wasActive || session.active()) {  // SFTPの接続中なら、開いているファイルを閉じる
-      session.end();
-      sftpReset();
-    }
+    closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
     bootLogSleep(lowBattery);  // 寝た理由を記録する
     enterSleep();
   }

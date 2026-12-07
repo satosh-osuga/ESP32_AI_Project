@@ -26,6 +26,7 @@ static const size_t SFTP_MAX_PACKET = 40000;
 static const size_t SFTP_READ_MAX = 32768;
 static const size_t SFTP_OUT_CAP = SFTP_READ_MAX + 64;
 static const int SFTP_MAX_HANDLES = 8;
+static const int SFTP_MAX_SESSIONS = 2;  // 同時接続数（WinSCPは、編集したファイルの保存に2本目の接続を使う）
 
 struct SftpHandle {
   bool used = false;
@@ -34,7 +35,10 @@ struct SftpHandle {
   String path;
 };
 
-static SftpHandle sftpHandles[SFTP_MAX_HANDLES];
+// 開いているファイル・フォルダの表は接続ごとに持つ。sftpHandles は処理中の接続の表を指す。
+// 応答用バッファは、メインループで1接続ずつ処理するので共用する
+static SftpHandle sftpHandleSets[SFTP_MAX_SESSIONS][SFTP_MAX_HANDLES];
+static SftpHandle* sftpHandles = sftpHandleSets[0];
 static uint8_t* sftpOut = nullptr;
 
 // 応答用バッファを確保
@@ -43,12 +47,25 @@ static bool sftpInit() {
   return sftpOut != nullptr;
 }
 
-// 開いているハンドルをすべて閉じる
-static void sftpReset() {
+// 接続 slot が開いているハンドルをすべて閉じる
+static void sftpReset(int slot) {
+  SftpHandle* set = sftpHandleSets[slot];
   for (int i = 0; i < SFTP_MAX_HANDLES; i++) {
-    if (sftpHandles[i].used) sftpHandles[i].file.close();
-    sftpHandles[i] = SftpHandle();
+    if (set[i].used) set[i].file.close();
+    set[i] = SftpHandle();
   }
+}
+
+// ほかの接続がこのファイルを開いているか（同じファイルを2つの接続から書き換えると壊れるので、断る）
+static bool sftpUsedByOther(const String& path) {
+  for (int s = 0; s < SFTP_MAX_SESSIONS; s++) {
+    if (sftpHandleSets[s] == sftpHandles) continue;
+    for (int i = 0; i < SFTP_MAX_HANDLES; i++) {
+      const SftpHandle& h = sftpHandleSets[s][i];
+      if (h.used && !h.isDir && h.path == path) return true;
+    }
+  }
+  return false;
 }
 
 // ========== パス操作 ==========
@@ -232,6 +249,8 @@ static bool sftpOpen(SshSession& s, uint32_t id, Rd& r) {
     else if (!exists || (pflags & FXF_TRUNC)) mode = "w";
     else mode = "r+";
   }
+
+  if (write && sftpUsedByOther(path)) return sftpStatus(s, id, FX_FAILURE, "File is in use by another connection");
 
   int idx = sftpAllocHandle();
   if (idx < 0) return sftpStatus(s, id, FX_FAILURE, "Too many open files");
@@ -419,6 +438,7 @@ static bool sftpProcess(SshSession& s, const uint8_t* d, size_t n) {
       String path = sftpNormalize(r.strS());
       SftpStat st;
       if (!sftpStat(path, st)) return sftpStatus(s, id, FX_NO_SUCH_FILE);
+      if (sftpUsedByOther(path)) return sftpStatus(s, id, FX_FAILURE, "File is in use by another connection");
       if (st.isDir || !FFat.remove(path.c_str())) return sftpStatus(s, id, FX_FAILURE);
       return sftpStatus(s, id, FX_OK);
     }
@@ -444,6 +464,7 @@ static bool sftpProcess(SshSession& s, const uint8_t* d, size_t n) {
       SftpStat st;
       if (!sftpStat(from, st)) return sftpStatus(s, id, FX_NO_SUCH_FILE);
       if (sftpStat(to, st)) return sftpStatus(s, id, FX_FAILURE, "Destination exists");
+      if (sftpUsedByOther(from)) return sftpStatus(s, id, FX_FAILURE, "File is in use by another connection");
       if (!FFat.rename(from.c_str(), to.c_str())) return sftpFsError(s, id, from);
       return sftpStatus(s, id, FX_OK);
     }
@@ -452,9 +473,10 @@ static bool sftpProcess(SshSession& s, const uint8_t* d, size_t n) {
   }
 }
 
-// チャネルに溜まったSFTPパケットを順に処理する
-static void sftpPump(SshSession& s) {
+// 接続 slot のチャネルに溜まったSFTPパケットを順に処理する
+static void sftpPump(SshSession& s, int slot) {
   if (!s.channelOpen()) return;
+  sftpHandles = sftpHandleSets[slot];
   while (s.active() && s.chLen >= 4) {
     uint32_t len = ((uint32_t)s.chBuf[0] << 24) | ((uint32_t)s.chBuf[1] << 16) | ((uint32_t)s.chBuf[2] << 8) | s.chBuf[3];
     if (len == 0 || len > SFTP_MAX_PACKET || len + 4 > s.chCapacity()) {
