@@ -3,7 +3,7 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
-// NASの共有フォルダ（SMB）またはHTTP/HTTPSのMP3・FLACを、PCM5102A（I2S）でステレオ再生する。
+// NASの共有フォルダ（SMB）またはHTTP/HTTPSのMP3・FLAC・AACを、PCM5102A（I2S）でステレオ再生する。
 // NAS_CONFIG_FILE にNASが設定されていればフォルダ内の曲を自動でプレイリストにし、
 // 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
@@ -14,8 +14,9 @@
 #include <FFat.h>
 #include <vector>
 #include <esp_heap_caps.h>
-#include <esp_audio_simple_dec.h>  // FLAC（libraries/esp_audio_codec）
+#include <esp_audio_simple_dec.h>  // FLAC・AAC（libraries/esp_audio_codec）
 #include <esp_flac_dec.h>
+#include <esp_aac_dec.h>
 #include "config.h"
 #include "Source.h"
 #include "NasSmb.h"
@@ -37,7 +38,7 @@ static mp3dec_t mp3d;
 static int16_t pcmBuf[MINIMP3_MAX_SAMPLES_PER_FRAME];  // 1152サンプル×2ch
 
 static uint8_t* streamBuf = nullptr;                   // 受信バッファ（PSRAM優先）
-static uint8_t* decodeBuf = nullptr;                   // FLACのデコード結果（PSRAM。足りなければ広げる）
+static uint8_t* decodeBuf = nullptr;                   // FLAC・AACのデコード結果（PSRAM。足りなければ広げる）
 static uint32_t decodeBufSize = 64 * 1024;
 static String decodeError;                             // デコードできなかった理由（再生タスクだけが使う）
 static SemaphoreHandle_t playerMutex = nullptr;
@@ -116,7 +117,7 @@ bool ensurePlaylistFile() {
   Serial.printf("%s not found. Creating template\n", PLAYLIST_FILE);
   File f = FFat.open(PLAYLIST_FILE, "w");
   if (!f) return false;
-  f.print("# Playlist: one MP3 or FLAC URL per line (http:// or https://)\r\n");
+  f.print("# Playlist: one MP3, FLAC or AAC URL per line (http:// or https://)\r\n");
   f.print("# Lines starting with # are ignored. Playback loops forever.\r\n");
   f.print("# Upload this file via SFTP: the player reloads it automatically and restarts from the first entry.\r\n");
   f.print("# Not used while a NAS is configured in nas.txt.\r\n");
@@ -509,7 +510,7 @@ String playerFoldersJson() {
 }
 
 // 指定したフォルダーの曲名の一覧をJSONで返す（先頭の曲のプレイリスト内の位置 start と、曲名 n。URLなら u が 1）
-// 曲名はフォルダー・拡張子（.mp3 .flac）を除いたファイル名。URLのときは、%XX を戻さずに返す（Web画面で戻す）
+// 曲名はフォルダー・拡張子（.mp3 .flac .aac）を除いたファイル名。URLのときは、%XX を戻さずに返す（Web画面で戻す）
 String playerTracksJson(int folder) {
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   if (folder < 0 || folder >= (int)folders.size()) {
@@ -604,7 +605,7 @@ static void setTrackFormat(uint32_t rate, int bits, int channels) {
 }
 
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す。
-// 形式は中身の先頭で判定する（"fLaC" なら FLAC、それ以外は MP3）
+// 形式は中身の先頭で判定する（"fLaC" なら FLAC、ADTSの同期語なら AAC、それ以外は MP3）
 static bool decodeStream(AudioSource& src) {
   mp3dec_init(&mp3d);
   const size_t cap = STREAM_BUFFER_SIZE;
@@ -613,7 +614,8 @@ static bool decodeStream(AudioSource& src) {
   bool id3Checked = false;
   bool started = false;         // プリバッファ完了
   bool ok = true;
-  esp_audio_simple_dec_handle_t flac = nullptr;
+  esp_audio_simple_dec_handle_t dec = nullptr;  // FLAC・AACのデコーダ（MP3は minimp3）
+  const char* codec = "MP3";
   unsigned long lastDataMs = millis();
   decodeError = "";
   pcmOutputFailed = false;  // 前の曲で失敗していても、もう一度試す
@@ -623,8 +625,8 @@ static bool decodeStream(AudioSource& src) {
   playerChannels = 0;
   playerState = PLAYER_BUFFERING;
   uint64_t bitrateSum = 0, bitrateSamples = 0;  // 平均ビットレートの計算用（VBRはフレームごとに変わる）
-  uint64_t flacBytes = 0, flacFrames = 0;
-  // FLACの再生中の内訳（途切れたときに、直前の最大5秒分をシリアルへ出す）
+  uint64_t decBytes = 0, decFrames = 0;
+  // FLAC・AACの再生中の内訳（途切れたときに、直前の最大5秒分をシリアルへ出す）
   uint32_t usReceive = 0, usDecode = 0, usConvert = 0, minUsed = PCM_RING_FRAMES;
   uint32_t underrunStart = pcmUnderruns;
   unsigned long statMs = millis();
@@ -660,11 +662,11 @@ static bool decodeStream(AudioSource& src) {
     usReceive += micros() - receiveStart;
     if (!ok) break;
     bool ended = src.ended();
-    if (flac && millis() - statMs >= 5000) {
+    if (dec && millis() - statMs >= 5000) {
       const uint32_t ms = millis() - statMs;
       if (pcmUnderruns != underrunStart) {
-        Serial.printf("FLAC underrun %u: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%\n",
-                      (unsigned)(pcmUnderruns - underrunStart), (unsigned)(usReceive / ms / 10), (unsigned)(usDecode / ms / 10),
+        Serial.printf("%s underrun %u: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%\n",
+                      codec, (unsigned)(pcmUnderruns - underrunStart), (unsigned)(usReceive / ms / 10), (unsigned)(usDecode / ms / 10),
                       (unsigned)(usConvert / ms / 10), (unsigned)(minUsed * 100ULL / PCM_RING_FRAMES));
       }
       usReceive = usDecode = usConvert = 0;
@@ -715,15 +717,30 @@ static bool decodeStream(AudioSource& src) {
                         ((s[20] >> 1) & 7) + 1, (unsigned)((s[10] << 8) | s[11]));
         }
         esp_audio_simple_dec_cfg_t cfg = {};
+        codec = "FLAC";
         cfg.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC;
-        if (esp_audio_simple_dec_open(&cfg, &flac) != ESP_AUDIO_ERR_OK) {
+        if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) {
           decodeError = "FLAC decoder open failed";
+          ok = false;
+          break;
+        }
+      } else if (remain >= 2 && streamBuf[bufPos] == 0xFF && (streamBuf[bufPos + 1] & 0xF6) == 0xF0) {
+        // ADTS形式のAAC（レイヤーのビットが 00。MP3では使わない値）
+        codec = "AAC";
+        static esp_aac_dec_cfg_t aacCfg = ESP_AAC_DEC_CONFIG_DEFAULT();  // デコーダが参照し続けても安全なように static
+        aacCfg.aac_plus_enable = true;  // HE-AAC にも対応する
+        esp_audio_simple_dec_cfg_t cfg = {};
+        cfg.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
+        cfg.dec_cfg = &aacCfg;
+        cfg.cfg_size = sizeof(aacCfg);
+        if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) {
+          decodeError = "AAC decoder open failed";
           ok = false;
           break;
         }
       }
     }
-    if (remain == 0 && !flac) break;  // 終端
+    if (remain == 0 && !dec) break;  // 終端
 
     // 出力待ちが多い間はデコードせず、受信を続ける（1回のデコードで出る量の最大を空けておく）
     if (audioOutFree() < PCM_RING_FRAMES / 4) {
@@ -731,7 +748,7 @@ static bool decodeStream(AudioSource& src) {
       continue;
     }
 
-    if (flac) {
+    if (dec) {
       esp_audio_simple_dec_raw_t raw = {};
       raw.buffer = streamBuf + bufPos;
       raw.len = min(remain, (size_t)8192);
@@ -740,7 +757,7 @@ static bool decodeStream(AudioSource& src) {
       frame.buffer = decodeBuf;
       frame.len = decodeBufSize;
       const uint32_t decodeStart = micros();
-      esp_audio_err_t err = esp_audio_simple_dec_process(flac, &raw, &frame);
+      esp_audio_err_t err = esp_audio_simple_dec_process(dec, &raw, &frame);
       usDecode += micros() - decodeStart;
       if (err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && frame.needed_size > decodeBufSize) {
         uint8_t* bigger = (uint8_t*)heap_caps_realloc(decodeBuf, frame.needed_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -752,12 +769,12 @@ static bool decodeStream(AudioSource& src) {
       }
       if (err != ESP_AUDIO_ERR_OK) {
         if (ended && remain <= 128 && playerRate) break;  // 曲の終わりの余り（付加情報など）
-        decodeError = "FLAC decode error " + String((int)err);
+        decodeError = String(codec) + " decode error " + String((int)err);
         ok = false;
         break;
       }
       bufPos += raw.consumed;
-      if (playerRate) flacBytes += raw.consumed;  // 先頭の付加情報（画像など）は平均に含めない
+      if (playerRate) decBytes += raw.consumed;  // 先頭の付加情報（画像など）は平均に含めない
       if (frame.decoded_size == 0) {
         if (raw.consumed == 0) {
           if (ended) break;
@@ -766,25 +783,25 @@ static bool decodeStream(AudioSource& src) {
         continue;
       }
       esp_audio_simple_dec_info_t info = {};
-      if (esp_audio_simple_dec_get_info(flac, &info) != ESP_AUDIO_ERR_OK || info.channel == 0) {
-        decodeError = "FLAC: no stream information";
+      if (esp_audio_simple_dec_get_info(dec, &info) != ESP_AUDIO_ERR_OK || info.channel == 0) {
+        decodeError = String(codec) + ": no stream information";
         ok = false;
         break;
       }
       // 32bit は、48kHz を超えると処理が間に合わない（実機で確認）ので再生しない
       if (info.sample_rate > 96000 || (info.bits_per_sample == 32 && info.sample_rate > 48000) ||
           (info.bits_per_sample != 16 && info.bits_per_sample != 24 && info.bits_per_sample != 32)) {
-        decodeError = "Unsupported FLAC: " + String((unsigned long)info.sample_rate) + " Hz, " + String(info.bits_per_sample) + " bit";
+        decodeError = "Unsupported " + String(codec) + ": " + String((unsigned long)info.sample_rate) + " Hz, " + String(info.bits_per_sample) + " bit";
         ok = false;
         break;
       }
       if (!audioOutSetRate(info.sample_rate, abortRequested)) break;
       const uint32_t frames = frame.decoded_size / (info.channel * (info.bits_per_sample / 8));
       setTrackFormat(info.sample_rate, info.bits_per_sample, info.channel);
-      flacFrames += frames;
-      if (flacBytes) playerBitrate = (uint32_t)(flacBytes * 8 * info.sample_rate / flacFrames / 1000);
+      decFrames += frames;
+      if (decBytes) playerBitrate = (uint32_t)(decBytes * 8 * info.sample_rate / decFrames / 1000);
       playerState = PLAYER_PLAYING;
-      if (flacFrames > info.sample_rate) minUsed = min(minUsed, audioOutUsed());  // 再生開始の1秒は含めない
+      if (decFrames > info.sample_rate) minUsed = min(minUsed, audioOutUsed());  // 再生開始の1秒は含めない
       const uint32_t convertStart = micros();
       if (!audioOutPush(frame.buffer, frames, info.bits_per_sample, info.channel, abortRequested)) break;
       usConvert += micros() - convertStart;
@@ -810,7 +827,7 @@ static bool decodeStream(AudioSource& src) {
     if (!audioOutPush((const uint8_t*)pcmBuf, samples, 16, info.channels, abortRequested)) break;
   }
 
-  if (flac) esp_audio_simple_dec_close(flac);
+  if (dec) esp_audio_simple_dec_close(dec);
   // 曲の終わりまで来たときは、たまっている音を出し終えるまで待つ。中断・失敗のときは捨てる
   while (ok && !abortRequested() && !audioOutDrained()) {
     playerState = playerPaused ? PLAYER_PAUSED : PLAYER_PLAYING;
@@ -973,6 +990,7 @@ bool playerInit() {
   if (!streamBuf) streamBuf = (uint8_t*)heap_caps_malloc(STREAM_BUFFER_SIZE, MALLOC_CAP_8BIT);
   decodeBuf = (uint8_t*)heap_caps_malloc(decodeBufSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   esp_flac_dec_register();
+  esp_aac_dec_register();
   if (!playerMutex || !streamBuf || !decodeBuf || !audioOutInit()) {
     Serial.println("Player: buffer allocation failed");
     return false;

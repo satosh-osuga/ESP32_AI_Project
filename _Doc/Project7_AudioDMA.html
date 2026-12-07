@@ -39,8 +39,8 @@ code{font-family:Consolas,monospace}
 <p>音声データは、次の順で PCM5102A へ届きます。</p>
 <table>
 <tr><th>段階</th><th>処理</th><th>どこで</th></tr>
-<tr><td>1. 受信</td><td>NAS（SMB）、DLNA、URL から MP3 または FLAC のデータを受け取り、受信バッファへ溜める（<code>STREAM_BUFFER_SIZE</code> = 256 KB。PSRAM に確保）</td><td>再生タスク（core 1）</td></tr>
-<tr><td>2. デコード</td><td>MP3 は minimp3、FLAC は <code>esp_audio_codec</code> で PCM にし、32 bit にそろえて PCM バッファ（65536 フレーム = 512 KB。PSRAM）へ入れる</td><td>再生タスク</td></tr>
+<tr><td>1. 受信</td><td>NAS（SMB）、DLNA、URL から MP3、FLAC、AAC のデータを受け取り、受信バッファへ溜める（<code>STREAM_BUFFER_SIZE</code> = 256 KB。PSRAM に確保）</td><td>再生タスク（core 1）</td></tr>
+<tr><td>2. デコード</td><td>MP3 は minimp3、FLAC と AAC は <code>esp_audio_codec</code> で PCM にし、32 bit にそろえて PCM バッファ（65536 フレーム = 512 KB。PSRAM）へ入れる</td><td>再生タスク</td></tr>
 <tr><td>3. 受け渡し</td><td>PCM バッファから 240 フレームずつ取り出し、音量を掛けて <code>i2s.write()</code> でドライバーへ渡す。DMA バッファに空きが無ければ、空くまで待つ</td><td>出力タスク（core 1、優先度 6）</td></tr>
 <tr><td>4. 送出</td><td>DMA が、バッファの内容を CPU を使わずに I2S の出力（BCK、LRCK、DOUT）へ送り続ける</td><td>ハードウェア（I2S + DMA）</td></tr>
 </table>

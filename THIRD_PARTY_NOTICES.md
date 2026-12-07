@@ -16,7 +16,7 @@
 - ライセンス: CC0 1.0 Universal（パブリックドメインに準ずる）
 - 著作権: minimp3 の作者（ファイル先頭の表記を参照）
 
-## esp_audio_codec（FLAC デコーダ）
+## esp_audio_codec（FLAC・AAC デコーダ）
 
 - 場所: `libraries/esp_audio_codec/`（バージョン 2.6.2。ESP32-S3 用のコンパイル済みライブラリとヘッダー。`library.properties` と配置は Arduino 用に追加・変更）
 - 出典: https://components.espressif.com/components/espressif/esp_audio_codec
