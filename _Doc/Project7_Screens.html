@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project7 の画面表示</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1d232b;--sub:#5b6674;--line:#dde1e7;--accent:#b3141c;--warn:#fff4d6;--warnline:#d99a00}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2128;--text:#e6e9ee;--sub:#9aa5b4;--line:#323945;--accent:#ff6b6f;--warn:#3a2f12;--warnline:#d99a00}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 60px}
+h1{margin:0 0 4px;font-size:26px}
+h2{margin:36px 0 12px;font-size:19px;border-left:5px solid var(--accent);padding-left:10px}
+h3{margin:20px 0 6px;font-size:16px}
+.sub{color:var(--sub)}
+nav a{display:inline-block;margin:0 12px 4px 0}
+a{color:var(--accent)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{white-space:nowrap}
+.note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+@media (max-width:420px){.cols{grid-template-columns:1fr}}
+figure{margin:12px 0;background:var(--card);border:1px solid var(--line);padding:8px}
+figure img{display:block;max-width:min(100%,320px);height:auto;margin:0 auto}
+figcaption{color:var(--sub);font-size:13px;text-align:center}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;margin-right:3px;white-space:nowrap}
+.bad{border-color:var(--accent);color:var(--accent);font-weight:bold}
+code{font-family:Consolas,monospace}
+figure a{display:block;cursor:zoom-in}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Project7 の画面表示</h1>
+<p class="sub">Project7 の画面の表示例、バッテリー残量の表示、AMOLED の焼き付き対策をまとめた資料です。<br>
+<a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a> に戻る</p>
+
+<nav>
+<a href="#sample">表示例</a><a href="#battery">バッテリー残量表示</a><a href="#burnin">焼き付き対策</a><a href="#src">写真一覧</a>
+</nav>
+<p class="sub">画像は、クリックすると原寸で開きます。</p>
+
+<h2 id="sample">Project7 の表示例</h2>
+<p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで動かしている画面の写真です（2026-12-03 と 12-05 の撮影。画面の部分だけを切り出して傾きを直してあります。文字の下に薄く二重に見えるのは撮影時の映り込みです）。1行目に曲名と時刻、最終行に再生状態・取得元・バッテリー・IPアドレスが表示されます。中央は表示モードで切り替わります。</p>
+<p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤、21～50% はオレンジ）。写真ごとに撮影時の残量が異なるため、点灯しているブロックの数も異なります。</p>
+<p>表示モードは、画面モード切替スイッチ（GPIO13）を短く押すか、Web 画面のディスプレイモードのボタンを押すと「スペクトラム → VUメーター → 時刻」の順に切り替わります。</p>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg" alt="スペクトラム表示"></a><figcaption>スペクトラム（左右12本ずつ。左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.12.04.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.12.04.jpg" alt="VUメーター表示（再生中）"></a><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤で、だんだん太くなる。下部の台座は、左がサンプリングレート、右がビットレート。1行目の右上は、診断画面と同じ等幅フォントの時刻）。面の色は <code>VuFace=Orange</code> の例</figcaption></figure>
+<p>VUメーターの文字盤の面の色は、<code>DisplayConfig.txt</code> の <code>VuFace</code> で選びます（<code>Yellow</code>（既定）、<code>Blue</code>、<code>Orange</code>、<code>White</code>、<code>Green</code>。変更したら再起動）。</p>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.09.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.09.jpg" alt="VUメーター（Blue）"></a><figcaption><code>VuFace=Blue</code></figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.56.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.56.jpg" alt="VUメーター（White）"></a><figcaption><code>VuFace=White</code></figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.14.43.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.14.43.jpg" alt="VUメーター（Green）"></a><figcaption><code>VuFace=Green</code></figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg" alt="時刻表示"></a><figcaption>時刻（大型の7セグメント風。消灯したセグメントは暗い色。1行目の右上の時刻は出さない）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" alt="画面の明るさの調整表示"></a><figcaption>画面の明るさの調整（画面輝度切替スイッチを押すと、最終行が3秒間 <code>LIGHT n/6</code> と段階のバーに替わる）</figcaption></figure>
+
+<h3>診断画面</h3>
+<p>画面モード切替スイッチ（GPIO13）と画面輝度切替スイッチ（GPIO14）を同時に押すと表示します。もう一度同時に押すか、GPIO13 を短く押すと元の表示に戻ります。表示モードの順番には入らず、設定にも保存しません。この2つのスイッチは、同時押しと区別するため、離したときに動作します。</p>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" alt="診断画面"></a><figcaption>診断画面（日付と時刻、各コアの負荷、バッテリー、起動の理由、WiFi の電波強度、ビットレート、サンプリング周波数、FATFS の使用量と全容量、左右の音量の横メーター。白いブロックは最高点。文字は等幅フォント）</figcaption></figure>
+
+<h3>起動中のスプラッシュ画面</h3>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 22.17.30.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 22.17.30.jpg" alt="起動中のスプラッシュ画面"></a><figcaption>曲の一覧を作成中（青い枠の中はアルミのヘアライン仕上げ風の背景。<code>TRIO</code> と <code>Stereo Integrated Amplifier</code> のロゴ、その下に処理の内容を表示）</figcaption></figure>
+
+<h3>スリープ前のポップアップ</h3>
+<p>画面モード切替スイッチ（GPIO13）を長押しすると、表示中の画面の中央に <code>Sleep</code> を2秒間表示してから、画面を消してスリープします。もう一度押すと復帰し、表示モード・明るさ・音量・再生モード・再生中の曲を引き継ぎます（曲は先頭から）。</p>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg" alt="スペクトラム表示に重ねた Sleep のポップアップ"></a><figcaption>スペクトラム表示でスリープするとき（青い枠の中に <code>Sleep</code>）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg" alt="VUメーター表示に重ねた Sleep のポップアップ"></a><figcaption>VUメーター表示でスリープするとき</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg" alt="時刻表示に重ねた Sleep のポップアップ"></a><figcaption>時刻表示でスリープするとき</figcaption></figure>
+
+<h2 id="battery">Project7 のバッテリー残量表示</h2>
+<p>画面の最終行に、<code>BAT: 52% □■■■</code> の形式で残量と4段階のブロックを表示します。ブロックは右側から点灯します。</p>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg" alt="バッテリー残量が11%のときの表示"></a><figcaption>残量 11% のとき（<code>BAT:</code>、数値、ブロックが赤）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg" alt="Web画面のバッテリー表示（11%）"></a><figcaption>Web 画面の表示（残量 11%、3.40 V）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg" alt="バッテリー残量が少ないときの表示"></a><figcaption>残量が少ないとき（残量 3%。<code>BAT:</code>、数値、ブロックが赤になり、ブロックは右端の1個だけ点灯）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg" alt="バッテリー残量が0%のときの表示"></a><figcaption>残量 0% のとき（電圧が 2.80 V より高いため、右端の1個は点灯します。写真は画面の左端が一部切れています）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg" alt="Web画面のバッテリー表示"></a><figcaption>Web 画面の表示（残量 0%、3.24 V。電圧もあわせて表示します）</figcaption></figure>
+<div class="scroll"><table>
+<tr><th>ブロック表示</th><th>電圧</th><th>残量（%）</th><th>表示色</th></tr>
+<tr><td><code>■■■■</code></td><td>3.99 V 以上</td><td>76～100</td><td>薄いグレー</td></tr>
+<tr><td><code>□■■■</code></td><td>3.76～3.98 V</td><td>51～75</td><td>薄いグレー</td></tr>
+<tr><td><code>□□■■</code></td><td>3.54～3.75 V</td><td>26～50</td><td>オレンジ</td></tr>
+<tr><td><code>□□□■</code></td><td>3.49～3.53 V</td><td>21～25</td><td>オレンジ</td></tr>
+<tr><td><code>□□□■</code></td><td>2.81～3.48 V</td><td>0～20</td><td>赤</td></tr>
+<tr><td><code>□□□□</code></td><td>2.80 V 以下</td><td>0</td><td>赤</td></tr>
+</table></div>
+<ul>
+<li><b>残量の計算:</b> 3.30 V を 0%、4.20 V を 100% とする直線換算です（小数点以下は切り捨て）。4.20 V 以上は 100%、3.30 V 以下は 0% です。</li>
+<li><b>ブロック:</b> 2.80 V より高ければ、残量が 0% でも1個点灯します。</li>
+<li><b>測定:</b> GPIO4 の ADC で測ります（電圧は基板上で 1/2 に分圧されています）。10秒ごとに16回の平均を取り、前の値 7/8 と新しい値 1/8 で平滑化します。画面は 0.01 V 単位に丸めた値で判定します。</li>
+<li><b>測定値の補正:</b> <code>config.h</code> の <code>BATTERY_ADC_SCALE_PERMILLE</code>（1/1000 単位、1000 で補正なし）を測定値に掛けます。テスターで測った電池端子の電圧 ÷ 画面の電圧 × 1000 を設定します（補正なしの状態で比べます）。確認した基板では、画面 3.48 V に対して電池端子が 3.37 V だったため、968 としています。</li>
+<li><b>注意:</b> 充電中や USB 接続中は充電 IC の電圧を測るため、実際の残量より高く表示されます。バッテリーの有無は判定しません。電池の電圧は直線的には下がらないため、残量は目安です。</li>
+<li><b>電圧低下時のスリープ:</b> 3.35 V 以下の状態が 60 秒続くと、画面に <code>Low Battery</code> と10秒間表示してからスリープします。USB 接続中はスリープしません（PC との接続は直接判定し、充電器だけの場合は電圧が高くなることで除きます）。<code>BATTERY_SLEEP_MV</code>（0 で無効）と <code>BATTERY_SLEEP_HOLD_MS</code> で変更できます。</li>
+<li><b>設定:</b> しきい値と測定間隔は <code>config.h</code> の <code>BATTERY_*</code>（赤は <code>BATTERY_LOW_PERCENT</code>、オレンジは <code>BATTERY_WARN_PERCENT</code>） で変更できます。</li>
+</ul>
+
+<h2 id="burnin">AMOLED の焼き付き対策</h2>
+<p>AMOLED（有機EL）は、同じ表示を長く続けると焼き付くことがあります。Project7 では次の2つで対策しています。</p>
+<ul>
+<li><b>表示位置をずらす:</b> 60秒ごと（<code>DISPLAY_SHIFT_INTERVAL_MS</code>）に、画面全体を数ピクセル（横は ±4px まで、縦は -2〜+4px）動かし、6分で一巡します。ときどき画面が少しずれて見えるのは、この動作で、故障ではありません。</li>
+<li><b>減光する:</b> 操作（スイッチ、Web）や状態の変化が無いまま30秒（<code>DISPLAY_DIM_MS</code>）たつと、明るさを4段階目（<code>DISPLAY_DIM_LEVEL</code>）まで下げます。選んだ明るさが4段階目以下のときは減光しません。</li>
+</ul>
+
+<h2 id="src">写真一覧</h2>
+<p><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg">スペクトラム</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.58.54.jpg">VUメーター（再生中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg">時刻</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg">明るさの調整</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg">診断画面</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 22.17.30.jpg">起動中のスプラッシュ画面</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg">バッテリー残量 11%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg">Web 画面（11%）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg">バッテリー残量が少ないとき</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg">バッテリー残量 0%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg">Web 画面のバッテリー表示</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg">スリープ（スペクトラム）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg">スリープ（VUメーター）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg">スリープ（時刻）</a></p>
+
+</main>
+</body>
+</html>

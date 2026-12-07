@@ -24,11 +24,20 @@ th{white-space:nowrap}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
 @media (max-width:420px){.cols{grid-template-columns:1fr}}
 figure{margin:12px 0;background:var(--card);border:1px solid var(--line);padding:8px}
-figure img{display:block;max-width:min(100%,640px);height:auto;margin:0 auto}
+figure img{display:block;max-width:min(100%,320px);height:auto;margin:0 auto}
 figcaption{color:var(--sub);font-size:13px;text-align:center}
 .tag{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;margin-right:3px;white-space:nowrap}
 .bad{border-color:var(--accent);color:var(--accent);font-weight:bold}
 code{font-family:Consolas,monospace}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.pair figure{margin:0}
+.pair img.match-height{height:313px;width:auto}
+@media (max-width:560px){.pair{grid-template-columns:1fr}}
+.row{display:flex;gap:12px;margin:12px 0;align-items:flex-start}
+.row figure{margin:0;min-width:0}
+.row img{width:100%;max-width:100%}
+@media (max-width:560px){.row{flex-direction:column}.row figure{width:100%}}
+figure a{display:block;cursor:zoom-in}
 </style>
 </head>
 <body>
@@ -40,8 +49,9 @@ code{font-family:Consolas,monospace}
 別のボード（44ピン開発ボード）の資料は <a href="ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a>。</p>
 
 <nav>
-<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#dac">PCM5102A モジュール</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="#sample">Project7 の表示例</a><a href="#battery">バッテリー残量表示</a><a href="#burnin">焼き付き対策</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
+<a href="#overview">概要</a><a href="#parts">搭載部品</a><a href="#pins">ピンヘッダー</a><a href="#internal">基板内で使用中のピン</a><a href="#caution">ピン使用の注意</a><a href="#power">電源</a><a href="#dac">PCM5102A モジュール</a><a href="#ide">書き込み</a><a href="#repo">Project7 の使用ピン</a><a href="Project7_Screens.html">Project7 の画面表示（別ページ）</a><a href="Project7_RTOS.html">Project7 のタスク構成（別ページ）</a><a href="#src">資料一覧</a>
 </nav>
+<p class="sub">画像は、クリックすると原寸で開きます。</p>
 
 <h2 id="overview">概要</h2>
 <div class="scroll"><table>
@@ -53,8 +63,10 @@ code{font-family:Consolas,monospace}
 <tr><th>USB</th><td>Type-C ×1。ESP32-S3 内蔵 USB（GPIO19 = D−、GPIO20 = D+）に直結し、USB-シリアル変換 IC はない（回路図）</td></tr>
 </table></div>
 <div class="note">回路図の Flash の部品名は <code>W25Q32</code>（32Mbit = 4MB）で、README の 16MB と一致しません。〔補足〕実際の容量は、書き込み時やシリアルの出力で確認できます。</div>
-<figure><img src="T-DisplayS3-AMOLED/image1.jpg" alt="ボードの表と裏"><figcaption>表（画面側）と裏（部品側）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/image2.jpg" alt="横向きで見た画面"><figcaption>横向きの外観（視野角の説明）</figcaption></figure>
+<div class="pair">
+<figure><a href="T-DisplayS3-AMOLED/image1.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/image1.jpg" alt="ボードの表と裏"></a><figcaption>表（画面側）と裏（部品側）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/image2.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/image2.jpg" alt="横向きで見た画面"></a><figcaption>横向きの外観（視野角の説明）</figcaption></figure>
+</div>
 
 <h2 id="parts">搭載部品</h2>
 <div class="scroll"><table>
@@ -70,7 +82,7 @@ code{font-family:Consolas,monospace}
 <tr><td>電池コネクタ</td><td>JST GH 1.25mm</td></tr>
 <tr><td>Qwiic / STEMMA QT</td><td>JST-SH 1.0mm 4ピン：GND / 3V3 / GPIO43 / GPIO44</td></tr>
 </table></div>
-<figure><img src="T-DisplayS3-AMOLED/image5.jpg" alt="正面、背面、側面、上下面の外観"><figcaption>外観（各方向）</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/image5.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/image5.jpg" alt="正面、背面、側面、上下面の外観"></a><figcaption>外観（各方向）</figcaption></figure>
 
 <h2 id="pins">ピンヘッダー</h2>
 <p>部品側（裏面）を、アンテナを上にして見た並びです。片側14ピンです。</p>
@@ -116,8 +128,10 @@ code{font-family:Consolas,monospace}
 </table></div>
 </div>
 </div>
-<figure><img src="T-DisplayS3-AMOLED/image3.jpg" alt="部品側の印字"><figcaption>部品側の印字</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/image4.jpg" alt="ピン配置図"><figcaption>ピン配置図。図で「VBUS」としている2ピンは、基板の印字と回路図では VSYS</figcaption></figure>
+<div class="pair">
+<figure><a href="T-DisplayS3-AMOLED/image3.jpg" target="_blank" rel="noopener"><img class="match-height" src="T-DisplayS3-AMOLED/image3.jpg" alt="部品側の印字"></a><figcaption>部品側の印字</figcaption></figure>
+<figure><a href="T-DisplayS3-AMOLED/image4.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/image4.jpg" alt="ピン配置図"></a><figcaption>ピン配置図。図で「VBUS」としている2ピンは、基板の印字と回路図では VSYS</figcaption></figure>
+</div>
 
 <h2 id="internal">基板内で使用中のピン</h2>
 <div class="scroll"><table>
@@ -156,9 +170,11 @@ code{font-family:Consolas,monospace}
 <h2 id="dac">PCM5102A モジュール</h2>
 <p>Project7 の音声出力に使用している DAC モジュールの資料です。モジュールによって部品の印字などが異なる場合があるため、実物と照らし合わせて確認してください。</p>
 <p>DAC の仕様とデータシートは、<a href="https://www.ti.com/product/ja-jp/PCM5102A" target="_blank" rel="noopener">PCM5102A の製品ページ（Texas Instruments）</a>を参照してください。</p>
-<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image1.jpg" alt="PCM5102A モジュールの端子配置"><figcaption>端子配置</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image2.jpg" alt="PCM5102A モジュールの回路図"><figcaption>回路図</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/PCM5102A_image4.jpg" alt="PCM5102A モジュールの表と裏"><figcaption>表と裏。裏面にジャンパ（H1L～H4L）があります</figcaption></figure>
+<div class="row">
+<figure style="flex:1.33 1 0"><a href="T-DisplayS3-AMOLED/PCM5102A_image1.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/PCM5102A_image1.jpg" alt="PCM5102A モジュールの端子配置"></a><figcaption>端子配置</figcaption></figure>
+<figure style="flex:1.60 1 0"><a href="T-DisplayS3-AMOLED/PCM5102A_image2.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/PCM5102A_image2.jpg" alt="PCM5102A モジュールの回路図"></a><figcaption>回路図</figcaption></figure>
+<figure style="flex:3.16 1 0"><a href="T-DisplayS3-AMOLED/PCM5102A_image4.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/PCM5102A_image4.jpg" alt="PCM5102A モジュールの表と裏"></a><figcaption>表と裏。裏面にジャンパ（H1L～H4L）があります</figcaption></figure>
+</div>
 <ul>
 <li><b>電源:</b> 回路図では、VIN（5V）から2つの 3.3V レギュレータ（ME6211C33）で、アナログ用とデジタル用の電源を作ります。</li>
 <li><b>電圧の確認:</b> <code>A3V3</code> と <code>AGND</code> の間で、アナログ電源の電圧を測定できます。</li>
@@ -183,7 +199,7 @@ code{font-family:Consolas,monospace}
 </ul>
 
 <h2 id="repo">Project7 の使用ピン</h2>
-<p>FreeRTOS のタスクと2つのコアの分担は、<a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a>にまとめています。</p>
+<p>FreeRTOS のタスクと2つのコアの分担は、<a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a>にまとめています。画面の表示例、バッテリー残量表示、焼き付き対策は、<a href="Project7_Screens.html">Project7 の画面表示</a>を参照してください。</p>
 <p><code>Project7/config.example.h</code> の値です（資料ではなくリポジトリの内容）。</p>
 <div class="scroll"><table>
 <tr><th>用途</th><th>GPIO</th></tr>
@@ -199,65 +215,6 @@ code{font-family:Consolas,monospace}
 <tr><td>画面</td><td>CS 6、CLK 47、D0〜D3 = 18 / 7 / 48 / 5、RESET 17（向きは <code>DISPLAY_ROTATION = 3</code>）</td></tr>
 </table></div>
 
-<h2 id="sample">Project7 の表示例</h2>
-<p>実機（ユニバーサル基板に載せた T-Display-S3 AMOLED V1.0）に Project7 を書き込んで動かしている画面の写真です（2026-12-03 と 12-05 の撮影。画面の部分だけを切り出して傾きを直してあります。文字の下に薄く二重に見えるのは撮影時の映り込みです）。1行目に曲名と時刻、最終行に再生状態・取得元・バッテリー・IPアドレスが表示されます。中央は表示モードで切り替わります。</p>
-<p>バッテリーは <code>BAT:100% □□■■</code> の形式で、残量と、右側から点灯する4段階のブロックを表示します（20% 以下は赤、21～50% はオレンジ）。写真ごとに撮影時の残量が異なるため、点灯しているブロックの数も異なります。</p>
-<p>表示モードは、画面モード切替スイッチ（GPIO13）を短く押すか、Web 画面のディスプレイモードのボタンを押すと「スペクトラム → VUメーター → 時刻」の順に切り替わります。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg" alt="スペクトラム表示"><figcaption>スペクトラム（左右12本ずつ。左半分が左チャンネル、右半分が右チャンネル。白いブロックは最高点）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.12.04.jpg" alt="VUメーター表示（再生中）"><figcaption>VUメーター（再生中。古いメーター風の文字盤を左右に2つ。0 VU から右は赤で、だんだん太くなる。下部の台座は、左がサンプリングレート、右がビットレート。1行目の右上は、診断画面と同じ等幅フォントの時刻）。面の色は <code>VuFace=Orange</code> の例</figcaption></figure>
-<p>VUメーターの文字盤の面の色は、<code>DisplayConfig.txt</code> の <code>VuFace</code> で選びます（<code>Yellow</code>（既定）、<code>Blue</code>、<code>Orange</code>、<code>White</code>、<code>Green</code>。変更したら再起動）。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.09.jpg" alt="VUメーター（Blue）"><figcaption><code>VuFace=Blue</code></figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.13.56.jpg" alt="VUメーター（White）"><figcaption><code>VuFace=White</code></figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-06 23.14.43.jpg" alt="VUメーター（Green）"><figcaption><code>VuFace=Green</code></figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg" alt="時刻表示"><figcaption>時刻（大型の7セグメント風。消灯したセグメントは暗い色。1行目の右上の時刻は出さない）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg" alt="画面の明るさの調整表示"><figcaption>画面の明るさの調整（画面輝度切替スイッチを押すと、最終行が3秒間 <code>LIGHT n/6</code> と段階のバーに替わる）</figcaption></figure>
-
-<h3>診断画面</h3>
-<p>画面モード切替スイッチ（GPIO13）と画面輝度切替スイッチ（GPIO14）を同時に押すと表示します。もう一度同時に押すか、GPIO13 を短く押すと元の表示に戻ります。表示モードの順番には入らず、設定にも保存しません。この2つのスイッチは、同時押しと区別するため、離したときに動作します。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" alt="診断画面"><figcaption>診断画面（日付と時刻、各コアの負荷、バッテリー、起動の理由、WiFi の電波強度、ビットレート、サンプリング周波数、FATFS の使用量と全容量、左右の音量の横メーター。白いブロックは最高点。文字は等幅フォント）</figcaption></figure>
-
-<h3>起動中のスプラッシュ画面</h3>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 22.17.30.jpg" alt="起動中のスプラッシュ画面"><figcaption>曲の一覧を作成中（青い枠の中はアルミのヘアライン仕上げ風の背景。<code>TRIO</code> と <code>Stereo Integrated Amplifier</code> のロゴ、その下に処理の内容を表示）</figcaption></figure>
-
-<h3>スリープ前のポップアップ</h3>
-<p>画面モード切替スイッチ（GPIO13）を長押しすると、表示中の画面の中央に <code>Sleep</code> を2秒間表示してから、画面を消してスリープします。もう一度押すと復帰し、表示モード・明るさ・音量・再生モード・再生中の曲を引き継ぎます（曲は先頭から）。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg" alt="スペクトラム表示に重ねた Sleep のポップアップ"><figcaption>スペクトラム表示でスリープするとき（青い枠の中に <code>Sleep</code>）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg" alt="VUメーター表示に重ねた Sleep のポップアップ"><figcaption>VUメーター表示でスリープするとき</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg" alt="時刻表示に重ねた Sleep のポップアップ"><figcaption>時刻表示でスリープするとき</figcaption></figure>
-
-<h2 id="battery">Project7 のバッテリー残量表示</h2>
-<p>画面の最終行に、<code>BAT: 52% □■■■</code> の形式で残量と4段階のブロックを表示します。ブロックは右側から点灯します。</p>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg" alt="バッテリー残量が11%のときの表示"><figcaption>残量 11% のとき（<code>BAT:</code>、数値、ブロックが赤）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg" alt="Web画面のバッテリー表示（11%）"><figcaption>Web 画面の表示（残量 11%、3.40 V）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg" alt="バッテリー残量が少ないときの表示"><figcaption>残量が少ないとき（残量 3%。<code>BAT:</code>、数値、ブロックが赤になり、ブロックは右端の1個だけ点灯）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg" alt="バッテリー残量が0%のときの表示"><figcaption>残量 0% のとき（電圧が 2.80 V より高いため、右端の1個は点灯します。写真は画面の左端が一部切れています）</figcaption></figure>
-<figure><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg" alt="Web画面のバッテリー表示"><figcaption>Web 画面の表示（残量 0%、3.24 V。電圧もあわせて表示します）</figcaption></figure>
-<div class="scroll"><table>
-<tr><th>ブロック表示</th><th>電圧</th><th>残量（%）</th><th>表示色</th></tr>
-<tr><td><code>■■■■</code></td><td>3.99 V 以上</td><td>76～100</td><td>薄いグレー</td></tr>
-<tr><td><code>□■■■</code></td><td>3.76～3.98 V</td><td>51～75</td><td>薄いグレー</td></tr>
-<tr><td><code>□□■■</code></td><td>3.54～3.75 V</td><td>26～50</td><td>オレンジ</td></tr>
-<tr><td><code>□□□■</code></td><td>3.49～3.53 V</td><td>21～25</td><td>オレンジ</td></tr>
-<tr><td><code>□□□■</code></td><td>2.81～3.48 V</td><td>0～20</td><td>赤</td></tr>
-<tr><td><code>□□□□</code></td><td>2.80 V 以下</td><td>0</td><td>赤</td></tr>
-</table></div>
-<ul>
-<li><b>残量の計算:</b> 3.30 V を 0%、4.20 V を 100% とする直線換算です（小数点以下は切り捨て）。4.20 V 以上は 100%、3.30 V 以下は 0% です。</li>
-<li><b>ブロック:</b> 2.80 V より高ければ、残量が 0% でも1個点灯します。</li>
-<li><b>測定:</b> GPIO4 の ADC で測ります（電圧は基板上で 1/2 に分圧されています）。10秒ごとに16回の平均を取り、前の値 7/8 と新しい値 1/8 で平滑化します。画面は 0.01 V 単位に丸めた値で判定します。</li>
-<li><b>測定値の補正:</b> <code>config.h</code> の <code>BATTERY_ADC_SCALE_PERMILLE</code>（1/1000 単位、1000 で補正なし）を測定値に掛けます。テスターで測った電池端子の電圧 ÷ 画面の電圧 × 1000 を設定します（補正なしの状態で比べます）。確認した基板では、画面 3.48 V に対して電池端子が 3.37 V だったため、968 としています。</li>
-<li><b>注意:</b> 充電中や USB 接続中は充電 IC の電圧を測るため、実際の残量より高く表示されます。バッテリーの有無は判定しません。電池の電圧は直線的には下がらないため、残量は目安です。</li>
-<li><b>電圧低下時のスリープ:</b> 3.35 V 以下の状態が 60 秒続くと、画面に <code>Low Battery</code> と10秒間表示してからスリープします。USB 接続中はスリープしません（PC との接続は直接判定し、充電器だけの場合は電圧が高くなることで除きます）。<code>BATTERY_SLEEP_MV</code>（0 で無効）と <code>BATTERY_SLEEP_HOLD_MS</code> で変更できます。</li>
-<li><b>設定:</b> しきい値と測定間隔は <code>config.h</code> の <code>BATTERY_*</code>（赤は <code>BATTERY_LOW_PERCENT</code>、オレンジは <code>BATTERY_WARN_PERCENT</code>） で変更できます。</li>
-</ul>
-
-<h2 id="burnin">AMOLED の焼き付き対策</h2>
-<p>AMOLED（有機EL）は、同じ表示を長く続けると焼き付くことがあります。Project7 では次の2つで対策しています。</p>
-<ul>
-<li><b>表示位置をずらす:</b> 60秒ごと（<code>DISPLAY_SHIFT_INTERVAL_MS</code>）に、画面全体を数ピクセル（横は ±4px まで、縦は -2〜+4px）動かし、6分で一巡します。ときどき画面が少しずれて見えるのは、この動作で、故障ではありません。</li>
-<li><b>減光する:</b> 操作（スイッチ、Web）や状態の変化が無いまま30秒（<code>DISPLAY_DIM_MS</code>）たつと、明るさを4段階目（<code>DISPLAY_DIM_LEVEL</code>）まで下げます。選んだ明るさが4段階目以下のときは減光しません。</li>
-</ul>
-
 <h2 id="src">資料一覧</h2>
 <ul>
 <li><a href="T-DisplayS3-AMOLED/image1.jpg">表と裏の写真</a></li>
@@ -267,7 +224,6 @@ code{font-family:Consolas,monospace}
 <li><a href="T-DisplayS3-AMOLED/image5.jpg">各方向の外観</a></li>
 <li><a href="https://www.ti.com/product/ja-jp/PCM5102A" target="_blank" rel="noopener">PCM5102A の製品ページ（Texas Instruments）</a></li>
 <li>PCM5102A モジュール：<a href="T-DisplayS3-AMOLED/PCM5102A_image1.jpg">端子配置</a>、<a href="T-DisplayS3-AMOLED/PCM5102A_image2.jpg">回路図</a>、<a href="T-DisplayS3-AMOLED/PCM5102A_image4.jpg">表と裏</a></li>
-<li>Project7 の表示例：<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.32.jpg">スペクトラム</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 06.58.54.jpg">VUメーター（再生中）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.04.23.jpg">時刻</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-03 08.39.12.jpg">明るさの調整</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg">診断画面</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 22.17.30.jpg">起動中のスプラッシュ画面</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.32.50.jpg">バッテリー残量 11%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.33.01.jpg">Web 画面（11%）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.28.39.jpg">バッテリー残量が少ないとき</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 08.00.25.jpg">バッテリー残量 0%</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 07.54.18.jpg">Web 画面のバッテリー表示</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.35.jpg">スリープ（スペクトラム）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.53.jpg">スリープ（VUメーター）</a>、<a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 04.10.17.jpg">スリープ（時刻）</a></li>
 <li><a href="https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Display-S3-AMOLED/main/schematic/T-DISPLAY-S3-AMOLED.pdf">回路図（LILYGO、PDF）</a></li>
 <li><a href="https://github.com/Xinyuan-LilyGO/LilyGo-AMOLED-Series">LilyGo-AMOLED-Series（README）</a></li>
 </ul>
