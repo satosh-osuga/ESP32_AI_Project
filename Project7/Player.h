@@ -624,7 +624,7 @@ static bool decodeStream(AudioSource& src) {
   playerState = PLAYER_BUFFERING;
   uint64_t bitrateSum = 0, bitrateSamples = 0;  // 平均ビットレートの計算用（VBRはフレームごとに変わる）
   uint64_t flacBytes = 0, flacFrames = 0;
-  // FLACの再生中の内訳（5秒ごとにシリアルへ出す）
+  // FLACの再生中の内訳（途切れたときに、直前の最大5秒分をシリアルへ出す）
   uint32_t usReceive = 0, usDecode = 0, usConvert = 0, minUsed = PCM_RING_FRAMES;
   uint32_t underrunStart = pcmUnderruns;
   unsigned long statMs = millis();
@@ -662,9 +662,11 @@ static bool decodeStream(AudioSource& src) {
     bool ended = src.ended();
     if (flac && millis() - statMs >= 5000) {
       const uint32_t ms = millis() - statMs;
-      Serial.printf("FLAC load: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%, underrun %u\n",
-                    (unsigned)(usReceive / ms / 10), (unsigned)(usDecode / ms / 10), (unsigned)(usConvert / ms / 10),
-                    (unsigned)(minUsed * 100ULL / PCM_RING_FRAMES), (unsigned)(pcmUnderruns - underrunStart));
+      if (pcmUnderruns != underrunStart) {
+        Serial.printf("FLAC underrun %u: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%\n",
+                      (unsigned)(pcmUnderruns - underrunStart), (unsigned)(usReceive / ms / 10), (unsigned)(usDecode / ms / 10),
+                      (unsigned)(usConvert / ms / 10), (unsigned)(minUsed * 100ULL / PCM_RING_FRAMES));
+      }
       usReceive = usDecode = usConvert = 0;
       minUsed = PCM_RING_FRAMES;
       underrunStart = pcmUnderruns;
@@ -769,14 +771,15 @@ static bool decodeStream(AudioSource& src) {
         ok = false;
         break;
       }
-      if (info.sample_rate > 96000 || (info.bits_per_sample != 16 && info.bits_per_sample != 24 && info.bits_per_sample != 32)) {
+      // 32bit は、48kHz を超えると処理が間に合わない（実機で確認）ので再生しない
+      if (info.sample_rate > 96000 || (info.bits_per_sample == 32 && info.sample_rate > 48000) ||
+          (info.bits_per_sample != 16 && info.bits_per_sample != 24 && info.bits_per_sample != 32)) {
         decodeError = "Unsupported FLAC: " + String((unsigned long)info.sample_rate) + " Hz, " + String(info.bits_per_sample) + " bit";
         ok = false;
         break;
       }
       if (!audioOutSetRate(info.sample_rate, abortRequested)) break;
       const uint32_t frames = frame.decoded_size / (info.channel * (info.bits_per_sample / 8));
-      if (!playerRate) Serial.printf("First block: %u bytes, %d bit\n", (unsigned)frame.decoded_size, info.bits_per_sample);
       setTrackFormat(info.sample_rate, info.bits_per_sample, info.channel);
       flacFrames += frames;
       if (flacBytes) playerBitrate = (uint32_t)(flacBytes * 8 * info.sample_rate / flacFrames / 1000);

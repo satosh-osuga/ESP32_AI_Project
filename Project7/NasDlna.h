@@ -336,7 +336,7 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
   dlnaFolderCount = 0;
   dlnaWalk(id, "", 0, out);
   if (out.empty() && nasLastError.length()) return false;
-  Serial.printf("DLNA scan: %u MP3 files\n", (unsigned)out.size());
+  Serial.printf("DLNA scan: %u audio files\n", (unsigned)out.size());
   return true;
 }
 

@@ -23,12 +23,14 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 | 形式 | 量子化ビット数 | サンプリング周波数 |
 |---|---|---|
 | MP3 | 16 bit | 48 kHz まで |
-| FLAC | 16 / 24 / 32 bit | 96 kHz まで |
+| FLAC | 16 / 24 bit | 96 kHz まで |
+| FLAC | 32 bit | 48 kHz まで |
 
 - I2S の出力は常に 32 bit で、16 / 24 bit の音声は上位に詰めて送る。
 - 形式は拡張子（`.mp3`、`.flac`）で一覧に入れ、再生時はファイルの中身で判定する。
-- 96 kHz を超える FLAC は再生せず、次の曲へ進む。
-- 96 kHz / 24 bit は、データ量が MP3 の約10倍になる。WiFi の状態によっては途切れる可能性がある。
+- 上の範囲を超える FLAC は再生せず、次の曲へ進む。32 bit / 96 kHz は、実機で処理が間に合わなかったため対象外とした。
+- 24 bit / 96 kHz は実機で途切れなく再生できた（SMB と DLNA のうち DLNA で確認。処理時間は再生時間の約75%）。データ量が MP3 の約7倍（確認した曲は約 2.4 Mbps）になるため、WiFi の状態によっては途切れる可能性がある。
+- 途切れたときは、シリアルに `FLAC underrun` の行が出る。
 - FLAC のデコードには Espressif の `esp_audio_codec`（`libraries/`）を使う。Espressif 製品での利用に限るライセンス（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 ### DLNA（MiniDLNA）で再生する

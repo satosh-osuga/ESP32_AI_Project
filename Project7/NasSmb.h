@@ -40,7 +40,7 @@ static bool ensureNasConfigFile() {
   f.print("# NAS settings. Upload via SFTP: reloaded automatically.\r\n");
   f.print("# TYPE = SMB (default) or DLNA (MiniDLNA etc.)\r\n");
   f.print("TYPE=SMB\r\n");
-  f.print("# If SERVER and SHARE are set, all MP3 files under FOLDER are played (playlist.txt is not used).\r\n");
+  f.print("# If SERVER and SHARE are set, all MP3 and FLAC files under FOLDER are played (playlist.txt is not used).\r\n");
   f.print("# SERVER = IP address of the NAS, SHARE = share name, FOLDER = path inside the share (empty = whole share)\r\n");
   f.print("SERVER=" + String(NAS_SERVER) + "\r\n");
   f.print("SHARE=" + String(NAS_SHARE) + "\r\n");
@@ -52,7 +52,7 @@ static bool ensureNasConfigFile() {
   f.print("DLNA_URL=\r\n");
   f.print("DLNA_NAME=\r\n");
   f.print("DLNA_FOLDER=\r\n");
-  f.print("# DLNA_MAX_FOLDERS = max number of folders that contain MP3 files (0 = no limit)\r\n");
+  f.print("# DLNA_MAX_FOLDERS = max number of folders that contain audio files (0 = no limit)\r\n");
   f.print("DLNA_MAX_FOLDERS=0\r\n");
   f.close();
   return true;
@@ -227,7 +227,7 @@ static bool nasScan(std::vector<NasTrack>& out) {
   nasFailCount = 0;
   // フォルダーごとにまとまるよう、フォルダー、ファイル名の順で並べる
   std::sort(out.begin(), out.end(), [](const NasTrack& a, const NasTrack& b) { return comparePaths(a.path, b.path); });
-  Serial.printf("NAS scan: %u MP3 files\n", (unsigned)out.size());
+  Serial.printf("NAS scan: %u audio files\n", (unsigned)out.size());
   return true;
 }
 
