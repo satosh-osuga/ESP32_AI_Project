@@ -21,42 +21,102 @@ table{border-collapse:collapse;width:100%;background:var(--card);font-size:14px}
 th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
 th{white-space:nowrap}
 .note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
-.cores{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.core{background:var(--card);border:1px solid var(--line);padding:12px}
-.task{border:1px solid var(--line);border-left:4px solid var(--accent);padding:6px 10px;margin:8px 0}
-.task.sys{border-left-color:var(--sub);color:var(--sub)}
 code{font-family:Consolas,monospace}
+.diagram{background:var(--card);border:1px solid var(--line);padding:8px}
+.diagram svg{display:block;width:100%;height:auto;max-width:760px;margin:0 auto}
+.diagram text{fill:var(--text);font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:17px;text-anchor:middle}
+.diagram .name{font-size:21px;font-weight:bold}
+.diagram .small{fill:var(--sub);font-size:15px}
+.diagram .core{fill:none;stroke:var(--sub);stroke-dasharray:6 5}
+.diagram .task{fill:var(--bg);stroke:var(--accent);stroke-width:2.5}
+.diagram .part{fill:var(--bg);stroke:var(--sub);stroke-width:1.5}
+.diagram .data{stroke:var(--accent);stroke-width:3.5;fill:none}
+.diagram .ctrl{stroke:var(--sub);stroke-width:2;fill:none}
+details{background:var(--card);border:1px solid var(--line);padding:8px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:bold;font-size:17px}
 </style>
 </head>
 <body>
 <main>
 
 <h1>Project7 のタスク構成（FreeRTOS）</h1>
-<p class="sub">ESP32-S3（2コア）上で、Project7 が処理をどのように分担しているかの概要です。値は <code>Project7</code> のソースと <code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の設定に基づきます。<br>
-<a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a> に戻る</p>
+<p class="sub"><a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a> に戻る</p>
 
-<nav>
-<a href="#overview">全体像</a><a href="#tasks">タスク一覧</a><a href="#flow">データの流れ</a><a href="#sync">排他と通知</a><a href="#sleep">起動とスリープ</a><a href="#rules">変更時の注意</a>
-</nav>
+<h2 id="overview">ブロック図</h2>
+<div class="diagram">
+<svg viewBox="0 0 760 640" role="img" aria-label="Project7 のタスク構成のブロック図">
+<defs>
+<marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sub)"/></marker>
+</defs>
+<rect class="core" x="8" y="96" width="522" height="438" rx="12"/>
+<text class="small" x="110" y="122">Core 1：再生と操作</text>
+<rect class="core" x="546" y="96" width="206" height="438" rx="12"/>
+<text class="small" x="649" y="122">Core 0：画面と無線</text>
+<rect class="part" x="285" y="12" width="210" height="56" rx="8"/>
+<text class="name" x="390" y="47">NAS / DLNA</text>
+<rect class="task" x="285" y="140" width="210" height="100" rx="8"/>
+<text class="name" x="390" y="167">player</text>
+<text class="small" x="390" y="234">優先度 5</text>
+<text x="390" y="190">曲の受信</text>
+<text x="390" y="211">デコード</text>
+<rect class="part" x="285" y="290" width="210" height="62" rx="8"/>
+<text class="name" x="390" y="328">PCM バッファ</text>
+<rect class="task" x="285" y="402" width="210" height="100" rx="8"/>
+<text class="name" x="390" y="429">audio</text>
+<text class="small" x="390" y="496">優先度 6</text>
+<text x="390" y="452">音量の適用</text>
+<text x="390" y="473">出力</text>
+<rect class="task" x="26" y="140" width="180" height="100" rx="8"/>
+<text class="name" x="116" y="178">buttons</text>
+<text class="small" x="116" y="234">優先度 6</text>
+<text x="116" y="201">スイッチ</text>
+<rect class="task" x="26" y="290" width="180" height="100" rx="8"/>
+<text class="name" x="116" y="317">loopTask</text>
+<text class="small" x="116" y="384">優先度 1</text>
+<text x="116" y="340">Web 画面</text>
+<text x="116" y="361">SFTP など</text>
+<rect class="part" x="562" y="140" width="174" height="100" rx="8"/>
+<text class="name" x="649" y="187">WiFi</text>
+<text x="649" y="210">TCP/IP</text>
+<rect class="task" x="562" y="402" width="174" height="100" rx="8"/>
+<text class="name" x="649" y="429">display</text>
+<text class="small" x="649" y="496">優先度 1</text>
+<text x="649" y="452">画面の描画</text>
+<text x="649" y="473">VU・FFT</text>
+<rect class="part" x="285" y="570" width="210" height="56" rx="8"/>
+<text class="name" x="390" y="605">PCM5102A</text>
+<rect class="part" x="562" y="570" width="174" height="56" rx="8"/>
+<text class="name" x="649" y="605">AMOLED</text>
+<polyline class="data" points="390,68 390,138" marker-end="url(#ad)"/>
+<polyline class="data" points="390,240 390,288" marker-end="url(#ad)"/>
+<polyline class="data" points="390,352 390,400" marker-end="url(#ad)"/>
+<polyline class="data" points="390,502 390,568" marker-end="url(#ad)"/>
+<text class="small" x="424" y="556">I2S</text>
+<polyline class="ctrl" points="206,190 283,190" marker-end="url(#ac)"/>
+<polyline class="ctrl" points="206,320 245,320 245,222 283,222" marker-end="url(#ac)"/>
+<text class="small" x="244" y="176">操作</text>
+<polyline class="ctrl" points="495,452 560,452" marker-end="url(#ac)"/>
+<text class="small" x="528" y="440">波形</text>
+<polyline class="ctrl" points="649,502 649,568" marker-end="url(#ac)"/>
+</svg>
+</div>
+<p>赤の太い線は音声の流れ、灰色の線は操作と画面表示の情報です。音声の処理を Core 1、画面の描画を Core 0 に分けています。</p>
 
-<h2 id="overview">全体像</h2>
-<p>画面の描画を Core 0 に、音声の再生と操作の受け付けを Core 1 に分けています。描画の負荷が再生に影響しにくい構成です。</p>
-<div class="cores">
-<div class="core">
-<h3>Core 0：画面表示（と無線）</h3>
-<div class="task"><b>display</b>（優先度 1）<br>画面の描画、FFT、VUメーター、時刻、バッテリー測定、減光と焼き付き対策</div>
-<div class="task sys"><b>システム</b><br>WiFi ドライバー、TCP/IP（lwIP）</div>
-</div>
-<div class="core">
-<h3>Core 1：再生と操作</h3>
-<div class="task"><b>buttons</b>（優先度 6）<br>スイッチの処理（GPIO 割り込みで起床）</div>
-<div class="task"><b>audio</b>（優先度 6）<br>PCM バッファから I2S への出力、音量の適用</div>
-<div class="task"><b>player</b>（優先度 5）<br>曲の取得（NAS / HTTP）、MP3 / FLAC / AAC / M4A のデコード、曲一覧の作成</div>
-<div class="task"><b>loopTask</b>（優先度 1、Arduino の <code>loop()</code>）<br>WiFi の監視、Web サーバー、SFTP、NTP、LED、スリープの実行</div>
-</div>
-</div>
+<h2 id="tasks">5つのタスク</h2>
+<div class="scroll"><table>
+<tr><th>タスク</th><th>優先度</th><th>役割</th></tr>
+<tr><td><code>buttons</code></td><td>6</td><td>スイッチの操作を受け付ける</td></tr>
+<tr><td><code>audio</code></td><td>6</td><td>音を出す</td></tr>
+<tr><td><code>player</code></td><td>5</td><td>曲を受信してデコードする。曲の一覧を作る</td></tr>
+<tr><td><code>loopTask</code></td><td>1</td><td>Web 画面、SFTP、時刻合わせ、スリープ</td></tr>
+<tr><td><code>display</code></td><td>1</td><td>画面を描く</td></tr>
+</table></div>
+<p class="sub">優先度は、数字が大きいほど高くなります。</p>
 
-<h2 id="tasks">タスク一覧</h2>
+<h2 id="more">詳しい説明</h2>
+<details>
+<summary>タスクの設定と、優先度の理由</summary>
 <div class="scroll"><table>
 <tr><th>タスク</th><th>コア</th><th>優先度</th><th>スタック</th><th>実装</th><th>動く間隔・きっかけ</th></tr>
 <tr><td><code>display</code></td><td>0</td><td>1</td><td>8 KB</td><td><code>Display.h</code></td><td>40 ms ごと。表示内容の確認は 100 ms ごと</td></tr>
@@ -66,12 +126,13 @@ code{font-family:Consolas,monospace}
 <tr><td><code>loopTask</code></td><td>1</td><td>1</td><td>8 KB</td><td><code>Project7.ino</code></td><td><code>loop()</code> を約 1 ms の待ちを挟んで繰り返す</td></tr>
 </table></div>
 <ul>
-<li><b>buttons を最も高くしている理由:</b> 再生中や、<code>loop()</code> が Web / SFTP の処理で止まっていても、操作にすぐ反応するためです。処理は短く、通常は停止しています。</li>
+<li><b>buttons の優先度を高くしている理由:</b> 再生中や、<code>loop()</code> が Web / SFTP の処理で止まっていても、操作にすぐ反応するためです。処理は短く、通常は停止しています。</li>
 <li><b>audio と player を loopTask より高くしている理由:</b> 音切れを防ぐためです。出力を audio に分けているので、player は出力を待たずに受信を続けられます。</li>
 <li><b>display を Core 0 に置いている理由:</b> FFT と画面転送の負荷を、再生と別のコアに分けるためです。</li>
 </ul>
-
-<h2 id="flow">データの流れ</h2>
+</details>
+<details>
+<summary>データの流れ</summary>
 <div class="scroll"><table>
 <tr><th>流れ</th><th>内容</th></tr>
 <tr><td>player → audio</td><td>デコードした音声を、PSRAM のリングバッファで渡します</td></tr>
@@ -81,8 +142,9 @@ code{font-family:Consolas,monospace}
 <tr><td>buttons / loopTask → display</td><td>表示モードと明るさを変更し、display が次の確認で反映します</td></tr>
 <tr><td>buttons → loopTask</td><td>長押しでスリープの指示を立て、<code>loop()</code> が実行します</td></tr>
 </table></div>
-
-<h2 id="sync">排他と通知</h2>
+</details>
+<details>
+<summary>排他と通知</summary>
 <div class="scroll"><table>
 <tr><th>仕組み</th><th>名前</th><th>守るもの・用途</th></tr>
 <tr><td>ミューテックス</td><td><code>playerMutex</code></td><td>曲の一覧、フォルダーの一覧、再生中の曲、エラー文</td></tr>
@@ -94,14 +156,16 @@ code{font-family:Consolas,monospace}
 <tr><td>アトミック操作</td><td><code>displayConfigDirty</code></td><td>表示設定の保存を、player と display のどちらか1回だけにする</td></tr>
 <tr><td><code>volatile</code> 変数</td><td>音量、再生状態、各種の要求</td><td>単純な値の受け渡し</td></tr>
 </table></div>
-
-<h2 id="sleep">起動とスリープ</h2>
+</details>
+<details>
+<summary>起動とスリープ</summary>
 <ul>
 <li><b>起動:</b> <code>setup()</code> が display と buttons を先に起動し、WiFi の接続を開始してから player を起動します。player が最初の曲一覧を作り終えるまで、display はスプラッシュ画面を表示します。</li>
 <li><b>スリープ:</b> <code>loop()</code> が順に実行します。player に停止を依頼して通信を閉じ、display に <code>Sleep</code> の表示と消灯を依頼します。player の停止を確認してから WiFi を切り、ディープスリープに入ります。player と display は、依頼を処理した後に自分で停止します（<code>vTaskSuspend</code>）。</li>
 </ul>
-
-<h2 id="rules">変更時の注意</h2>
+</details>
+<details>
+<summary>変更時の注意</summary>
 <div class="note">
 <ul>
 <li>NAS（libsmb2）はスレッドセーフではないため、接続・列挙・読み出しはすべて player から呼びます。</li>
@@ -111,6 +175,8 @@ code{font-family:Consolas,monospace}
 <li>通信を閉じている途中で WiFi を切ると異常終了するため、player の停止を確認してから切ります。</li>
 </ul>
 </div>
+</details>
+<p class="sub">値は <code>Project7</code> のソースと <code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の設定に基づきます。</p>
 
 </main>
 </body>
