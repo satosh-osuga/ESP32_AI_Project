@@ -4,7 +4,7 @@
 #define NAS_DLNA_H
 
 // DLNA（UPnP ContentDirectory）サーバー（MiniDLNA など）のMP3を列挙する。
-// NasSmb.h の中から読み込む（NasConfig、NasTrack、isMp3 の定義より後）。再生タスクから呼ぶこと。
+// NasSmb.h の中から読み込む（NasConfig、NasTrack、audioExtensionLength の定義より後）。再生タスクから呼ぶこと。
 //
 // 手順：サーバーの記述（rootDesc.xml）から ContentDirectory の controlURL を調べ、
 // SOAP の Browse（BrowseDirectChildren）でフォルダを順にたどって、MP3の URL を集める。
@@ -239,7 +239,10 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       url.trim();
       String lower = url;
       lower.toLowerCase();
-      if (rgt < 0 || !(containsNoCase(xmlAttr(didl, r, rgt, "protocolInfo"), "audio/mpeg") || lower.endsWith(".mp3"))) continue;
+      if (rgt < 0) continue;
+      const String protocol = xmlAttr(didl, r, rgt, "protocolInfo");
+      const bool isFlac = containsNoCase(protocol, "audio/flac") || containsNoCase(protocol, "audio/x-flac") || lower.endsWith(".flac");
+      if (!isFlac && !containsNoCase(protocol, "audio/mpeg") && !lower.endsWith(".mp3")) continue;
       if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
       bool dup = false;
       for (const NasTrack& t : *tracks) {
@@ -248,7 +251,7 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       if (dup) continue;
       if (!title.length()) title = "untitled";
       uint32_t size = strtoul(xmlAttr(didl, r, rgt, "size").c_str(), nullptr, 10);
-      tracks->push_back({ (label.length() ? label + "/" : String()) + dlnaSafeTitle(title) + ".mp3\t" + url, size, size });
+      tracks->push_back({ (label.length() ? label + "/" : String()) + dlnaSafeTitle(title) + (isFlac ? ".flac\t" : ".mp3\t") + url, size, size });
     }
     start += returned;
     if (returned <= 0 || start >= total) break;

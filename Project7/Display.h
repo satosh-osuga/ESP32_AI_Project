@@ -260,9 +260,7 @@ static String trackTitle(const String& track) {
   }
   s = s.substring(s.lastIndexOf('/') + 1);
   if (isUrl(track)) s = urlDecode(s);
-  String lower = s;
-  lower.toLowerCase();
-  if (lower.endsWith(".mp3")) s = s.substring(0, s.length() - 4);
+  stripAudioExtension(s);
   return titleFont.covers(s) ? s : String("---");
 }
 

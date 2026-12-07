@@ -50,7 +50,8 @@ code{font-family:Consolas,monospace}
 <div class="core">
 <h3>Core 1：再生と操作</h3>
 <div class="task"><b>buttons</b>（優先度 6）<br>スイッチの処理（GPIO 割り込みで起床）</div>
-<div class="task"><b>player</b>（優先度 5）<br>曲の取得（NAS / HTTP）、MP3 デコード、I2S 出力、曲一覧の作成</div>
+<div class="task"><b>audio</b>（優先度 6）<br>PCM バッファから I2S への出力、音量の適用</div>
+<div class="task"><b>player</b>（優先度 5）<br>曲の取得（NAS / HTTP）、MP3 / FLAC のデコード、曲一覧の作成</div>
 <div class="task"><b>loopTask</b>（優先度 1、Arduino の <code>loop()</code>）<br>WiFi の監視、Web サーバー、SFTP、NTP、LED、スリープの実行</div>
 </div>
 </div>
@@ -60,20 +61,22 @@ code{font-family:Consolas,monospace}
 <tr><th>タスク</th><th>コア</th><th>優先度</th><th>スタック</th><th>実装</th><th>動く間隔・きっかけ</th></tr>
 <tr><td><code>display</code></td><td>0</td><td>1</td><td>8 KB</td><td><code>Display.h</code></td><td>40 ms ごと。表示内容の確認は 100 ms ごと</td></tr>
 <tr><td><code>buttons</code></td><td>1</td><td>6</td><td>4 KB</td><td><code>Buttons.h</code></td><td>割り込みの通知があるとき。チャタリング除去、長押し、連続入力の時刻にも起床</td></tr>
-<tr><td><code>player</code></td><td>1</td><td>5</td><td>32 KB</td><td><code>Player.h</code></td><td>常時。I2S の出力待ちや受信待ちの間は他のタスクに譲る</td></tr>
+<tr><td><code>audio</code></td><td>1</td><td>6</td><td>4 KB</td><td><code>AudioOut.h</code></td><td>常時。I2S の出力待ちの間と、出力する音声が無い間は他のタスクに譲る</td></tr>
+<tr><td><code>player</code></td><td>1</td><td>5</td><td>32 KB</td><td><code>Player.h</code></td><td>常時。PCM バッファの空き待ちや受信待ちの間は他のタスクに譲る</td></tr>
 <tr><td><code>loopTask</code></td><td>1</td><td>1</td><td>8 KB</td><td><code>Project7.ino</code></td><td><code>loop()</code> を約 1 ms の待ちを挟んで繰り返す</td></tr>
 </table></div>
 <ul>
 <li><b>buttons を最も高くしている理由:</b> 再生中や、<code>loop()</code> が Web / SFTP の処理で止まっていても、操作にすぐ反応するためです。処理は短く、通常は停止しています。</li>
-<li><b>player を loopTask より高くしている理由:</b> 音切れを防ぐためです。</li>
+<li><b>audio と player を loopTask より高くしている理由:</b> 音切れを防ぐためです。出力を audio に分けているので、player は出力を待たずに受信を続けられます。</li>
 <li><b>display を Core 0 に置いている理由:</b> FFT と画面転送の負荷を、再生と別のコアに分けるためです。</li>
 </ul>
 
 <h2 id="flow">データの流れ</h2>
 <div class="scroll"><table>
 <tr><th>流れ</th><th>内容</th></tr>
-<tr><td>player → I2S → DAC</td><td>デコードした音声に音量を適用して出力します</td></tr>
-<tr><td>player → display</td><td>音量を適用する前の波形をコピーします（<code>spectrumFeed()</code>）。FFT と実効値の計算は display が行います</td></tr>
+<tr><td>player → audio</td><td>デコードした音声を、PSRAM のリングバッファで渡します</td></tr>
+<tr><td>audio → I2S → DAC</td><td>音量を適用して出力します</td></tr>
+<tr><td>audio → display</td><td>音量を適用する前の波形をコピーします（<code>spectrumFeed()</code>）。FFT と実効値の計算は display が行います</td></tr>
 <tr><td>buttons / loopTask → player</td><td>次の曲、フォルダー移動、一時停止、音量などの要求を変数に書き、player が反映します</td></tr>
 <tr><td>buttons / loopTask → display</td><td>表示モードと明るさを変更し、display が次の確認で反映します</td></tr>
 <tr><td>buttons → loopTask</td><td>長押しでスリープの指示を立て、<code>loop()</code> が実行します</td></tr>
@@ -87,6 +90,7 @@ code{font-family:Consolas,monospace}
 <tr><td>クリティカルセクション</td><td><code>pauseMux</code></td><td>一時停止の切り替え（buttons と loopTask の両方から呼ぶ）</td></tr>
 <tr><td>クリティカルセクション</td><td><code>spectrumMux</code></td><td>波形のコピー（コア間で受け渡す）</td></tr>
 <tr><td>タスク通知</td><td><code>buttonIsr()</code></td><td>割り込みから buttons を起こす。割り込み内では通知だけを行う</td></tr>
+<tr><td>アトミック操作</td><td><code>pcmHead</code> / <code>pcmTail</code></td><td>PCM バッファの書き込み位置（player）と読み出し位置（audio）</td></tr>
 <tr><td>アトミック操作</td><td><code>displayConfigDirty</code></td><td>表示設定の保存を、player と display のどちらか1回だけにする</td></tr>
 <tr><td><code>volatile</code> 変数</td><td>音量、再生状態、各種の要求</td><td>単純な値の受け渡し</td></tr>
 </table></div>

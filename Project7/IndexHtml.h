@@ -202,7 +202,7 @@ function splitTrack(url) {
   const isUrl = /^https?:/i.test(url);
   const parts = (isUrl ? url.split(/[?#]/)[0] : url).split('/').filter(x => x);
   const part = s => isUrl ? decode(s) : s;
-  const name = part(parts.pop() || '').replace(/\.mp3$/i, '');
+  const name = part(parts.pop() || '').replace(/\.(mp3|flac)$/i, '');
   if (isUrl) return [name, parts[1] || ''];
   return [name, parts.map(part).join(' / ')];
 }

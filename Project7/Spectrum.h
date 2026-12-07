@@ -4,7 +4,7 @@
 #define SPECTRUM_H
 
 // 再生中の音声のスペクトラムを求める。
-// 再生タスクは spectrumFeed() で波形をコピーするだけで、FFTは描画タスクが spectrumCompute() で行う。
+// 音声の出力タスクは spectrumFeed() で波形をコピーするだけで、FFTは描画タスクが spectrumCompute() で行う。
 
 #include <Arduino.h>
 #include <math.h>
@@ -25,7 +25,7 @@ static int16_t spectrumWave[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];  // 直近の
 static uint32_t spectrumRate = 0;                // spectrumMuxで保護
 static uint32_t spectrumSerial = 0;              // spectrumMuxで保護。波形が更新されるたびに増える
 
-// 再生タスクから呼ぶ：音量を適用する前の波形を渡す（モノラルは左右とも同じ波形）
+// 出力タスクから呼ぶ：音量を適用する前の波形を渡す（モノラルは左右とも同じ波形）
 void spectrumFeed(const int16_t* pcm, int samples, int channels, uint32_t rate) {
   int n = min(samples, SPECTRUM_FFT_SIZE);
   const int16_t* src = pcm + (samples - n) * channels;

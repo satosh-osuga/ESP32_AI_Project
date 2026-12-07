@@ -11,11 +11,25 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 | `Test/` | Project1～Project6 のスケッチ（説明は [Test/README.md](Test/README.md)） |
 | `Project7/` | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
 | `Project8/` | iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版） |
+| `libraries/` | Project7 が使う同梱ライブラリ（`esp_audio_codec`） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
 ## Project7 - ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版）
 
 [Project6](Test/README.md) を LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし）へ移植したもの。RGB LED と白色LEDの代わりに、内蔵の画面に再生状態を表示する。NAS・プレイリスト・SFTP・Web画面・Web API の使い方は Project6 と同じ。
+
+### 再生できる形式
+
+| 形式 | 量子化ビット数 | サンプリング周波数 |
+|---|---|---|
+| MP3 | 16 bit | 48 kHz まで |
+| FLAC | 16 / 24 / 32 bit | 96 kHz まで |
+
+- I2S の出力は常に 32 bit で、16 / 24 bit の音声は上位に詰めて送る。
+- 形式は拡張子（`.mp3`、`.flac`）で一覧に入れ、再生時はファイルの中身で判定する。
+- 96 kHz を超える FLAC は再生せず、次の曲へ進む。
+- 96 kHz / 24 bit は、データ量が MP3 の約10倍になる。WiFi の状態によっては途切れる可能性がある。
+- FLAC のデコードには Espressif の `esp_audio_codec`（`libraries/`）を使う。Espressif 製品での利用に限るライセンス（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 ### DLNA（MiniDLNA）で再生する
 
@@ -38,7 +52,7 @@ DLNA_MAX_FOLDERS=5
 | `DLNA_MAX_FOLDERS` | 曲があるフォルダーの数の上限。サーバーの並び順で、この数のフォルダーまでを一覧にする。0 または未指定なら制限なし。フォルダーごとに Browse の通信をするので、数を減らすと一覧づくりが速くなり、内部RAMの消費も減る |
 
 - `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
-- サーバーの並び順で、MP3 だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
+- サーバーの並び順で、MP3 と FLAC だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
 - 画面の取得元の表示と、Web 画面右上のバッジは `DLNA` になる（Web 画面は、本体の `index.html` を消して再起動すると新しい内容で作り直す）。
 - 曲の一覧は、`DLNA_FOLDER`、`DLNA_MAX_FOLDERS` などの設定を変えると作り直す。
 - 曲名とフォルダー名は、サーバーが返すタイトル（MiniDLNA ではタグの情報）を使う。
@@ -77,7 +91,7 @@ FreeRTOS のタスクと2つのコアの分担は、[Project7 のタスク構成
 ### セットアップ
 
 1. `Project7/config.example.h` を `Project7/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.229）
-2. Arduino IDE のライブラリマネージャで「GFX Library for Arduino」をインストールする
+2. Arduino IDE のライブラリマネージャで「GFX Library for Arduino」をインストールする。さらに、`libraries/esp_audio_codec` フォルダを、スケッチブックの `libraries` フォルダ（通常は `ドキュメント/Arduino/libraries`）へコピーする（`arduino-cli` では `--libraries libraries` を指定すればコピー不要）
 3. [Project6](Test/README.md) と同じ設定（ESP32S3 Dev Module / USB CDC On Boot: Enabled / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」）で書き込む。自動で書き込みモードに入らないときは、BOOT を押したまま RST を押して離し、その後 BOOT を離す
 
 ### 画面

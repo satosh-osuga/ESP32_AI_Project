@@ -143,9 +143,22 @@ static String entryUrl(const String& e) {
   return t < 0 ? e : e.substring(t + 1);
 }
 
-static bool isMp3(const char* name) {
-  size_t n = strlen(name);
-  return n > 4 && strcasecmp(name + n - 4, ".mp3") == 0;
+// 再生できる拡張子の長さ（.mp3 .flac）。該当しなければ 0
+static int audioExtensionLength(const char* name) {
+  const size_t n = strlen(name);
+  if (n > 4 && strcasecmp(name + n - 4, ".mp3") == 0) return 4;
+  if (n > 5 && strcasecmp(name + n - 5, ".flac") == 0) return 5;
+  return 0;
+}
+
+// 曲名の表示用に、拡張子を取る
+static void stripAudioExtension(String& name) {
+  const int ext = audioExtensionLength(name.c_str());
+  if (ext) name = name.substring(0, name.length() - ext);
+}
+
+static bool isAudioFile(const char* name) {
+  return audioExtensionLength(name) > 0;
 }
 
 // 隠しファイルと、NASが作る管理用フォルダ（Synology/QNAP/Windows）は除く
@@ -167,7 +180,7 @@ static bool scanDir(const String& path, int depth, std::vector<NasTrack>& out) {
     String full = path.length() ? path + "/" + ent->name : String(ent->name);
     if (ent->st.smb2_type == SMB2_TYPE_DIRECTORY) {
       if (depth < NAS_MAX_DEPTH) subDirs.push_back(full);
-    } else if (ent->st.smb2_type == SMB2_TYPE_FILE && isMp3(ent->name) && (int)out.size() < NAS_MAX_TRACKS) {
+    } else if (ent->st.smb2_type == SMB2_TYPE_FILE && isAudioFile(ent->name) && (int)out.size() < NAS_MAX_TRACKS) {
       out.push_back({ full, (uint32_t)ent->st.smb2_mtime, (uint32_t)ent->st.smb2_size });
     }
   }

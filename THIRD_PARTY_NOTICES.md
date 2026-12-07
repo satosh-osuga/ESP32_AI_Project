@@ -16,6 +16,14 @@
 - ライセンス: CC0 1.0 Universal（パブリックドメインに準ずる）
 - 著作権: minimp3 の作者（ファイル先頭の表記を参照）
 
+## esp_audio_codec（FLAC デコーダ）
+
+- 場所: `libraries/esp_audio_codec/`（バージョン 2.6.2。ESP32-S3 用のコンパイル済みライブラリとヘッダー。`library.properties` と配置は Arduino 用に追加・変更）
+- 出典: https://components.espressif.com/components/espressif/esp_audio_codec
+- ライセンス: Espressif Modified MIT License（Espressif 製品での利用に限る。Espressif 製品以外で使う目的の再配布は禁止）
+- 著作権: Espressif Systems (Shanghai) CO., LTD
+- 全文: `libraries/esp_audio_codec/LICENSE`
+
 ## Noto フォント（ビットマップ変換したフォント配列）
 
 - 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）
