@@ -3,7 +3,7 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
-// NASの共有フォルダ（SMB）またはHTTP/HTTPSのMP3・FLAC・AACを、PCM5102A（I2S）でステレオ再生する。
+// NASの共有フォルダ（SMB）またはHTTP/HTTPSのMP3・FLAC・AAC・M4Aを、PCM5102A（I2S）でステレオ再生する。
 // NAS_CONFIG_FILE にNASが設定されていればフォルダ内の曲を自動でプレイリストにし、
 // 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
@@ -14,9 +14,11 @@
 #include <FFat.h>
 #include <vector>
 #include <esp_heap_caps.h>
-#include <esp_audio_simple_dec.h>  // FLAC・AAC（libraries/esp_audio_codec）
+#include <esp_audio_simple_dec.h>  // FLAC・AAC・M4A（libraries/esp_audio_codec）
 #include <esp_flac_dec.h>
 #include <esp_aac_dec.h>
+#include <esp_alac_dec.h>
+#include <esp_m4a_dec.h>
 #include "config.h"
 #include "Source.h"
 #include "NasSmb.h"
@@ -117,7 +119,7 @@ bool ensurePlaylistFile() {
   Serial.printf("%s not found. Creating template\n", PLAYLIST_FILE);
   File f = FFat.open(PLAYLIST_FILE, "w");
   if (!f) return false;
-  f.print("# Playlist: one MP3, FLAC or AAC URL per line (http:// or https://)\r\n");
+  f.print("# Playlist: one MP3, FLAC, AAC or M4A URL per line (http:// or https://)\r\n");
   f.print("# Lines starting with # are ignored. Playback loops forever.\r\n");
   f.print("# Upload this file via SFTP: the player reloads it automatically and restarts from the first entry.\r\n");
   f.print("# Not used while a NAS is configured in nas.txt.\r\n");
@@ -510,7 +512,7 @@ String playerFoldersJson() {
 }
 
 // 指定したフォルダーの曲名の一覧をJSONで返す（先頭の曲のプレイリスト内の位置 start と、曲名 n。URLなら u が 1）
-// 曲名はフォルダー・拡張子（.mp3 .flac .aac）を除いたファイル名。URLのときは、%XX を戻さずに返す（Web画面で戻す）
+// 曲名はフォルダー・拡張子（.mp3 .flac .aac .m4a）を除いたファイル名。URLのときは、%XX を戻さずに返す（Web画面で戻す）
 String playerTracksJson(int folder) {
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   if (folder < 0 || folder >= (int)folders.size()) {
@@ -604,8 +606,21 @@ static void setTrackFormat(uint32_t rate, int bits, int channels) {
   playerChannels = channels;
 }
 
+// M4A の曲の情報（moov）が音声データ（mdat）より前にあるか。後ろにあるファイルは、先頭から順に読むだけでは再生できない
+static bool m4aInfoComesFirst(const uint8_t* p, size_t len) {
+  size_t pos = 0;
+  while (pos + 8 <= len) {
+    if (memcmp(p + pos + 4, "moov", 4) == 0) return true;
+    if (memcmp(p + pos + 4, "mdat", 4) == 0) return false;
+    const uint32_t size = ((uint32_t)p[pos] << 24) | ((uint32_t)p[pos + 1] << 16) | ((uint32_t)p[pos + 2] << 8) | p[pos + 3];
+    if (size < 8 || size > len - pos) break;
+    pos += size;
+  }
+  return true;  // 判断できなければ、デコーダに任せる
+}
+
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す。
-// 形式は中身の先頭で判定する（"fLaC" なら FLAC、ADTSの同期語なら AAC、それ以外は MP3）
+// 形式は中身の先頭で判定する（"fLaC" なら FLAC、"ftyp" なら M4A、ADTSの同期語なら AAC、それ以外は MP3）
 static bool decodeStream(AudioSource& src) {
   mp3dec_init(&mp3d);
   const size_t cap = STREAM_BUFFER_SIZE;
@@ -614,7 +629,7 @@ static bool decodeStream(AudioSource& src) {
   bool id3Checked = false;
   bool started = false;         // プリバッファ完了
   bool ok = true;
-  esp_audio_simple_dec_handle_t dec = nullptr;  // FLAC・AACのデコーダ（MP3は minimp3）
+  esp_audio_simple_dec_handle_t dec = nullptr;  // FLAC・AAC・M4Aのデコーダ（MP3は minimp3）
   const char* codec = "MP3";
   unsigned long lastDataMs = millis();
   decodeError = "";
@@ -630,6 +645,8 @@ static bool decodeStream(AudioSource& src) {
   uint32_t usReceive = 0, usDecode = 0, usConvert = 0, minUsed = PCM_RING_FRAMES;
   uint32_t underrunStart = pcmUnderruns;
   unsigned long statMs = millis();
+  unsigned long progressMs = millis();  // デコーダがデータを受け取った最後の時刻
+  bool m4a = false;
 
   for (;;) {
     if (abortRequested()) break;
@@ -638,7 +655,7 @@ static bool decodeStream(AudioSource& src) {
 
     if (playerPaused) {
       playerState = PLAYER_PAUSED;
-      lastDataMs = millis();
+      lastDataMs = progressMs = millis();
       src.idle();
       delay(50);
       continue;
@@ -724,6 +741,27 @@ static bool decodeStream(AudioSource& src) {
           ok = false;
           break;
         }
+      } else if (remain >= 12 && memcmp(streamBuf + bufPos + 4, "ftyp", 4) == 0) {
+        // M4A（中身は AAC、ALAC、MP3）
+        codec = "M4A";
+        m4a = true;
+        if (!m4aInfoComesFirst(streamBuf + bufPos, remain)) {
+          decodeError = "Unsupported M4A: moov is after mdat";
+          ok = false;
+          break;
+        }
+        static esp_m4a_dec_cfg_t m4aCfg = {};
+        m4aCfg.aac_plus_enable = true;
+        esp_audio_simple_dec_cfg_t cfg = {};
+        cfg.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_M4A;
+        cfg.dec_cfg = &m4aCfg;
+        cfg.cfg_size = sizeof(m4aCfg);
+        if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) {
+          decodeError = "M4A decoder open failed";
+          ok = false;
+          break;
+        }
+        progressMs = millis();
       } else if (remain >= 2 && streamBuf[bufPos] == 0xFF && (streamBuf[bufPos + 1] & 0xF6) == 0xF0) {
         // ADTS形式のAAC（レイヤーのビットが 00。MP3では使わない値）
         codec = "AAC";
@@ -744,6 +782,7 @@ static bool decodeStream(AudioSource& src) {
 
     // 出力待ちが多い間はデコードせず、受信を続ける（1回のデコードで出る量の最大を空けておく）
     if (audioOutFree() < PCM_RING_FRAMES / 4) {
+      progressMs = millis();
       delay(2);
       continue;
     }
@@ -768,12 +807,18 @@ static bool decodeStream(AudioSource& src) {
         }
       }
       if (err != ESP_AUDIO_ERR_OK) {
-        if (ended && remain <= 128 && playerRate) break;  // 曲の終わりの余り（付加情報など）
+        if (ended && playerRate && (remain <= 128 || m4a)) break;  // 曲の終わりの余り（付加情報など）
         decodeError = String(codec) + " decode error " + String((int)err);
         ok = false;
         break;
       }
       bufPos += raw.consumed;
+      if (raw.consumed || frame.decoded_size) progressMs = millis();
+      else if (millis() - progressMs > STREAM_STALL_TIMEOUT_MS) {
+        decodeError = String(codec) + ": decoder stopped";
+        ok = false;
+        break;
+      }
       if (playerRate) decBytes += raw.consumed;  // 先頭の付加情報（画像など）は平均に含めない
       if (frame.decoded_size == 0) {
         if (raw.consumed == 0) {
@@ -991,6 +1036,8 @@ bool playerInit() {
   decodeBuf = (uint8_t*)heap_caps_malloc(decodeBufSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   esp_flac_dec_register();
   esp_aac_dec_register();
+  esp_alac_dec_register();
+  esp_m4a_dec_register();
   if (!playerMutex || !streamBuf || !decodeBuf || !audioOutInit()) {
     Serial.println("Player: buffer allocation failed");
     return false;

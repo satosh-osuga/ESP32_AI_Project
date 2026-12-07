@@ -40,7 +40,7 @@ static bool ensureNasConfigFile() {
   f.print("# NAS settings. Upload via SFTP: reloaded automatically.\r\n");
   f.print("# TYPE = SMB (default) or DLNA (MiniDLNA etc.)\r\n");
   f.print("TYPE=SMB\r\n");
-  f.print("# If SERVER and SHARE are set, all MP3, FLAC and AAC files under FOLDER are played (playlist.txt is not used).\r\n");
+  f.print("# If SERVER and SHARE are set, all MP3, FLAC, AAC and M4A files under FOLDER are played (playlist.txt is not used).\r\n");
   f.print("# SERVER = IP address of the NAS, SHARE = share name, FOLDER = path inside the share (empty = whole share)\r\n");
   f.print("SERVER=" + String(NAS_SERVER) + "\r\n");
   f.print("SHARE=" + String(NAS_SHARE) + "\r\n");
@@ -143,10 +143,11 @@ static String entryUrl(const String& e) {
   return t < 0 ? e : e.substring(t + 1);
 }
 
-// 再生できる拡張子の長さ（.mp3 .flac .aac）。該当しなければ 0
+// 再生できる拡張子の長さ（.mp3 .flac .aac .m4a）。該当しなければ 0
 static int audioExtensionLength(const char* name) {
   const size_t n = strlen(name);
-  if (n > 4 && (strcasecmp(name + n - 4, ".mp3") == 0 || strcasecmp(name + n - 4, ".aac") == 0)) return 4;
+  if (n > 4 && (strcasecmp(name + n - 4, ".mp3") == 0 || strcasecmp(name + n - 4, ".aac") == 0 ||
+                strcasecmp(name + n - 4, ".m4a") == 0)) return 4;
   if (n > 5 && strcasecmp(name + n - 5, ".flac") == 0) return 5;
   return 0;
 }

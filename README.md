@@ -26,14 +26,17 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 | FLAC | 16 / 24 bit | 96 kHz まで |
 | FLAC | 32 bit | 48 kHz まで |
 | AAC（ADTS 形式の `.aac`。AAC-LC / HE-AAC） | 16 bit | 96 kHz まで |
+| M4A（中身が AAC） | 16 bit | 96 kHz まで |
+| M4A（中身が ALAC） | 16 / 24 bit（32 bit は 48 kHz まで） | 96 kHz まで |
 
 - I2S の出力は常に 32 bit で、16 / 24 bit の音声は上位に詰めて送る。
-- 形式は拡張子（`.mp3`、`.flac`、`.aac`）で一覧に入れ、再生時はファイルの中身で判定する。
+- 形式は拡張子（`.mp3`、`.flac`、`.aac`、`.m4a`）で一覧に入れ、再生時はファイルの中身で判定する。
 - 上の範囲を超える FLAC は再生せず、次の曲へ進む。32 bit / 96 kHz は、実機で処理が間に合わなかったため対象外とした。
 - 24 bit / 96 kHz は実機で途切れなく再生できた（SMB と DLNA のうち DLNA で確認。処理時間は再生時間の約75%）。データ量が MP3 の約7倍（確認した曲は約 2.4 Mbps）になるため、WiFi の状態によっては途切れる可能性がある。
 - 途切れたときは、シリアルに `FLAC underrun` の行が出る。
-- `.m4a` は未対応。DLNA サーバーが `.aac` ファイルを `audio/mp4` として公開する場合は、一覧に入らない。
-- FLAC と AAC のデコードには Espressif の `esp_audio_codec`（`libraries/`）を使う。Espressif 製品での利用に限るライセンス（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+- M4A は、曲の情報（`moov`）が音声データ（`mdat`）より前にあるファイルだけを再生できる。後ろにあるファイルは次の曲へ進む（`ffmpeg` では `-movflags +faststart` で前に置ける）。
+- MiniDLNA は `.aac` ファイルも M4A（`audio/mp4`）として公開するため、再生時にファイルの中身で判定する。
+- FLAC、AAC、M4A のデコードには Espressif の `esp_audio_codec`（`libraries/`）を使う。Espressif 製品での利用に限るライセンス（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 ### DLNA（MiniDLNA）で再生する
 
@@ -56,7 +59,7 @@ DLNA_MAX_FOLDERS=5
 | `DLNA_MAX_FOLDERS` | 曲があるフォルダーの数の上限。サーバーの並び順で、この数のフォルダーまでを一覧にする。0 または未指定なら制限なし。フォルダーごとに Browse の通信をするので、数を減らすと一覧づくりが速くなり、内部RAMの消費も減る |
 
 - `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
-- サーバーの並び順で、MP3、FLAC、AAC だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
+- サーバーの並び順で、MP3、FLAC、AAC、M4A だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
 - 画面の取得元の表示と、Web 画面右上のバッジは `DLNA` になる（Web 画面は、本体の `index.html` を消して再起動すると新しい内容で作り直す）。
 - 曲の一覧は、`DLNA_FOLDER`、`DLNA_MAX_FOLDERS` などの設定を変えると作り直す。
 - 曲名とフォルダー名は、サーバーが返すタイトル（MiniDLNA ではタグの情報）を使う。

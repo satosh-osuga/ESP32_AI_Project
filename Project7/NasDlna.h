@@ -244,7 +244,9 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       const bool isFlac = containsNoCase(protocol, "audio/flac") || containsNoCase(protocol, "audio/x-flac") || lower.endsWith(".flac");
       const bool isAac = containsNoCase(protocol, "audio/aac") || containsNoCase(protocol, "audio/x-aac") ||
                          containsNoCase(protocol, "audio/vnd.dlna.adts") || lower.endsWith(".aac");
-      if (!isFlac && !isAac && !containsNoCase(protocol, "audio/mpeg") && !lower.endsWith(".mp3")) continue;
+      // MiniDLNA は .aac のファイルも audio/mp4（.m4a）として公開する。再生時に中身で判定する
+      const bool isM4a = containsNoCase(protocol, "audio/mp4") || containsNoCase(protocol, "audio/x-m4a") || lower.endsWith(".m4a");
+      if (!isFlac && !isAac && !isM4a && !containsNoCase(protocol, "audio/mpeg") && !lower.endsWith(".mp3")) continue;
       if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
       bool dup = false;
       for (const NasTrack& t : *tracks) {
@@ -253,7 +255,7 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       if (dup) continue;
       if (!title.length()) title = "untitled";
       uint32_t size = strtoul(xmlAttr(didl, r, rgt, "size").c_str(), nullptr, 10);
-      tracks->push_back({ (label.length() ? label + "/" : String()) + dlnaSafeTitle(title) + (isFlac ? ".flac\t" : isAac ? ".aac\t" : ".mp3\t") + url, size, size });
+      tracks->push_back({ (label.length() ? label + "/" : String()) + dlnaSafeTitle(title) + (isFlac ? ".flac\t" : isAac ? ".aac\t" : isM4a ? ".m4a\t" : ".mp3\t") + url, size, size });
     }
     start += returned;
     if (returned <= 0 || start >= total) break;
