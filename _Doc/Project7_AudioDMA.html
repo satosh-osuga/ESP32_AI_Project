@@ -28,7 +28,7 @@ code{font-family:Consolas,monospace}
 <main>
 
 <h1>Project7 の音声出力（I2S と DMA）</h1>
-<p class="sub">MP3 と FLAC を PCM5102A（I2S DAC）へ送る部分の仕組みと、DMA バッファの既定値、途切れとの関係をまとめた資料です。値は <code>Project7/Player.h</code>、<code>AudioOut.h</code>、<code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の <code>ESP_I2S</code> ライブラリに基づきます。<br>
+<p class="sub">MP3、FLAC、AAC、M4A を PCM5102A（I2S DAC）へ送る部分の仕組みと、DMA バッファの既定値、途切れとの関係をまとめた資料です。値は <code>Project7/Player.h</code>、<code>AudioOut.h</code>、<code>config.example.h</code>、Arduino-ESP32 コア 4.0.0 の <code>ESP_I2S</code> ライブラリに基づきます。<br>
 <a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a> | <a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a></p>
 
 <nav>
@@ -90,6 +90,7 @@ code{font-family:Consolas,monospace}
 <li>MP3 では、ファイル転送（SFTP）や DLNA の一覧づくりをしながらの再生でも、音の途切れは確認されていません（出力タスクを分ける前の構成を実機で聞いて確認）。</li>
 <li>FLAC は、24 bit では 44.1 / 48 / 96 kHz、32 bit では 48 kHz を、DLNA で途切れなく再生できることを実機で確認しました。24 bit / 48 kHz では、通信の遅れとみられる一時的な途切れが1回ありました。</li>
 <li>32 bit / 96 kHz は、受信とデコードが再生時間に間に合わないため、再生の対象外にしています。</li>
+<li>AAC（<code>.aac</code>）と M4A（AAC、ALAC 24 bit / 44.1 kHz）も、DLNA で再生できることを実機で確認しました。</li>
 <li>このため、DMA バッファの設定は変更していません。</li>
 </ul>
 

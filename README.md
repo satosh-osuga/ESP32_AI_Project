@@ -33,7 +33,8 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 - 形式は拡張子（`.mp3`、`.flac`、`.aac`、`.m4a`）で一覧に入れ、再生時はファイルの中身で判定する。
 - 上の範囲を超える FLAC は再生せず、次の曲へ進む。32 bit / 96 kHz は、実機で処理が間に合わなかったため対象外とした。
 - 24 bit / 96 kHz は実機で途切れなく再生できた（SMB と DLNA のうち DLNA で確認。処理時間は再生時間の約75%）。データ量が MP3 の約7倍（確認した曲は約 2.4 Mbps）になるため、WiFi の状態によっては途切れる可能性がある。
-- 途切れたときは、シリアルに `FLAC underrun` の行が出る。
+- AAC（`.aac`）、M4A（AAC 256 kbps、ALAC 24 bit / 44.1 kHz）も、実機の DLNA 再生で確認した。FLAC、AAC、M4A の SMB での再生、96 kHz の AAC・ALAC、HE-AAC は未確認。
+- 途切れたときは、シリアルに `FLAC underrun` のように形式名の付いた行が出る（FLAC、AAC、M4A）。
 - M4A は、曲の情報（`moov`）が音声データ（`mdat`）より前にあるファイルだけを再生できる。後ろにあるファイルは次の曲へ進む（`ffmpeg` では `-movflags +faststart` で前に置ける）。
 - MiniDLNA は `.aac` ファイルも M4A（`audio/mp4`）として公開するため、再生時にファイルの中身で判定する。
 - FLAC、AAC、M4A のデコードには Espressif の `esp_audio_codec`（`libraries/`）を使う。Espressif 製品での利用に限るライセンス（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
