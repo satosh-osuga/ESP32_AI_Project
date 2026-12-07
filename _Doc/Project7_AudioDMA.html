@@ -22,6 +22,16 @@ th{white-space:nowrap}
 .note{background:var(--warn);border-left:4px solid var(--warnline);padding:10px 14px;margin:12px 0}
 pre{background:var(--card);border:1px solid var(--line);padding:10px 14px;overflow-x:auto}
 code{font-family:Consolas,monospace}
+.diagram{background:var(--card);border:1px solid var(--line);padding:8px}
+.diagram svg{display:block;width:100%;height:auto;max-width:760px;margin:0 auto}
+.diagram text{fill:var(--text);font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:18px;text-anchor:middle}
+.diagram .small{fill:var(--sub);font-size:14px}
+.diagram .left{text-anchor:start}
+.diagram .box{fill:var(--bg);stroke:var(--accent);stroke-width:2.5}
+.diagram .ext{fill:var(--bg);stroke:var(--sub);stroke-width:1.5}
+.diagram .group{fill:none;stroke:var(--sub);stroke-dasharray:6 5}
+.diagram .data{stroke:var(--accent);stroke-width:3.5;fill:none}
+.diagram .side{stroke:var(--sub);stroke-width:2;fill:none}
 </style>
 </head>
 <body>
@@ -32,8 +42,85 @@ code{font-family:Consolas,monospace}
 <a href="Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a> | <a href="T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a></p>
 
 <nav>
-<a href="#flow">送り方</a><a href="#default">DMA バッファの既定値</a><a href="#time">周波数と余裕の時間</a><a href="#case">48 kHz・320 kbps の場合</a><a href="#result">結論</a><a href="#change">増やす場合</a>
+<a href="#diagram">データの流れ</a><a href="#support">再生可能な形式</a><a href="#flow">送り方</a><a href="#default">DMA バッファの既定値</a><a href="#time">周波数と余裕の時間</a><a href="#case">48 kHz・320 kbps の場合</a><a href="#result">結論</a><a href="#change">増やす場合</a>
 </nav>
+
+<h2 id="diagram">データの流れ</h2>
+<div class="diagram">
+<svg viewBox="0 0 760 810" role="img" aria-label="音声データの流れ">
+<defs>
+<marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sub)"/></marker>
+</defs>
+<rect class="group" x="20" y="104" width="528" height="186" rx="12"/>
+<text x="112" y="197">player タスク</text>
+<text class="small" x="112" y="219">Core 1・優先度 5</text>
+<rect class="group" x="20" y="416" width="528" height="82" rx="12"/>
+<text x="112" y="457">audio タスク</text>
+<text class="small" x="112" y="479">Core 1・優先度 6</text>
+<rect class="group" x="20" y="520" width="528" height="186" rx="12"/>
+<text x="112" y="613">ハードウェア</text>
+<text class="small" x="112" y="635">CPU を使わない</text>
+<rect class="ext" x="210" y="10" width="320" height="62" rx="9"/>
+<text x="370" y="37">NAS / DLNA / URL</text>
+<text class="small" x="370" y="59">MP3・FLAC・AAC・M4A</text>
+<rect class="box" x="210" y="114" width="320" height="62" rx="9"/>
+<text x="370" y="141">受信バッファ</text>
+<text class="small" x="370" y="163">256 KB（PSRAM）</text>
+<rect class="box" x="210" y="218" width="320" height="62" rx="9"/>
+<text x="370" y="245">デコーダ</text>
+<text class="small" x="370" y="267">minimp3 / esp_audio_codec</text>
+<rect class="box" x="210" y="322" width="320" height="62" rx="9"/>
+<text x="370" y="349">PCM バッファ</text>
+<text class="small" x="370" y="371">32 bit ステレオ・512 KB（PSRAM）</text>
+<rect class="box" x="210" y="426" width="320" height="62" rx="9"/>
+<text x="370" y="453">音量の適用</text>
+<text class="small" x="370" y="475">240 フレームずつ</text>
+<rect class="box" x="210" y="530" width="320" height="62" rx="9"/>
+<text x="370" y="557">DMA バッファ</text>
+<text class="small" x="370" y="579">240 フレーム × 6（内部 RAM）</text>
+<rect class="box" x="210" y="634" width="320" height="62" rx="9"/>
+<text x="370" y="661">I2S 出力</text>
+<text class="small" x="370" y="683">BCK・LRCK・DOUT</text>
+<rect class="ext" x="210" y="738" width="320" height="62" rx="9"/>
+<text x="370" y="765">PCM5102A（DAC）</text>
+<text class="small" x="370" y="787">アナログ音声</text>
+<polyline class="data" points="370,72 370,112" marker-end="url(#ad)"/>
+<text class="small left" x="384" y="97">WiFi</text>
+<polyline class="data" points="370,176 370,216" marker-end="url(#ad)"/>
+<text class="small left" x="384" y="201">圧縮されたデータ</text>
+<polyline class="data" points="370,280 370,320" marker-end="url(#ad)"/>
+<text class="small left" x="384" y="305">PCM（16 / 24 / 32 bit）</text>
+<polyline class="data" points="370,384 370,424" marker-end="url(#ad)"/>
+<polyline class="data" points="370,488 370,528" marker-end="url(#ad)"/>
+<text class="small left" x="384" y="513">i2s.write()</text>
+<polyline class="data" points="370,592 370,632" marker-end="url(#ad)"/>
+<polyline class="data" points="370,696 370,736" marker-end="url(#ad)"/>
+<text class="small left" x="384" y="721">I2S 信号</text>
+<polyline class="side" points="530,457 600,457" marker-end="url(#as)"/>
+<rect class="ext" x="602" y="426" width="148" height="62" rx="9"/>
+<text x="676" y="453">display</text>
+<text class="small" x="676" y="475">VU・スペクトラム</text>
+<text class="small" x="578" y="446">波形</text>
+</svg>
+</div>
+
+<h2 id="support">現状：再生可能</h2>
+<div class="scroll"><table>
+<tr><th>拡張子</th><th>ビット数</th><th>サンプリング周波数</th><th>ビットレート（実機で確認した値）</th></tr>
+<tr><td><code>.mp3</code></td><td>16 bit</td><td>48 kHz まで</td><td>320 kbps まで</td></tr>
+<tr><td rowspan="2"><code>.flac</code></td><td>16 / 24 bit</td><td>96 kHz まで</td><td>約 2.4 Mbps（24 bit / 96 kHz）</td></tr>
+<tr><td>32 bit</td><td>48 kHz まで</td><td>約 2.5 Mbps（32 bit / 48 kHz）</td></tr>
+<tr><td><code>.aac</code></td><td>16 bit</td><td>96 kHz まで</td><td>256 kbps（44.1 kHz）</td></tr>
+<tr><td><code>.m4a</code>（AAC）</td><td>16 bit</td><td>96 kHz まで</td><td>256 kbps（44.1 kHz）</td></tr>
+<tr><td><code>.m4a</code>（ALAC）</td><td>16 / 24 bit<br>（32 bit は 48 kHz まで）</td><td>96 kHz まで</td><td>約 1.6 Mbps（24 bit / 44.1 kHz）</td></tr>
+</table></div>
+<ul>
+<li>ビット数とサンプリング周波数は、プログラムが受け付ける範囲です。ビットレートは、実機で途切れずに再生できた値です。</li>
+<li>96 kHz の AAC と ALAC は、実機では未確認です。</li>
+<li>32 bit / 96 kHz の FLAC は、処理が間に合わないため再生しません。</li>
+<li><code>.m4a</code> は、曲の情報（<code>moov</code>）が音声データより前にあるファイルが対象です。</li>
+</ul>
 
 <h2 id="flow">送り方</h2>
 <p>音声データは、次の順で PCM5102A へ届きます。</p>
