@@ -12,6 +12,7 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ集。
 | `Project7/` | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
 | `Project8/` | iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版） |
 | `libraries/` | Project7 が使う同梱ライブラリ（`esp_audio_codec`） |
+| `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
 ## Project7 - ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版）

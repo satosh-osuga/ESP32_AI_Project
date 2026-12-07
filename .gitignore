@@ -24,3 +24,6 @@ _Doc/**/*.pdf
 # 作業ルール（公開しない）
 _MD_/
 CLAUDE.md
+
+# Python virtual environment for tools/
+.venv/
