@@ -186,6 +186,13 @@ SFTPで直接書き換えたときは、再起動すると反映される（範�
 | `/api/display` | AMOLED 画面の表示モードを次へ切り替える。`/api/display?v=1-3` で指定（1: スペクトラム、2: VUメーター、3: 時刻） |
 | `/api/status` | `display_mode`（表示モード）、`mode`（再生モード）、`battery_mv`（電圧 mV）、`battery_pct`（残量 %）、`battery_blocks`（ブロック数 0〜4）を追加 |
 
+#### アクセスの制限
+
+- `Host` が本体の IP アドレス（`:80` 付きも可）でないアクセスは、`403` で断る。Web 画面は IP アドレスで開く。
+- 操作の API（`/api/status`、`/api/folders`、`/api/tracks` 以外）は、`X-Player: 1` ヘッダーが必要。Web 画面は自動で付ける。他のサイトのページからの勝手な操作を防ぐためで、認証（パスワード）ではない。同じネットワーク内の利用者は操作できる。
+- コマンドで操作する例: `curl -H "X-Player: 1" http://192.168.1.229/api/pause`
+- 本体の `index.html` が以前の内容だと、画面の操作が `403` になる。`index.html` を SFTP で削除して再起動すると、新しい内容で作り直す。
+
 ### SFTP接続（WinSCP）
 
 設定ファイル（`nas.txt`、`playlist.txt`、`ipconfig.txt`、`DisplayConfig.txt`、`index.html`）は、SFTP で読み書きする。WinSCP の場合は次のように設定する。

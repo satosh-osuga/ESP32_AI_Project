@@ -364,7 +364,7 @@ function show(d) {
 
 async function api(path) {
   try {
-    show(await (await fetch(path, {signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined})).json());
+    show(await (await fetch(path, {headers: {'X-Player': '1'}, signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined})).json());
   } catch (e) {
     badge('ng', '未接続');
     $('app').classList.remove('playing');

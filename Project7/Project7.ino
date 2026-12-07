@@ -230,24 +230,59 @@ void handleNotFound() {
   server.send(404, "text/plain; charset=utf-8", "404 Not Found");
 }
 
+// ---------- アクセスの確認 ----------
+// 操作の API は、Web画面が付けるヘッダーがあるときだけ受け付ける。他のサイトのページは、確認なしにこのヘッダーを
+// 付けて送れない（ブラウザが事前の確認を行い、このサーバーは許可を返さないため）ので、勝手な操作を防げる
+static const char* const CONTROL_HEADER = "X-Player";
+
+// Host が本体のIPアドレスでなければ断る（別の名前で本体にアクセスさせる手口の対策）
+static bool checkHost() {
+  const String host = server.hostHeader();
+  const String ip = WiFi.localIP().toString();
+  if (host == ip || host == ip + ":" + String(HTTP_PORT)) return true;
+  server.send(403, "text/plain; charset=utf-8", "403 Forbidden: open this page with the IP address");
+  return false;
+}
+
+// 画面と状態の取得
+static void onRead(const char* path, void (*handler)()) {
+  server.on(path, HTTP_GET, [handler]() {
+    if (checkHost()) handler();
+  });
+}
+
+// 再生などの操作
+static void onControl(const char* path, void (*handler)()) {
+  server.on(path, HTTP_GET, [handler]() {
+    if (!checkHost()) return;
+    if (server.header(CONTROL_HEADER) != "1") {
+      server.send(403, "text/plain; charset=utf-8", "403 Forbidden: X-Player header is required");
+      return;
+    }
+    handler();
+  });
+}
+
 // Webサーバーを起動する
 void startWebServer() {
-  server.on("/", HTTP_GET, handleRoot);
-  server.on("/index.html", HTTP_GET, handleRoot);
-  server.on("/api/status", HTTP_GET, handleStatus);
-  server.on("/api/next", HTTP_GET, handleNext);
-  server.on("/api/prev", HTTP_GET, handlePrev);
-  server.on("/api/pause", HTTP_GET, handlePause);
-  server.on("/api/rescan", HTTP_GET, handleRescan);
-  server.on("/api/folders", HTTP_GET, handleFolders);
-  server.on("/api/folder", HTTP_GET, handleFolder);
-  server.on("/api/mode", HTTP_GET, handleMode);
-  server.on("/api/display", HTTP_GET, handleDisplayMode);
-  server.on("/api/tracks", HTTP_GET, handleTracks);
-  server.on("/api/track", HTTP_GET, handleTrack);
-  server.on("/api/prevfolder", HTTP_GET, handlePrevFolder);
-  server.on("/api/nextfolder", HTTP_GET, handleNextFolder);
-  server.on("/api/volume", HTTP_GET, handleVolume);
+  static const char* headers[] = { CONTROL_HEADER };
+  server.collectHeaders(headers, 1);
+  onRead("/", handleRoot);
+  onRead("/index.html", handleRoot);
+  onRead("/api/status", handleStatus);
+  onRead("/api/folders", handleFolders);
+  onRead("/api/tracks", handleTracks);
+  onControl("/api/next", handleNext);
+  onControl("/api/prev", handlePrev);
+  onControl("/api/pause", handlePause);
+  onControl("/api/rescan", handleRescan);
+  onControl("/api/folder", handleFolder);
+  onControl("/api/mode", handleMode);
+  onControl("/api/display", handleDisplayMode);
+  onControl("/api/track", handleTrack);
+  onControl("/api/prevfolder", handlePrevFolder);
+  onControl("/api/nextfolder", handleNextFolder);
+  onControl("/api/volume", handleVolume);
   server.onNotFound(handleNotFound);
   server.begin();
   serverStarted = true;
