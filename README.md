@@ -37,6 +37,8 @@ LILYGO T-Display-S3 AMOLED V1.0（1.91インチ、タッチなし）と PCM5102A
 
 ### 配線
 
+[配線図（ピン番号つき）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project7_Wiring.html)
+
 | PCM5102A | ボードのピン |
 |---|---|
 | BCK | GPIO10 |
