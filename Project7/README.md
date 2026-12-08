@@ -6,8 +6,10 @@
 |---|---|
 | [画面](screens.md) | 表示モード、スクリーンセーバー、バッテリー表示、診断画面 |
 | [Web画面と Web API](web.md) | ブラウザーでの操作、API、アクセスの制限 |
-| [設定ファイル](settings.md) | DLNA、DisplayConfig.txt、SFTP（WinSCP）、起動ログ |
+| [設定ファイル](settings.md) | NAS と DLNA、DisplayConfig.txt、SFTP（WinSCP）、曲一覧の保存、起動ログ |
 | [タスク構成](tasks.md) | FreeRTOS のタスクと2つのコアの分担 |
+
+NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [Project6](../Test/README.md) と同じ。
 
 ## 再生できる形式の補足
 

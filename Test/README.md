@@ -4,17 +4,25 @@ ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ。Pro
 
 記載しているファイルのパスは、リポジトリの最上位フォルダからの位置。
 
-## Project1 - WiFi + FTPサーバー
+## 共通の Arduino IDE 設定
+
+全プロジェクトで次を設定して書き込む。プロジェクトごとの追加の設定は、各セットアップに記載する。
+
+- Board: ESP32S3 Dev Module
+- Flash Size: 16MB
+- PSRAM: OPI PSRAM
+
+見出しを押すと、各プロジェクトの説明が開く。
+
+<details>
+<summary><h2>Project1 - WiFi + FTPサーバー</h2></summary>
 
 固定IPでWiFiに接続し、内蔵Flash（LittleFS）上のファイルをFTPS（暗黙的TLS）で読み書きできるようにする。
 
 ### セットアップ
 
 1. `Test/Project1/config.example.h` を `Test/Project1/config.h` としてコピーし、WiFiのSSID・パスワードとFTPのパスワードを書き換える
-2. Arduino IDE で以下を設定して書き込む
-   - Board: ESP32S3 Dev Module
-   - Flash Size: 16MB
-   - PSRAM: OPI PSRAM
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にして書き込む
 
 `partitions.csv` により、アプリ領域 3MB×2、ファイル領域 約9.9MB を確保する。
 
@@ -40,17 +48,17 @@ TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・�
 | FTPクライアント接続中 | 緑点滅 |
 | エラー（ファイルシステム初期化失敗、IP設定失敗、TLS初期化失敗、WiFi接続タイムアウト） | オレンジ点滅 |
 
-## Project2 - WiFi + SFTPサーバー（FATFS）
+</details>
+
+<details>
+<summary><h2>Project2 - WiFi + SFTPサーバー（FATFS）</h2></summary>
 
 固定IP（192.168.1.224）でWiFiに接続し、内蔵Flash上のFATFSをSFTPで読み書きできるようにする。時刻はNTP（JST）で取得する。
 
 ### セットアップ
 
 1. `Test/Project2/config.example.h` を `Test/Project2/config.h` としてコピーし、WiFiのSSIDとパスワード、SFTPのパスワードを書き換える
-2. Arduino IDE で以下を設定して書き込む（`partitions.csv` がスケッチ内にあるため自動で使われる）
-   - Board: ESP32S3 Dev Module
-   - Flash Size: 16MB
-   - PSRAM: OPI PSRAM
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にして書き込む（`partitions.csv` がスケッチ内にあるため自動で使われる）
 
 `partitions.csv` により、アプリ領域 3MB×2、FATFS領域（ラベル `ffat`）約9.9MB を確保する。
 
@@ -78,14 +86,17 @@ TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・�
 | SFTPクライアント接続中 | 緑点滅 |
 | エラー（FATFSマウント失敗、SSH初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
 
-## Project3 - WiFi + 簡易Webサーバー（FATFS）
+</details>
+
+<details>
+<summary><h2>Project3 - WiFi + 簡易Webサーバー（FATFS）</h2></summary>
 
 固定IPでWiFiに接続し、`WebServer` ライブラリで簡易Webサーバー（ポート80）とSFTPサーバー（ポート22、Project2と同じ実装）を動かす。`/index.html` はFATFSに格納し、NTPで時刻を取得してWS2812で状態を表示する。
 
 ### セットアップ
 
 1. `Test/Project3/config.example.h` を `Test/Project3/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.225）
-2. Arduino IDE で Project2 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI）にし、Partition Scheme は `Test/Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にし、Partition Scheme は `Test/Project3/partitions.csv`（FATFS領域 約9.9MB）を使って書き込む
 3. ブラウザで `http://192.168.1.225/` を開く
 
 ### 動作
@@ -111,7 +122,10 @@ TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・�
 - SFTPで `/index.html` を上書きアップロードすれば、Webの表示内容を差し替えられる
 - LED: SFTPクライアント接続中も緑点滅
 
-## Project4 - ネットワーク音楽プレーヤー（PCM5102A / I2S）
+</details>
+
+<details>
+<summary><h2>Project4 - ネットワーク音楽プレーヤー（PCM5102A / I2S）</h2></summary>
 
 Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インターネット上のMP3をHTTP/HTTPSで取得し、PCM5102A DACでステレオ再生する。再生リスト（URL一覧）はFATFSの `/playlist.txt` で、SFTPで差し替えられる。
 
@@ -131,7 +145,7 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 ### セットアップ
 
 1. `Test/Project4/config.example.h` を `Test/Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
-2. Arduino IDE は Project3 と同じ設定（ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / `partitions.csv`）で書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にし、`partitions.csv` を使って書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
 3. SFTPで `/playlist.txt` を編集してアップロードする（初回起動時に雛形を自動作成）
 4. `http://192.168.1.226/` で再生状態の確認・操作ができる
 
@@ -176,7 +190,10 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 - FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
 - LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ
 
-## Project5 - Wi-Fiスピーカー（PCM5102A / I2S）
+</details>
+
+<details>
+<summary><h2>Project5 - Wi-Fiスピーカー（PCM5102A / I2S）</h2></summary>
 
 PCの再生音をWi-Fi（TCP）で受け取り、PCM5102A DACで鳴らす。ESP32-S3はBluetooth Classic（A2DP）に対応していないため、BluetoothではなくWi-Fiを使う。
 
@@ -194,7 +211,7 @@ PCの再生音をWi-Fi（TCP）で受け取り、PCM5102A DACで鳴らす。ESP3
 ### セットアップ
 
 1. `Test/Project5/config.example.h` を `Test/Project5/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.227）
-2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI にして書き込む
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にして書き込む
 
 ### PCの音を鳴らす（Windows）
 
@@ -226,7 +243,10 @@ powershell -ExecutionPolicy Bypass -File Test\Project5\send-audio.ps1 -HostName 
 | 音声の送信元が接続中 | 緑点滅 |
 | エラー（初期化失敗、IP設定失敗、WiFi接続タイムアウト） | オレンジ点滅 |
 
-## Project6 - ネットワーク音楽プレーヤー（NAS対応・スイッチ割り込み版）
+</details>
+
+<details>
+<summary><h2>Project6 - ネットワーク音楽プレーヤー（NAS対応・スイッチ割り込み版）</h2></summary>
 
 Project4 から派生。NASの共有フォルダ（SMB2/3）またはHTTP/HTTPSのMP3を、PCM5102A DACでステレオ再生する。フォルダー単位の操作ができ、操作スイッチは割り込みで処理する。
 
@@ -261,7 +281,7 @@ Project4 から派生。NASの共有フォルダ（SMB2/3）またはHTTP/HTTPS�
 ### セットアップ
 
 1. `Test/Project6/config.example.h` を `Test/Project6/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.228）
-2. Arduino IDE で ESP32S3 Dev Module / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」にして書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）。外部ライブラリのインストールは不要
+2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にし、Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」を選んで書き込む（既定の1.2MBでは入らない。領域の割り当ては `partitions.csv` が使われる）。外部ライブラリのインストールは不要
 3. SFTP（ポート22）で `/nas.txt`（NASを使う場合）または `/playlist.txt` を編集してアップロードする
 4. `http://<プレーヤーのIP>/` で操作する
 
@@ -294,25 +314,6 @@ PASSWORD=your_password
 - `.` `@` `#` `$` で始まる名前（隠しファイル、`@eaDir`、`#recycle` など）は除く
 - 起動時、`nas.txt` の更新時、Webの「再読み込み」で列挙して先頭から再生する。ほかに約10分ごとに曲の切れ目で列挙し直し、続きから再生する
 - 音量は0〜100（初期値60）
-
-#### 曲一覧の保存（Project7、/nasPlayList.txt）
-
-NASを列挙した結果を FATFS の `/nasPlayList.txt` に保存する。
-
-- 起動時（スリープからの復帰を含む）は、画面の1行目と最終行を表示し、中央にスプラッシュ画面（青い枠の中はアルミのヘアライン仕上げ風の背景で、黒の `TRIO` と `Stereo Integrated Amplifier` のロゴ、`Connecting WiFi...` / `Making track list...`）を出す。その間にNASを列挙して一覧を作り、終わるとスプラッシュ画面を消して再生を始める。その後は約10分ごとに曲の切れ目で列挙し直す
-- 一覧は外部RAM（PSRAM）に置く。一覧を作るたびに、内部RAMの残りをシリアルに `Internal RAM: free ...` と出す
-- 曲ごとに「共有内のパスと更新日時」のハッシュ値を内部RAMの表に持ち、列挙し直した結果と比べる。追加・更新・削除があったときだけファイルを書き換える（書き換えるのは曲の切れ目）。件数はシリアルに `NAS list saved: ... (added, updated, removed)` と出る
-- NASの変更は、列挙し直すまで反映されない。削除された曲は再生に失敗して次の曲に進む。すぐに反映するときは Web画面の「再読み込み」を押す
-- ファイルが無い・壊れている・`nas.txt` の `SERVER` / `SHARE` / `FOLDER` が変わった場合は、新しく作る。SFTPで削除すると、次の起動で作り直す
-
-1行が1曲で、項目はタブ区切り（先頭に `Source=`（設定）と `Count=`（曲数）の行がある）。
-
-| 項目 | 内容 |
-|---|---|
-| ハッシュ値 | パスと更新日時から計算した値（FNV-1a、16進8桁） |
-| 更新日時 | UNIX時間（秒） |
-| サイズ | バイト |
-| パス | 共有内のパス（UTF-8） |
 
 ### フォルダー操作
 
@@ -369,3 +370,5 @@ NASを列挙した結果を FATFS の `/nasPlayList.txt` に保存する。
 ### ライブラリ
 
 SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Test/Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
+
+</details>
