@@ -345,7 +345,14 @@ static void collectScreenData(ScreenData& d) {
   batterySampleGraph();
   d.vsysCv = d.mode == MODE_BATTERY ? (vsysMv + 5) / 10 : 0;
   d.batteryNowCv = d.mode == MODE_BATTERY ? (batteryNowMv + 5) / 10 : 0;
-  if (d.mode == MODE_BATTERY) d.title = "DIAG BAT";  // 1行目の左上は、曲名の代わりに画面の名前
+  if (d.mode == MODE_BATTERY) {
+    d.title = "DIAG BAT";  // 1行目の左上は、曲名の代わりに画面の名前
+    // 右上は、時刻の代わりに起動してからの経過時間（hh:mm:ss）
+    const unsigned long sec = millis() / 1000;
+    char elapsed[12];
+    snprintf(elapsed, sizeof(elapsed), "%02lu:%02lu:%02lu", sec / 3600 % 100, sec / 60 % 60, sec % 60);
+    d.clock = elapsed;
+  }
   d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
   d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
@@ -660,11 +667,13 @@ static void drawClockFace(const ScreenData& d) {
   canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
 }
 
-// 1行目の右端に置く小さい HH:MM（診断画面と同じ等幅フォント。時刻が合うまでは --:--）
-static const int SMALL_CLOCK_WIDTH = 5 * 15;  // 1文字の幅は15px
+// 1行目の右端に置く小さい HH:MM（診断画面と同じ等幅フォント。時刻が合うまでは --:--）。
+// バッテリー診断画面では、経過時間の hh:mm:ss を同じ場所に置く
+static const int SMALL_CLOCK_CHAR_WIDTH = 15;
+static int smallClockWidth(const String& clock) { return (clock.length() == 8 ? 8 : 5) * SMALL_CLOCK_CHAR_WIDTH; }
 
 static void drawSmallClock(const String& clock, int x, int y) {
-  diagFont.draw(canvas, clock.length() == 5 ? clock : String("--:--"), x, y, SEGMENT_ON);
+  diagFont.draw(canvas, clock.length() == 5 || clock.length() == 8 ? clock : String("--:--"), x, y, SEGMENT_ON);
 }
 
 // ---------- バッテリー診断画面（1行目と最終行は通常の表示と同じ） ----------
@@ -888,9 +897,9 @@ static void drawScreen(const ScreenData& d) {
   else drawSpectrum(d);
 
   // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
-  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? SMALL_CLOCK_WIDTH + 16 : 0;
+  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? smallClockWidth(d.clock) + 16 : 0;
   titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
-  if (clockWidth) drawSmallClock(d.clock, right - SMALL_CLOCK_WIDTH, top + 1);
+  if (clockWidth) drawSmallClock(d.clock, right - smallClockWidth(d.clock), top + 1);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
