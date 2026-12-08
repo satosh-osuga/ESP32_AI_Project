@@ -11,7 +11,7 @@
 
 const int SPECTRUM_FFT_SIZE = 1024;
 const int SPECTRUM_BANDS = 12;
-const int SPECTRUM_WIDE_BANDS = 32;  // スクリーンセーバー用（左右をまとめて分ける）
+const int SPECTRUM_ARC_BANDS = 8;    // スクリーンセーバー用（左右をまとめて分ける）
 const float SPECTRUM_MIN_HZ = 60.0f;
 const float SPECTRUM_MAX_HZ = 16000.0f;
 const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端
@@ -150,13 +150,13 @@ bool spectrumCompute(float* levels) {
   return true;
 }
 
-// 左右を平均した波形の、各帯域の大きさ（0〜1）を levels（SPECTRUM_WIDE_BANDS個。低音から順）に入れる。
+// 左右を平均した波形の、各帯域の大きさ（0〜1）を levels（SPECTRUM_ARC_BANDS個。低音から順）に入れる。
 // FFTは1回で済む。前回の呼び出しから新しい波形が無ければ false
-bool spectrumComputeWide(float* levels) {
+bool spectrumComputeArcs(float* levels) {
   uint32_t rate;
   if (!spectrumTakeWave(rate)) return false;
   for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) spectrumCopy[0][i] = (spectrumCopy[0][i] + spectrumCopy[1][i]) / 2;
-  spectrumAnalyze(spectrumCopy[0], rate, levels, SPECTRUM_WIDE_BANDS);
+  spectrumAnalyze(spectrumCopy[0], rate, levels, SPECTRUM_ARC_BANDS);
   return true;
 }
 
