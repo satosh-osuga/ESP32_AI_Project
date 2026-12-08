@@ -5,7 +5,7 @@
 
 // T-Display-S3 AMOLED（RM67162、QSPI）に表示する。ライブラリは GFX Library for Arduino。
 // 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
-// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムを表示する（一時停止・停止中は中央に PAUSED）。
+// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムを表示する（一時停止・停止中は弧の内側に PAUSED）。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
 // 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
 // （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
@@ -517,7 +517,6 @@ const int SAVER_OUTSIDE = 2047;             // 表の角度：弧の範囲外（
 const unsigned long SAVER_PEAK_HOLD_MS = 600;    // 最高点を残す時間
 const unsigned long SAVER_HUE_CYCLE_MS = 60000;  // 色相が1周する時間
 const int SAVER_HUE_STEPS = 180;                 // 1周を分ける数（色を描き替える回数）
-const int SAVER_PAUSED_SCALE = 2;                // 「PAUSED」の拡大率
 static const uint16_t SAVER_PAUSED_COLOR = RGB565(112, 112, 112);  // 「PAUSED」の色（濃いめのグレー）
 
 // 表の1画素。下位17ビット：画面上の位置（y * 幅 + x）、次の4ビット：濃さ（1〜15）、上位11ビット：角度（0〜SAVER_STEPS）
@@ -669,14 +668,13 @@ static void saverDot(float cx, float cy, float r, uint16_t color) {
   }
 }
 
-// 弧に重ねる文字：中央の「PAUSED」と、下端の音量・明るさ。
+// 文字の表示：弧の内側の「PAUSED」と、下端に重ねる音量・明るさ。
 // 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
 static void drawSaverText(const ScreenData& d) {
-  if (d.saverPaused) {  // 大きな文字は、36pxのフォントを拡大して描く
+  if (d.saverPaused) {  // 楕円の中心（一番内側の弧の中）に置く。このフォントの大文字は、中心が上端から15px
     const String text = "PAUSED";
-    popupFont.drawScaled(canvas, text, (DISPLAY_WIDTH - popupFont.width(text) * SAVER_PAUSED_SCALE) / 2 + d.shiftX,
-                         (DISPLAY_HEIGHT - popupFont.height() * SAVER_PAUSED_SCALE) / 2 + 4 * SAVER_PAUSED_SCALE + d.shiftY,
-                         SAVER_PAUSED_COLOR, SAVER_PAUSED_SCALE);
+    popupFont.draw(canvas, text, SAVER_CX - popupFont.width(text) / 2 + d.shiftX, SAVER_CY - 15 + d.shiftY,
+                   SAVER_PAUSED_COLOR);
   }
   if (d.overlay) {  // 弧の下のほうと重なるので、帯を黒く塗ってから描く
     const int stripTop = 6 + d.shiftY + STATUS_Y - 4;

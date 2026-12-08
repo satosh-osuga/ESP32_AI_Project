@@ -51,39 +51,6 @@ public:
     forEachPixel(s, x, y, [&](int px, int py, uint8_t alpha) { gfx->drawPixel(px, py, blend(color, alpha)); });
   }
 
-  // (x, y) を左上として1行を scale 倍に拡大して描く（黒の背景に合成）。大きい文字のフォントを持たずに済む。
-  // 濃度を補間してから縁を締めるので、拡大してもぼやけない
-  template <class Gfx>
-  void drawScaled(Gfx* gfx, const String& s, int x, int y, uint16_t color, int scale) const {
-    size_t pos = 0;
-    while (pos < s.length()) {
-      const uint32_t code = nextCode(s, pos);
-      Glyph g;
-      if (code != ' ' && find(code, g)) {
-        const uint8_t* bitmap = data + g.offset;
-        auto at = [&](int col, int row) -> float {
-          if (col < 0 || row < 0 || col >= g.width || row >= g.height) return 0.0f;
-          return pgm_read_byte(bitmap + row * g.width + col);
-        };
-        for (int dy = 0; dy < g.height * scale; dy++) {
-          const float sy = (dy + 0.5f) / scale - 0.5f;
-          const int row = (int)floorf(sy);
-          const float fy = sy - row;
-          for (int dx = 0; dx < g.width * scale; dx++) {
-            const float sx = (dx + 0.5f) / scale - 0.5f;
-            const int col = (int)floorf(sx);
-            const float fx = sx - col;
-            const float a = (at(col, row) * (1 - fx) + at(col + 1, row) * fx) * (1 - fy) +
-                            (at(col, row + 1) * (1 - fx) + at(col + 1, row + 1) * fx) * fy;
-            const int alpha = constrain((int)((a - 128) * scale + 128), 0, 255);
-            if (alpha) gfx->drawPixel(x + g.left * scale + dx, y + (ascent - g.top) * scale + dy, blend(color, alpha));
-          }
-        }
-      }
-      x += advance(code) * scale;
-    }
-  }
-
   // フチ（幅1画素、outline色）を付けて1行を描く。背景が何色でもよい
   template <class Gfx>
   void drawOutlined(Gfx* gfx, const String& s, int x, int y, uint16_t color, uint16_t outline) const {
