@@ -39,10 +39,15 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .info{text-align:center}
 #title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
 #sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
-.meta{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:11px;color:var(--dim)}
+#sub:empty{display:none}
+.meta{margin-top:12px;font-size:11px;color:var(--dim)}
+.meta div{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.meta div+div{margin-top:8px}
 .meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
+/* 狭い幅でも、2行目の長い名前どうしが横に並ぶように詰める */
+@media (max-width:379px){.meta div{gap:6px}.meta span{padding:3px 7px}}
 #err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
-.ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0}
+.ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0 18px}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
 button:hover{filter:brightness(1.35)}
 button:active{transform:scale(.92)}
@@ -54,7 +59,7 @@ button svg{width:24px;height:24px;fill:currentColor}
 .mini svg{width:20px;height:20px}
 #play{width:74px;height:74px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
 #play svg{width:32px;height:32px}
-.vol{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--dim)}
+.vol{display:flex;align-items:center;gap:12px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 .vol svg{width:20px;height:20px;fill:currentColor;flex:none}
 #volv{width:28px;text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:6px;border-radius:99px;background:linear-gradient(90deg,var(--a),var(--b)) 0/var(--p,60%) 100% no-repeat,rgba(255,255,255,.12)}
@@ -69,7 +74,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .fsel{padding:8px;border-bottom:1px solid var(--line)}
 #fsel{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#171a2b;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 #fsel option{background:#171a2b;color:var(--text)}
-#tlist{list-style:none;max-height:152px;overflow-y:auto;position:relative}
+#tlist{list-style:none;margin-top:10px;max-height:152px;overflow-y:auto;position:relative}
 #tlist button{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
 #tlist button:hover{background:var(--card)}
 #tlist button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -123,7 +128,10 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
   <div class="info">
     <div id="title">-</div>
     <div id="sub"></div>
-    <div class="meta"><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span><span id="modeTxt">-</span><span id="dispTxt">-</span></div>
+    <div class="meta">
+      <div><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span></div>
+      <div><span id="modeTxt">-</span><span id="dispTxt">-</span></div>
+    </div>
   </div>
   <div id="err" role="alert"></div>
 
@@ -194,15 +202,12 @@ addEventListener('pointerup', () => dragging = false);
 addEventListener('pointercancel', () => dragging = false);
 $('vol').addEventListener('input', e => { setVolume(e.target.value); api('/api/volume?v=' + e.target.value); });
 
-// パスやURLから曲名とフォルダ名を取り出す
-function splitTrack(url) {
+// パスやURLから曲名を取り出す
+function trackName(url) {
   const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   const isUrl = /^https?:/i.test(url);
-  const parts = (isUrl ? url.split(/[?#]/)[0] : url).split('/').filter(x => x);
-  const part = s => isUrl ? decode(s) : s;
-  const name = part(parts.pop() || '').replace(/\.(mp3|flac|aac|m4a)$/i, '');
-  if (isUrl) return [name, parts[1] || ''];
-  return [name, parts.map(part).join(' / ')];
+  const last = (isUrl ? url.split(/[?#]/)[0] : url).split('/').filter(x => x).pop() || '';
+  return (isUrl ? decode(last) : last).replace(/\.(mp3|flac|aac|m4a)$/i, '');
 }
 
 function uptime(s) {
@@ -327,9 +332,9 @@ function show(d) {
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
 
-  const [name, folder] = p.url ? splitTrack(p.url) : ['曲がありません', 'nas.txt か playlist.txt を設定してください'];
+  const name = p.url ? trackName(p.url) : '曲がありません';
   $('title').textContent = name;
-  $('sub').textContent = folder;
+  $('sub').textContent = p.url ? '' : 'nas.txt か playlist.txt を設定してください';
   document.title = p.url ? name + ' - Music Player' : 'Music Player T-Display S3 AMOLED (NAS)';
 
   $('state').textContent = STATES[p.state] || p.state;
