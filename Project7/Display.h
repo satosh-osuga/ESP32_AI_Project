@@ -40,7 +40,8 @@ enum DisplayMode { MODE_SPECTRUM = 1, MODE_VU = 2, MODE_CLOCK = 3 };
 const int DISPLAY_MODE_COUNT = 3;
 static volatile int displayMode = MODE_SPECTRUM;
 const int MODE_DIAG = 100;                // 診断画面（表示モードの順番には入れず、設定にも保存しない）
-static volatile bool displayDiag = false;  // 診断画面を表示中
+const int MODE_BATTERY = 101;             // バッテリー診断画面（同上）
+static volatile int displayDiag = 0;      // 0:通常の表示、1:診断画面、2:バッテリー診断画面
 
 // VUメーターの文字盤の面の色。{ 上下の端の色, 中央（上寄り）の明るい色 }
 struct MeterFaceStyle {
@@ -137,12 +138,12 @@ void displayCycleBrightness() {
 }
 
 // 診断画面の表示を切り替える
-void displayToggleDiag() { displayDiag = !displayDiag; }
+void displayToggleDiag() { displayDiag = (displayDiag + 1) % 3; }  // 通常 → 診断 → バッテリー診断 → 通常
 
 // 表示モードを次へ（スペクトラム → VUメーター → 時刻 → スペクトラム）。診断画面の表示中は、閉じるだけ
 void displayCycleMode() {
   if (displayDiag) {
-    displayDiag = false;
+    displayDiag = 0;
     return;
   }
   displayMode = displayMode % DISPLAY_MODE_COUNT + 1;
@@ -152,7 +153,7 @@ void displayCycleMode() {
 // 表示モードを指定する（1:スペクトラム、2:VUメーター、3:時刻）。範囲外なら次のモードへ
 void displaySetMode(int mode) {
   if (mode >= 1 && mode <= DISPLAY_MODE_COUNT) {
-    displayDiag = false;
+    displayDiag = 0;
     displayMode = mode;
     displayConfigChanged();
   } else {
@@ -225,12 +226,14 @@ struct ScreenData {
   int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
   uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
   DiagData diag;                // 診断画面の値（診断画面の表示中だけ集める）
+  int vsysCv = 0;               // バッテリー診断画面の VSYS 電圧（0.01V単位）
+  uint32_t historySerial = 0;   // バッテリー診断画面のグラフの更新回数
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
            shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
-           diag == o.diag;
+           diag == o.diag && vsysCv == o.vsysCv && historySerial == o.historySerial;
   }
 };
 
@@ -319,10 +322,13 @@ static void collectScreenData(ScreenData& d) {
   } else {
     d.clock = "";
   }
-  d.mode = displayDiag ? MODE_DIAG : (int)displayMode;
+  const int diagPage = displayDiag;
+  d.mode = diagPage == 1 ? MODE_DIAG : diagPage == 2 ? MODE_BATTERY : (int)displayMode;
   d.diag = DiagData();
   if (d.mode == MODE_DIAG) diagCollect(d.diag);
   d.batteryCv = (batteryMilliVolts() + 5) / 10;
+  d.vsysCv = d.mode == MODE_BATTERY ? (vsysMv + 5) / 10 : 0;
+  d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
   d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
 }
@@ -643,6 +649,43 @@ static void drawSmallClock(const String& clock, int x, int y) {
   diagFont.draw(canvas, clock.length() == 5 ? clock : String("--:--"), x, y, SEGMENT_ON);
 }
 
+// ---------- バッテリー診断画面（1行目と最終行は通常の表示と同じ） ----------
+static void drawBatteryDiag(const ScreenData& d) {
+  const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
+  const uint16_t batColor = RGB565_GREEN, vsysColor = RGB565_ORANGE;
+  diagFont.draw(canvas, "BAT " + String(d.batteryCv / 100.0f, 2) + "V", left, top + 36, batColor);
+  diagFont.draw(canvas, "VSYS " + String(d.vsysCv / 100.0f, 2) + "V", left + 190, top + 36, vsysColor);
+  diagFont.draw(canvas, "60min", right - diagFont.width("60min"), top + 36, RGB565_DARKGREY);
+
+  // グラフ：縦は 3.0〜5.0V（範囲外は端に寄せる）、横は直近1時間で右端が現在
+  const int graphX = left + 44, graphW = right - graphX;
+  const int graphY = top + 74, graphH = top + STATUS_Y - 10 - graphY;
+  const int lowMv = 3000, highMv = 5000;
+  auto yOf = [&](int mv) { return graphY + graphH - (constrain(mv, lowMv, highMv) - lowMv) * graphH / (highMv - lowMv); };
+  for (int mv = lowMv; mv <= highMv; mv += 500) {
+    canvas->drawFastHLine(graphX, yOf(mv), graphW, RGB565(48, 48, 48));
+    if (mv % 1000 == 0) statusFont.draw(canvas, String(mv / 1000) + "V", left, yOf(mv) - statusFont.height() / 2, RGB565_LIGHTGREY);
+  }
+  const int count = batteryHistoryCount;
+  const int first = (batteryHistoryNext - count + BATTERY_HISTORY) % BATTERY_HISTORY;
+  auto plot = [&](const uint16_t* data, uint16_t color) {
+    int px = 0, py = 0;
+    for (int i = 0; i < count; i++) {
+      const int x = graphX + (graphW - 1) * (BATTERY_HISTORY - count + i) / (BATTERY_HISTORY - 1);
+      const int y = yOf(data[(first + i) % BATTERY_HISTORY]);
+      if (i == 0) canvas->fillRect(x - 1, y - 1, 3, 3, color);  // 記録が1つだけでも見えるように
+      else {
+        canvas->drawLine(px, py, x, y, color);
+        canvas->drawLine(px, py + 1, x, y + 1, color);
+      }
+      px = x;
+      py = y;
+    }
+  };
+  plot(vsysHistory, vsysColor);
+  plot(batteryHistory, batColor);
+}
+
 // ---------- 診断画面 ----------
 // 左右の音量の横メーターを書き換えるときに転送する行（表示位置をずらす範囲を含む。偶数にする）
 const int DIAG_METER_ROW_FIRST = 166;
@@ -803,6 +846,7 @@ static void drawScreen(const ScreenData& d) {
   if (d.splash) drawSplash(d);
   else if (d.mode == MODE_CLOCK) drawClockFace(d);
   else if (d.mode == MODE_VU) drawMeters(d);
+  else if (d.mode == MODE_BATTERY) drawBatteryDiag(d);
   else drawSpectrum(d);
 
   // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）

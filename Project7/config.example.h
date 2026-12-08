@@ -81,6 +81,8 @@ const UBaseType_t DISPLAY_TASK_PRIORITY = 1;           // 再生より低くす�
 
 // ========== バッテリー電圧（GPIO4 のADCに1/2に分圧されて入る） ==========
 const int BATTERY_ADC_PIN = 4;
+const int VSYS_ADC_PIN = 2;                            // VSYS を 100kΩ+100kΩ で 1/2 に分圧して入れる（バッテリー診断画面）
+const int VSYS_ADC_SCALE_PERMILLE = 1000;              // VSYS の測定値の補正（1/1000単位）
 const int BATTERY_ADC_SCALE_PERMILLE = 1000;           // 測定値の補正（1/1000単位）。テスターの電圧 ÷ 表示の電圧 × 1000
 const int BATTERY_EMPTY_MV = 3300;                     // この電圧を 0% とする
 const int BATTERY_FULL_MV = 4200;                      // この電圧を 100% とする

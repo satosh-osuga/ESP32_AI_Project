@@ -12,12 +12,28 @@
 
 static int batteryMv = 0;                   // 平滑化した電圧（mV）。0 は未測定
 static unsigned long batteryMeasuredMs = 0;  // 最後に測った時刻
+static int vsysMv = 0;                      // VSYS の電圧（mV）
+
+// バッテリー診断画面のグラフ用の記録。測るたびに追加し、古いものから捨てる（起動してからの分だけ）
+static const int BATTERY_HISTORY = 360;      // 10秒間隔で1時間分
+static uint16_t batteryHistory[BATTERY_HISTORY];
+static uint16_t vsysHistory[BATTERY_HISTORY];
+static int batteryHistoryNext = 0;           // 次に書く位置
+static int batteryHistoryCount = 0;          // 記録した数
+static uint32_t batteryHistorySerial = 0;    // 追加するたびに増える（画面の描き直しの判定用）
 
 // ADC を何回か読んで平均し、分圧を戻して、個体差を補正した電圧（mV）を返す
 static int batteryReadMv() {
   uint32_t sum = 0;
   for (int i = 0; i < BATTERY_SAMPLES; i++) sum += analogReadMilliVolts(BATTERY_ADC_PIN);
   return (int)(sum / BATTERY_SAMPLES) * 2 * BATTERY_ADC_SCALE_PERMILLE / 1000;
+}
+
+// VSYS の電圧（mV）。給電元の切り替わりがすぐ分かるように、平滑化しない
+static int vsysReadMv() {
+  uint32_t sum = 0;
+  for (int i = 0; i < BATTERY_SAMPLES; i++) sum += analogReadMilliVolts(VSYS_ADC_PIN);
+  return (int)(sum / BATTERY_SAMPLES) * 2 * VSYS_ADC_SCALE_PERMILLE / 1000;
 }
 
 // 一定間隔で測り直し、電圧を平滑化して返す（急な変化を抑える）。単位は mV
@@ -28,6 +44,12 @@ static int batteryMilliVolts() {
   if (batteryMv == 0) Serial.printf("Battery: %d mV\n", mv);
   batteryMv = batteryMv == 0 ? mv : (batteryMv * 7 + mv) / 8;
   if (batteryMv == 0) batteryMv = 1;  // 測定済みの印（0 は未測定）
+  vsysMv = vsysReadMv();
+  batteryHistory[batteryHistoryNext] = (uint16_t)batteryMv;
+  vsysHistory[batteryHistoryNext] = (uint16_t)vsysMv;
+  batteryHistoryNext = (batteryHistoryNext + 1) % BATTERY_HISTORY;
+  if (batteryHistoryCount < BATTERY_HISTORY) batteryHistoryCount++;
+  batteryHistorySerial++;
   return batteryMv;
 }
 

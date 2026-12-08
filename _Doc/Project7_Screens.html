@@ -81,9 +81,13 @@ figure a{display:block;cursor:zoom-in}
 <text class="small" x="380" y="252">GPIO13 短押し（または Web 画面）で順に切り替え</text>
 <rect class="state" x="40" y="370" width="190" height="60" rx="10"/>
 <text x="135" y="406">診断画面</text>
-<polyline class="line" points="135,262 135,368" marker-start="url(#as)" marker-end="url(#ae)"/>
-<text class="small" x="250" y="306">GPIO13＋14 同時押しで開閉</text>
-<text class="small" x="246" y="330">（GPIO13 短押しでも閉じる）</text>
+<polyline class="line" points="135,262 135,368" marker-end="url(#ae)"/>
+<rect class="state" x="40" y="470" width="190" height="60" rx="10"/>
+<text x="135" y="506">バッテリー診断</text>
+<polyline class="line" points="135,430 135,468" marker-end="url(#ae)"/>
+<polyline class="line" points="40,500 10,500 10,200 18,200" marker-end="url(#ae)"/>
+<text class="small" x="250" y="306">GPIO13＋14 同時押しで順に</text>
+<text class="small" x="246" y="330">（GPIO13 短押しで閉じる）</text>
 <rect class="state" x="525" y="330" width="190" height="60" rx="10"/>
 <text x="620" y="366">「Sleep」表示</text>
 <polyline class="line" points="620,262 620,328" marker-end="url(#ae)"/>
@@ -137,8 +141,11 @@ figure a{display:block;cursor:zoom-in}
 </div>
 
 <h2 id="diag">診断画面</h2>
-<p>画面モード切替スイッチ（GPIO13）と画面輝度切替スイッチ（GPIO14）を同時に押すと表示します。もう一度同時に押すか、GPIO13 を短く押すと元の表示に戻ります。表示モードの順番には入らず、設定にも保存しません。この2つのスイッチは、同時押しと区別するため、離したときに動作します。</p>
+<p>画面モード切替スイッチ（GPIO13）と画面輝度切替スイッチ（GPIO14）を同時に押すたびに、通常の表示 → 診断画面 → バッテリー診断画面 → 通常の表示 の順に切り替わります。GPIO13 を短く押すと元の表示に戻ります。表示モードの順番には入らず、設定にも保存しません。この2つのスイッチは、同時押しと区別するため、離したときに動作します。</p>
 <figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" alt="診断画面"></a><figcaption>診断画面（日付と時刻、各コアの負荷、バッテリー、起動の理由、WiFi の電波強度、ビットレート、サンプリング周波数、FATFS の使用量と全容量、左右の音量の横メーター。白いブロックは最高点。文字は等幅フォント）</figcaption></figure>
+
+<h3>バッテリー診断画面</h3>
+<p>1行目と最終行は通常の表示と同じです。中央に電池の電圧（BAT、緑）と VSYS の電圧（オレンジ）の数値と、直近60分の変化のグラフ（縦は 3.0～5.0 V、右端が現在）を表示します。VSYS の測定には分圧回路が必要です（<a href="Project7_Wiring.html">配線図</a>）。</p>
 
 <h2 id="battery">Project7 のバッテリー残量表示</h2>
 <p>画面の最終行に、<code>BAT: 52% □■■■</code> の形式で残量と4段階のブロックを表示します。ブロックは右側から点灯します。</p>

@@ -59,6 +59,14 @@ th, td { border: 1px solid #bbb; padding: 4px 12px; text-align: left; }
 <tr><td>SW7 画面輝度</td><td>GPIO14</td><td><span class="pin">左9</span></td></tr>
 </table>
 <p>配線は GPIO → スイッチ → GND です。内蔵プルアップを使い、押すと LOW になります。GPIO13 はスリープからの復帰（RTC 対応のピン）にも使います。</p>
+<h2>VSYS 電圧の測定（バッテリー診断画面）</h2>
+<table>
+<tr><th>接続</th><th>本体のピン</th></tr>
+<tr><td>VSYS → 100 kΩ → GPIO2</td><td>VSYS（<span class="pin">左12または13</span>）、GPIO2（<span class="pin">左3</span>）</td></tr>
+<tr><td>GPIO2 → 100 kΩ → GND</td><td>GND（<span class="pin">左11</span>など）</td></tr>
+<tr><td>GPIO2 → 0.1 μF → GND（推奨）</td><td>値を安定させる</td></tr>
+</table>
+<p>VSYS は USB 給電で約 5V になります。GPIO2 には直接接続せず、必ず分圧してください。</p>
 <h2>基板内蔵の部品（配線不要）</h2>
 <ul>
 <li>GPIO21: 本体のボタン（再生/一時停止）</li>
