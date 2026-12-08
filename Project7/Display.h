@@ -5,7 +5,7 @@
 
 // T-Display-S3 AMOLED（RM67162、QSPI）に表示する。ライブラリは GFX Library for Arduino。
 // 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
-// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムだけを表示する。
+// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムを表示する（一時停止・停止中は中央に PAUSED）。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
 // 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
 // （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
@@ -152,6 +152,12 @@ void displayUserActivity() {
 
 bool displaySaverShowing() { return displayAutoSaver; }
 
+// 音量と明るさの操作で呼ぶ：自動表示中はスクリーンセーバーを閉じず、減光だけを解除する
+void displayAdjustActivity() {
+  if (displayAutoSaver) displayWake();
+  else displayUserActivity();
+}
+
 // 明るさの段階を1つ上げる（最大の次は最小に戻る）
 void displayCycleBrightness() {
   displayLevel = displayLevel % DISPLAY_LEVEL_COUNT + 1;
@@ -250,12 +256,15 @@ struct ScreenData {
   int vsysCv = 0;               // バッテリー診断画面の VSYS 電圧（0.01V単位）
   int batteryNowCv = 0;         // バッテリー診断画面の電池の電圧（0.01V単位。平滑化なし）
   uint32_t historySerial = 0;   // バッテリー診断画面のグラフの更新回数
+  uint32_t trackSerial = 0;     // 曲が変わった回数
+  bool saverPaused = false;     // スクリーンセーバーに「PAUSED」を出す
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
            shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
-           diag == o.diag && vsysCv == o.vsysCv && batteryNowCv == o.batteryNowCv && historySerial == o.historySerial;
+           diag == o.diag && vsysCv == o.vsysCv && batteryNowCv == o.batteryNowCv && historySerial == o.historySerial &&
+           trackSerial == o.trackSerial && saverPaused == o.saverPaused;
   }
 };
 
@@ -308,6 +317,13 @@ static void collectScreenData(ScreenData& d) {
     xSemaphoreTake(playerMutex, portMAX_DELAY);
     url = currentUrl;
     xSemaphoreGive(playerMutex);
+    static String lastUrl;
+    static uint32_t trackSerial = 0;
+    if (url != lastUrl) {
+      lastUrl = url;
+      trackSerial++;
+    }
+    d.trackSerial = trackSerial;
     if (url.length()) d.title = trackTitle(url);
     else d.title = "No track";
   }
@@ -390,6 +406,7 @@ static void collectScreenData(ScreenData& d) {
   d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
   if (updateAutoSaver(diagPage != 0 || d.splash)) d.mode = MODE_SAVER;
+  d.saverPaused = d.mode == MODE_SAVER && (playerPaused || d.state == PLAYER_IDLE);  // 曲のつなぎ目では出さない
 }
 
 const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
@@ -454,10 +471,35 @@ static void drawSpectrum(const ScreenData& d) {
   }
 }
 
+// ---------- 最終行の音量・明るさの表示 ----------
+static void drawOverlay(const ScreenData& d) {
+  const int left = 8 + d.shiftX;
+  const int right = DISPLAY_WIDTH - 12 + d.shiftX;
+  const int top = 6 + d.shiftY;
+  const int barX = left + 100;
+  const int barW = right - barX;
+  if (d.overlay == 1) {
+    statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
+    canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.value / 100, 8, RGB565_CYAN);
+  } else {
+    // 明るさ：段階の数だけ枠を並べ、現在の段階まで塗る
+    statusFont.draw(canvas, "LIGHT " + String(d.value) + "/" + String(DISPLAY_LEVEL_COUNT), left, top + STATUS_Y,
+                    RGB565_WHITE);
+    const int gap = 6;
+    const int segW = (barW - gap * (DISPLAY_LEVEL_COUNT - 1)) / DISPLAY_LEVEL_COUNT;
+    for (int i = 0; i < DISPLAY_LEVEL_COUNT; i++) {
+      int x = barX + i * (segW + gap);
+      if (i < d.value) canvas->fillRect(x, top + STATUS_Y + 1, segW, 12, RGB565_CYAN);
+      else canvas->drawRect(x, top + STATUS_Y + 1, segW, 12, RGB565_DARKGREY);
+    }
+  }
+}
+
 // ---------- スクリーンセーバー ----------
 // 全画面の、同心の楕円の弧（外側が低音、内側が高音）。音の大きさに応じて、左下から時計回りに伸びる（最大270度、下側は開く）。
 // 色は、弧の根元から先へ向かう虹色で、根元の色相は弧ごとに乱数で決め、さらに時間とともに回す。
-// 焼き付きを避けるため、背景の線は置かない（無音の間は真っ黒）。
+// 焼き付きを避けるため、背景の線は置かない（再生中の無音の間は真っ黒）。
 // 弧に含まれる画素は起動時に表（PSRAM）にしておき、描くときは表の順に、点灯する色か黒を書き込む
 const int SAVER_CX = DISPLAY_WIDTH / 2;
 const int SAVER_CY = 138;                   // 中心の高さ（下側が開くので、画面の中央より下げる）
@@ -475,6 +517,8 @@ const int SAVER_OUTSIDE = 2047;             // 表の角度：弧の範囲外（
 const unsigned long SAVER_PEAK_HOLD_MS = 600;    // 最高点を残す時間
 const unsigned long SAVER_HUE_CYCLE_MS = 60000;  // 色相が1周する時間
 const int SAVER_HUE_STEPS = 180;                 // 1周を分ける数（色を描き替える回数）
+const int SAVER_PAUSED_SCALE = 2;                // 「PAUSED」の拡大率
+static const uint16_t SAVER_PAUSED_COLOR = RGB565(112, 112, 112);  // 「PAUSED」の色（濃いめのグレー）
 
 // 表の1画素。下位17ビット：画面上の位置（y * 幅 + x）、次の4ビット：濃さ（1〜15）、上位11ビット：角度（0〜SAVER_STEPS）
 static uint32_t* saverTable = nullptr;
@@ -535,7 +579,7 @@ static int saverRingPixels(int ring, uint32_t* table) {
   return count;
 }
 
-// 弧の根元の色相を選び直す（セーバーの表示を始めるたびに呼ぶ）
+// 弧の根元の色相を選び直す（セーバーの表示を始めるときと、曲が変わったときに呼ぶ）
 static void saverPickColors() {
   for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverBase[i] = esp_random() % SAVER_HUE_STEPS;
 }
@@ -625,11 +669,30 @@ static void saverDot(float cx, float cy, float r, uint16_t color) {
   }
 }
 
+// 弧に重ねる文字：中央の「PAUSED」と、下端の音量・明るさ。
+// 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
+static void drawSaverText(const ScreenData& d) {
+  if (d.saverPaused) {  // 大きな文字は、36pxのフォントを拡大して描く
+    const String text = "PAUSED";
+    popupFont.drawScaled(canvas, text, (DISPLAY_WIDTH - popupFont.width(text) * SAVER_PAUSED_SCALE) / 2 + d.shiftX,
+                         (DISPLAY_HEIGHT - popupFont.height() * SAVER_PAUSED_SCALE) / 2 + 4 * SAVER_PAUSED_SCALE + d.shiftY,
+                         SAVER_PAUSED_COLOR, SAVER_PAUSED_SCALE);
+  }
+  if (d.overlay) {  // 弧の下のほうと重なるので、帯を黒く塗ってから描く
+    const int stripTop = 6 + d.shiftY + STATUS_Y - 4;
+    canvas->fillRect(0, stripTop, DISPLAY_WIDTH, DISPLAY_HEIGHT - stripTop, RGB565_BLACK);
+    drawOverlay(d);
+  }
+}
+
 // 描いて、パネルへ転送が必要な最初の行を返す（前回と今回の弧の上端の高いほう。偶数）。
 // その行より上は、前回も今回も黒のまま
 static int drawSaver(const ScreenData& d) {
   static int lastTop = 0;
-  if (!saverTable) return DISPLAY_HEIGHT;
+  if (!saverTable) {
+    drawSaverText(d);
+    return DISPLAY_HEIGHT;
+  }
   uint16_t* pixels = canvasPixels() + d.shiftY * DISPLAY_WIDTH + d.shiftX;
   const int degrees = 360 / SAVER_HUE_STEPS;  // 色の表の1つ分の色相
   // 角度（0〜SAVER_STEPS）に掛けて10ビット右にずらすと、色相の番号の増分になる
@@ -673,6 +736,7 @@ static int drawSaver(const ScreenData& d) {
     }
   }
 
+  drawSaverText(d);
   const int first = max(0, min(top, lastTop)) & ~1;
   lastTop = top;
   return first;
@@ -1168,7 +1232,7 @@ static void drawScreen(const ScreenData& d) {
     drawDiag(d);
     return;
   }
-  if (!d.splash && d.mode == MODE_SAVER) {  // 1行目と最終行は出さない
+  if (!d.splash && d.mode == MODE_SAVER) {  // 1行目と最終行は出さない（音量・明るさの調整中は重ねる）
     drawSaver(d);
     return;
   }
@@ -1186,24 +1250,7 @@ static void drawScreen(const ScreenData& d) {
 
   // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
   if (d.overlay) {
-    const int barX = left + 100;
-    const int barW = right - barX;
-    if (d.overlay == 1) {
-      statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
-      canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
-      canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.value / 100, 8, RGB565_CYAN);
-    } else {
-      // 明るさ：段階の数だけ枠を並べ、現在の段階まで塗る
-      statusFont.draw(canvas, "LIGHT " + String(d.value) + "/" + String(DISPLAY_LEVEL_COUNT), left, top + STATUS_Y,
-                      RGB565_WHITE);
-      const int gap = 6;
-      const int segW = (barW - gap * (DISPLAY_LEVEL_COUNT - 1)) / DISPLAY_LEVEL_COUNT;
-      for (int i = 0; i < DISPLAY_LEVEL_COUNT; i++) {
-        int x = barX + i * (segW + gap);
-        if (i < d.value) canvas->fillRect(x, top + STATUS_Y + 1, segW, 12, RGB565_CYAN);
-        else canvas->drawRect(x, top + STATUS_Y + 1, segW, 12, RGB565_DARKGREY);
-      }
-    }
+    drawOverlay(d);
     return;
   }
   const char* state = "STOPPED";
@@ -1372,7 +1419,8 @@ static void displayTask(void*) {
                       d.mode != shown.mode, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
       }
       first = false;
-      if (d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash)) saverPickColors();
+      const bool saverStarts = d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash);
+      if (saverStarts || d.trackSerial != shown.trackSerial) saverPickColors();
       shown = d;
       drawScreen(shown);
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);

@@ -5,7 +5,8 @@
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・
 // 画面モード（長押しでスリープ）・画面輝度（画面モードとの同時押しで診断画面）
-// 自動表示のスクリーンセーバー中に押すと、解除だけを行う（画面モードの長押しスリープは効く）
+// 自動表示のスクリーンセーバー中は、音量と画面輝度は閉じずに操作でき、ほかのボタンは解除だけを行う
+// （画面モードの長押しスリープと、画面輝度との同時押しは効く）
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
@@ -26,7 +27,7 @@ struct Button {
   bool longPress;              // 短押し（離したとき）と長押し（押し続けて SW_LONG_PRESS_MS 後）を区別するボタンか
   bool longFired;              // 今の押下で長押しの処理を済ませたか
   unsigned long pressStartMs;  // 押し始めた時刻
-  bool wakeOnly;               // 今の押下はスクリーンセーバーの解除だけ（画面モードと画面輝度で使う）
+  bool wakeOnly;               // 今の押下はスクリーンセーバーの解除だけ（画面モードで使う）
 };
 
 const unsigned long SW_LONG_PRESS_MS = 700;  // 長押しとみなす時間
@@ -53,9 +54,15 @@ static void IRAM_ATTR buttonIsr(void* arg) {
   portYIELD_FROM_ISR(woken);
 }
 
+// 自動表示のスクリーンセーバーを閉じずに操作できるボタン
+static bool keepsSaver(uint8_t pin) {
+  return pin == SW_VOL_DOWN_PIN || pin == SW_VOL_UP_PIN || pin == SW_BRIGHTNESS_PIN;
+}
+
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
-  displayUserActivity();
+  if (keepsSaver(pin)) displayAdjustActivity();
+  else displayUserActivity();
   if (pin == SW_MODE_PIN) {  // 短押し
     displayCycleMode();
     Serial.printf("SW: display mode %d\n", (int)displayMode);
@@ -95,7 +102,7 @@ static void updateChordButton(Button& b, bool level, unsigned long now) {
   }
   b.pressStartMs = now;
   b.longFired = false;
-  b.wakeOnly = displaySaverShowing();
+  b.wakeOnly = b.pin == SW_MODE_PIN && displaySaverShowing();
   if (b.wakeOnly) {
     displayUserActivity();
     Serial.println("SW: screen saver off");
@@ -105,7 +112,6 @@ static void updateChordButton(Button& b, bool level, unsigned long now) {
     if (other.pin != otherPin || !other.pressed) continue;
     b.longFired = true;
     other.longFired = true;
-    if (b.wakeOnly || other.wakeOnly) continue;  // 解除に使った押下では、診断画面にしない
     displayUserActivity();
     displayToggleDiag();
     Serial.println("SW: diagnostics");
@@ -126,8 +132,7 @@ static void updateButton(Button& b, unsigned long now) {
       }
       if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
-        if (displaySaverShowing()) {  // 解除だけ（連続入力もしない）
-          b.repeat = false;
+        if (displaySaverShowing() && !keepsSaver(b.pin)) {  // 解除だけ
           displayUserActivity();
           Serial.println("SW: screen saver off");
         } else {

@@ -220,7 +220,7 @@ void handleDisplayMode() {
   sendStatus();
 }
 void handleVolume() {
-  displayUserActivity();
+  displayAdjustActivity();  // 自動表示のスクリーンセーバーは閉じない
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
   sendStatus();
 }
