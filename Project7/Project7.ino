@@ -207,6 +207,12 @@ void handleTrack() {
   if (server.hasArg("i")) playerSelectTrack(server.arg("i").toInt());
   sendStatus();
 }
+// "/api/seek?ms=N&t=ID" : 再生中の曲（状態の track_id が ID）の N ミリ秒の位置へ移る
+void handleSeek() {
+  displayUserActivity();
+  if (server.hasArg("ms") && server.hasArg("t")) playerSeek(server.arg("ms").toInt(), strtoul(server.arg("t").c_str(), nullptr, 10));
+  sendStatus();
+}
 // "/api/mode" : 再生モードを次へ、"/api/mode?v=0-3" : 指定（0:通常 1:フォルダーリピート 2:フォルダーランダム 3:1曲リピート）
 void handleMode() {
   displayUserActivity();
@@ -283,6 +289,7 @@ void startWebServer() {
   onControl("/api/prevfolder", handlePrevFolder);
   onControl("/api/nextfolder", handleNextFolder);
   onControl("/api/volume", handleVolume);
+  onControl("/api/seek", handleSeek);
   server.onNotFound(handleNotFound);
   server.begin();
   serverStarted = true;

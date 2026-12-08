@@ -113,6 +113,7 @@ static void audioOutTask(void*) {
     if (pcmFlushRequest) {
       pcmTail.store(pcmHead.load());
       pcmFlushRequest = false;
+      feeding = false;  // 捨てた後は、途切れと数えずに、少したまってから出す
     }
     const uint32_t used = audioOutUsed();
     if (used == 0 || playerPaused) {  // 何も送らなければ、DMAは無音になる

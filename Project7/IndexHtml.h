@@ -59,7 +59,14 @@ button svg{width:24px;height:24px;fill:currentColor}
 .mini svg{width:20px;height:20px}
 #play{width:74px;height:74px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
 #play svg{width:32px;height:32px}
-.vol{display:flex;align-items:center;gap:12px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+.seek{display:flex;align-items:center;gap:12px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.seek span{flex:none;min-width:34px;text-align:center}
+.seek input{min-width:0}
+/* シークできない曲は、位置の表示だけにする（つまみを隠す） */
+input#seek:disabled{opacity:.55}
+input#seek:disabled::-webkit-slider-thumb{visibility:hidden}
+input#seek:disabled::-moz-range-thumb{visibility:hidden}
+.vol{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:12px;color:var(--dim)}
 .vol svg{width:20px;height:20px;fill:currentColor;flex:none}
 #volv{width:28px;text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:6px;border-radius:99px;background:linear-gradient(90deg,var(--a),var(--b)) 0/var(--p,60%) 100% no-repeat,rgba(255,255,255,.12)}
@@ -145,6 +152,12 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     </div>
   </div>
 
+  <div class="seek">
+    <span id="pos">0:00</span>
+    <input id="seek" type="range" min="0" max="0" value="0" disabled aria-label="再生位置">
+    <span id="dur">-:--</span>
+  </div>
+
   <div class="vol">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
     <input id="vol" type="range" min="0" max="100" aria-label="音量">
@@ -201,6 +214,39 @@ $('vol').addEventListener('pointerdown', () => dragging = true);
 addEventListener('pointerup', () => dragging = false);
 addEventListener('pointercancel', () => dragging = false);
 $('vol').addEventListener('input', e => { setVolume(e.target.value); api('/api/volume?v=' + e.target.value); });
+
+// 再生位置：ドラッグ中は状態の更新でつまみを動かさず、指を離したとき（change）に1回だけ移動する
+let seekDrag = false, seekId = 0, seekDragId = null;
+const clock = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function fillSeek() {
+  const e = $('seek');
+  e.style.setProperty('--p', (+e.max ? e.value / e.max * 100 : 0) + '%');
+}
+function showPosition(p) {
+  seekId = p.track_id;
+  const e = $('seek');
+  e.disabled = !p.seekable;
+  $('dur').textContent = p.dur_ms ? clock(p.dur_ms) : '-:--';
+  if (seekDrag && p.seekable && p.track_id === seekDragId) return;
+  seekDrag = false;
+  e.max = p.dur_ms;
+  e.value = p.dur_ms ? p.pos_ms : 0;
+  $('pos').textContent = clock(p.pos_ms);
+  fillSeek();
+}
+$('seek').addEventListener('input', e => {
+  if (!seekDrag) { seekDrag = true; seekDragId = seekId; }
+  $('pos').textContent = clock(+e.target.value);
+  fillSeek();
+});
+$('seek').addEventListener('change', e => {
+  const id = seekDrag ? seekDragId : seekId;
+  seekDrag = false;
+  api('/api/seek?ms=' + e.target.value + '&t=' + id);
+});
+// 指を離しても値が変わらず change が来ない場合に備えて、ドラッグ中の扱いを解く
+addEventListener('pointerup', () => setTimeout(() => seekDrag = false, 0));
+addEventListener('pointercancel', () => seekDrag = false);
 
 // パスやURLから曲名を取り出す
 function trackName(url) {
@@ -356,6 +402,7 @@ function show(d) {
   else badge('ok', 'playlist.txt');
   showError(p.error);
 
+  showPosition(p);
   if (!dragging) setVolume(p.volume);
   $('time').textContent = d.time ? d.time.slice(11) : '未同期';
   $('ip').textContent = d.ip;

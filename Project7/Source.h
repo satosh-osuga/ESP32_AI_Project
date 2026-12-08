@@ -17,6 +17,12 @@ public:
   virtual bool ended() = 0;
   // 一時停止中に呼ぶ（接続の維持）
   virtual void idle() {}
+  // ファイル全体のバイト数（0: 不明）
+  virtual uint32_t length() const { return 0; }
+  // 途中の位置から読み直せるか
+  virtual bool seekable() const { return false; }
+  // 読む位置を移す。失敗したら false（元の位置のまま読み続けられる）
+  virtual bool seek(uint32_t offset) { return false; }
 };
 
 #endif  // SOURCE_H

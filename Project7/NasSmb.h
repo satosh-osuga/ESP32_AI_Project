@@ -260,6 +260,23 @@ public:
   }
 
   uint32_t fileSize() const { return (uint32_t)size; }
+  uint32_t length() const override { return size <= UINT32_MAX ? (uint32_t)size : 0; }
+  bool seekable() const override { return true; }
+
+  bool seek(uint32_t pos) override {
+    if (!fh || failed) return false;
+    // 応答待ちの読み出しは、受け取ってから捨てる
+    unsigned long t0 = millis();
+    while (pending && !failed && millis() - t0 < NAS_TIMEOUT_S * 1000UL) {
+      service();
+      delay(2);
+    }
+    if (pending) failed = true;
+    if (failed) return false;
+    offset = min((uint64_t)pos, size);
+    chunkLen = chunkPos = 0;
+    return true;
+  }
 
   int read(uint8_t* dst, size_t max) override {
     service();
