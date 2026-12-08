@@ -456,7 +456,8 @@ static void drawSpectrum(const ScreenData& d) {
 
 // ---------- スクリーンセーバー ----------
 // 全画面の、同心の楕円の弧（外側が低音、内側が高音）。音の大きさに応じて、左下から時計回りに伸びる（最大270度、下側は開く）。
-// 色は弧ごとの虹色で、色相を時間とともに回す。焼き付きを避けるため、背景の線は置かない（無音の間は真っ黒）。
+// 色は、弧の根元から先へ向かう虹色で、根元の色相は弧ごとに乱数で決め、さらに時間とともに回す。
+// 焼き付きを避けるため、背景の線は置かない（無音の間は真っ黒）。
 // 弧に含まれる画素は起動時に表（PSRAM）にしておき、描くときは表の順に、点灯する色か黒を書き込む
 const int SAVER_CX = DISPLAY_WIDTH / 2;
 const int SAVER_CY = 138;                   // 中心の高さ（下側が開くので、画面の中央より下げる）
@@ -464,8 +465,9 @@ const int SAVER_A = 257;                    // 一番外の弧の横の半径
 const int SAVER_B = 130;                    // 同、縦の半径
 const int SAVER_PITCH_X = 19;               // 弧の間隔（横の半径の差）
 const int SAVER_PITCH_Y = 13;               // 同（縦の半径の差）
-const float SAVER_RADIUS = 5.0f;            // 弧の太さの半分（両端の丸の半径）
-const float SAVER_PEAK_RADIUS = 3.0f;       // 最高点の丸の半径
+const float SAVER_RADIUS = 1.75f;           // 弧の太さの半分（両端の丸の半径）
+const float SAVER_PEAK_RADIUS = 2.5f;       // 最高点の丸の半径（線より少し大きくして目立たせる）
+const float SAVER_ERASE_REACH = SAVER_PEAK_RADIUS + 1.0f;  // 表に入れる範囲（中心線からの距離。丸を消し残さない幅）
 const float SAVER_START_DEG = 45.0f;        // 弧の始まり（真下から時計回りの角度）
 const float SAVER_SWEEP_DEG = 270.0f;       // 最大の長さ
 const int SAVER_STEPS = 2000;               // 最大の長さを分ける数
@@ -473,7 +475,6 @@ const int SAVER_OUTSIDE = 2047;             // 表の角度：弧の範囲外（
 const unsigned long SAVER_PEAK_HOLD_MS = 600;    // 最高点を残す時間
 const unsigned long SAVER_HUE_CYCLE_MS = 60000;  // 色相が1周する時間
 const int SAVER_HUE_STEPS = 180;                 // 1周を分ける数（色を描き替える回数）
-const int SAVER_HUE_SPAN = 300;                  // 一番外から一番内までの色相の差（度）
 
 // 表の1画素。下位17ビット：画面上の位置（y * 幅 + x）、次の4ビット：濃さ（1〜15）、上位11ビット：角度（0〜SAVER_STEPS）
 static uint32_t* saverTable = nullptr;
@@ -484,7 +485,9 @@ static float saverPeak[SPECTRUM_ARC_BANDS];   // 最高点（0〜1）
 static unsigned long saverPeakMs[SPECTRUM_ARC_BANDS];
 static int saverShown[SPECTRUM_ARC_BANDS];      // 表示する長さ（0〜SAVER_STEPS）
 static int saverShownPeak[SPECTRUM_ARC_BANDS];  // 表示する最高点
-static int saverHue = 0;                        // 一番外の弧の色相（度）
+static int saverHue = 0;                        // 時間とともに回す色相（度）
+static int saverBase[SPECTRUM_ARC_BANDS];       // 弧ごとの根元の色相（色の表の番号）
+static uint16_t saverWheel[SAVER_HUE_STEPS][16];  // 色相と濃さごとの色（スプライトの画素に合わせてバイト順は逆）
 
 // 弧 ring の中心線上で、長さ step（0〜SAVER_STEPS）の位置
 static void saverPoint(int ring, int step, float& x, float& y) {
@@ -496,7 +499,7 @@ static void saverPoint(int ring, int step, float& x, float& y) {
 // 弧 ring の画素を table に入れて（nullptr なら数えるだけ）、画素数を返す
 static int saverRingPixels(int ring, uint32_t* table) {
   const float a = SAVER_A - ring * SAVER_PITCH_X, b = SAVER_B - ring * SAVER_PITCH_Y;
-  const float reach = SAVER_RADIUS + 0.5f;
+  const float reach = SAVER_ERASE_REACH;
   const float inner = 1.0f - (reach + 1) / b, outer = 1.0f + (reach + 1) / b;
   float startX, startY, endX, endY;
   saverPoint(ring, 0, startX, startY);
@@ -514,8 +517,9 @@ static int saverRingPixels(int ring, uint32_t* table) {
       const float q = sqrtf(q2);
       const float gx = nx / a, gy = ny / b, g = sqrtf(gx * gx + gy * gy);
       const float distance = (q - 1.0f) * q / g;  // 弧の中心線からの距離（外側が正）
-      const int cover = (int)(constrain(reach - fabsf(distance), 0.0f, 1.0f) * 15.0f + 0.5f);
-      if (!cover) continue;
+      if (fabsf(distance) >= reach) continue;
+      // 線の濃さ。線の外側の画素は 0 で、最高点の丸を消すために使う
+      const int cover = (int)(constrain(SAVER_RADIUS + 0.5f - fabsf(distance), 0.0f, 1.0f) * 15.0f + 0.5f);
       // 角度は、中心線に下ろした足の位置で求める（弧の端が、線に直角に切れる）。真下が0度で、時計回り
       const float footX = x - SAVER_CX - distance * gx / g, footY = y - SAVER_CY - distance * gy / g;
       float deg = atan2f(-footX / a, footY / b) * 180.0f / (float)M_PI;
@@ -531,8 +535,20 @@ static int saverRingPixels(int ring, uint32_t* table) {
   return count;
 }
 
-// 弧の画素の表を作る
+// 弧の根元の色相を選び直す（セーバーの表示を始めるたびに呼ぶ）
+static void saverPickColors() {
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverBase[i] = esp_random() % SAVER_HUE_STEPS;
+}
+
+static uint16_t saverColor(int hue, int white);
+
+// 色の表と、弧の画素の表を作る
 static bool saverInit() {
+  for (int h = 0; h < SAVER_HUE_STEPS; h++) {
+    const uint16_t color = saverColor(h * (360 / SAVER_HUE_STEPS), 0);
+    for (int c = 0; c < 16; c++) saverWheel[h][c] = __builtin_bswap16(canvas->alphaBlend(c * 17, color, RGB565_BLACK));
+  }
+  saverPickColors();
   saverTableStart[0] = 0;
   for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverTableStart[i + 1] = saverTableStart[i] + saverRingPixels(i, nullptr);
   saverTable = (uint32_t*)heap_caps_malloc(saverTableStart[SPECTRUM_ARC_BANDS] * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
@@ -590,44 +606,70 @@ static uint16_t saverColor(int hue, int white) {
   return RGB565(r, g, b);
 }
 
+// 弧 ring の長さ step の位置の色相（色の表の番号）。根元から最大の長さまでで1周する
+static int saverHueIndex(int ring, int step) {
+  return (saverBase[ring] + saverHue / (360 / SAVER_HUE_STEPS) + step * SAVER_HUE_STEPS / SAVER_STEPS) % SAVER_HUE_STEPS;
+}
+
+// 縁をなめらかにした丸（中心 cx, cy、半径 r）を、下の色に重ねて描く
+static void saverDot(float cx, float cy, float r, uint16_t color) {
+  uint16_t* pixels = canvasPixels();
+  const float reach = r + 0.5f;
+  for (int y = (int)(cy - reach); y <= (int)(cy + reach) + 1; y++) {
+    for (int x = (int)(cx - reach); x <= (int)(cx + reach) + 1; x++) {
+      const float cover = reach - sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+      if (cover <= 0.0f) continue;
+      uint16_t& p = pixels[y * DISPLAY_WIDTH + x];
+      p = __builtin_bswap16(cover >= 1.0f ? color : canvas->alphaBlend((uint8_t)(cover * 255), color, __builtin_bswap16(p)));
+    }
+  }
+}
+
 // 描いて、パネルへ転送が必要な最初の行を返す（前回と今回の弧の上端の高いほう。偶数）。
 // その行より上は、前回も今回も黒のまま
 static int drawSaver(const ScreenData& d) {
   static int lastTop = 0;
   if (!saverTable) return DISPLAY_HEIGHT;
   uint16_t* pixels = canvasPixels() + d.shiftY * DISPLAY_WIDTH + d.shiftX;
+  const int degrees = 360 / SAVER_HUE_STEPS;  // 色の表の1つ分の色相
+  // 角度（0〜SAVER_STEPS）に掛けて10ビット右にずらすと、色相の番号の増分になる
+  const uint32_t ramp = SAVER_HUE_STEPS * 1024 / SAVER_STEPS;
   int top = DISPLAY_HEIGHT;
 
   for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
     const int length = saverShown[i], peak = saverShownPeak[i];
-    const int hue = saverHue + i * SAVER_HUE_SPAN / (SPECTRUM_ARC_BANDS - 1);
-    const uint16_t color = saverColor(hue, 0);
-    uint16_t shades[16];  // 濃さごとの色（スプライトの画素はバイト順が逆）
-    for (int c = 0; c < 16; c++) shades[c] = __builtin_bswap16(canvas->alphaBlend(c * 17, color, RGB565_BLACK));
+    const int base = saverHueIndex(i, 0);
 
     const uint32_t* end = saverTable + saverTableStart[i + 1];
     for (const uint32_t* p = saverTable + saverTableStart[i]; p < end; p++) {
       const uint32_t v = *p;
-      pixels[v & 0x1FFFF] = (int)(v >> 21) < length ? shades[(v >> 17) & 15] : 0;
+      const uint32_t step = v >> 21;
+      uint16_t color = 0;
+      if ((int)step < length) {
+        int hue = base + (int)((step * ramp) >> 10);
+        if (hue >= SAVER_HUE_STEPS) hue -= SAVER_HUE_STEPS;
+        color = saverWheel[hue][(v >> 17) & 15];
+      }
+      pixels[v & 0x1FFFF] = color;
     }
 
     float x, y;
     if (length > 0) {  // 両端を丸くする
       saverPoint(i, 0, x, y);
-      canvas->drawSpot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, color);
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(base * degrees, 0));
       saverPoint(i, length, x, y);
-      canvas->drawSpot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, color);
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(saverHueIndex(i, length) * degrees, 0));
     }
-    if (peak > 0) {  // 最高点は、同じ色を白に寄せた小さな丸
+    if (peak > 0) {  // 最高点は、その位置の色を白に寄せた小さな丸
       saverPoint(i, peak, x, y);
-      canvas->drawSpot(x + d.shiftX, y + d.shiftY, SAVER_PEAK_RADIUS, saverColor(hue, 160));
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_PEAK_RADIUS, saverColor(saverHueIndex(i, peak) * degrees, 160));
     }
 
     const int highest = max(length, peak);
     if (highest > 0) {  // この弧の上端（半周を超えると、頂点が上端）
       const int apex = (int)((180.0f - SAVER_START_DEG) / SAVER_SWEEP_DEG * SAVER_STEPS);
       saverPoint(i, min(highest, apex), x, y);
-      top = min(top, (int)(y - SAVER_RADIUS) - 1 + d.shiftY);
+      top = min(top, (int)(y - SAVER_ERASE_REACH) - 1 + d.shiftY);
     }
   }
 
@@ -1330,6 +1372,7 @@ static void displayTask(void*) {
                       d.mode != shown.mode, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
       }
       first = false;
+      if (d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash)) saverPickColors();
       shown = d;
       drawScreen(shown);
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
