@@ -7,7 +7,7 @@
 | [画面](screens.md) | 表示モード、スクリーンセーバー、バッテリー表示、診断画面 |
 | [Web画面と Web API](web.md) | ブラウザーでの操作、API、アクセスの制限 |
 | [設定ファイル](settings.md) | DLNA、DisplayConfig.txt、SFTP（WinSCP）、起動ログ |
-| [タスク構成](../_Doc/Project7_RTOS.html) | FreeRTOS のタスクと2つのコアの分担 |
+| [タスク構成](tasks.md) | FreeRTOS のタスクと2つのコアの分担 |
 
 ## 再生できる形式の補足
 
