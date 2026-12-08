@@ -752,7 +752,7 @@ static bool decodeStream(AudioSource& src) {
   playerState = PLAYER_BUFFERING;
   uint64_t bitrateSum = 0, bitrateSamples = 0;  // 平均ビットレートの計算用（VBRはフレームごとに変わる）
   uint64_t decBytes = 0, decFrames = 0;
-  // FLAC・AACの再生中の内訳（途切れたときに、直前の最大5秒分をシリアルへ出す）
+  // 再生中の内訳（途切れたときに、直前の最大5秒分をシリアルへ出す）
   uint32_t usReceive = 0, usDecode = 0, usConvert = 0, minUsed = PCM_RING_FRAMES;
   uint32_t underrunStart = pcmUnderruns;
   unsigned long statMs = millis();
@@ -837,6 +837,7 @@ static bool decodeStream(AudioSource& src) {
       if (possible && fileSize && offset >= fileSize) offset = fileSize - 1;
       if (possible && src.seek(offset)) {
         audioOutFlush();
+        audioOutPrime();  // 直後に途切れないよう、多めにためてから出す
         positionRestart(actualMs);
         bufBase = offset;
         bufLen = bufPos = 0;
@@ -935,7 +936,7 @@ static bool decodeStream(AudioSource& src) {
     usReceive += micros() - receiveStart;
     if (!ok) break;
     bool ended = src.ended();
-    if (dec && millis() - statMs >= 5000) {
+    if (millis() - statMs >= 5000) {
       const uint32_t ms = millis() - statMs;
       if (pcmUnderruns != underrunStart) {
         Serial.printf("%s underrun %u: receive %u%%, decode %u%%, convert %u%%, buffer min %u%%\n",
@@ -1139,7 +1140,9 @@ static bool decodeStream(AudioSource& src) {
         frame.buffer = decodeBuf;
         frame.len = decodeBufSize;
         esp_audio_dec_info_t info = {};  // 埋まるのは開いて最初の1回だけなので使わない
+        const uint32_t decodeStart = micros();
         const esp_audio_err_t err = esp_alac_dec_decode(alac, &raw, &frame, &info);
+        usDecode += micros() - decodeStart;
         if (err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && growDecodeBuf(frame.needed_size)) continue;
         if (err != ESP_AUDIO_ERR_OK) {
           decodeError = "ALAC decode error " + String((int)err);
@@ -1161,7 +1164,9 @@ static bool decodeStream(AudioSource& src) {
           esp_audio_simple_dec_out_t frame = {};
           frame.buffer = decodeBuf;
           frame.len = decodeBufSize;
+          const uint32_t decodeStart = micros();
           const esp_audio_err_t err = esp_audio_simple_dec_process(dec, &raw, &frame);
+          usDecode += micros() - decodeStart;
           if (err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && growDecodeBuf(frame.needed_size)) continue;
           esp_audio_simple_dec_info_t info = {};
           if (err != ESP_AUDIO_ERR_OK || (frame.decoded_size && esp_audio_simple_dec_get_info(dec, &info) != ESP_AUDIO_ERR_OK)) {
@@ -1232,7 +1237,9 @@ static bool decodeStream(AudioSource& src) {
     }
 
     mp3dec_frame_info_t info;
+    const uint32_t decodeStart = micros();
     int samples = mp3dec_decode_frame(&mp3d, streamBuf + bufPos, remain, pcmBuf, &info);
+    usDecode += micros() - decodeStart;
     if (info.frame_bytes == 0) {
       if (ended) eof = true;  // 残りはMP3フレームとして読めない
       else delay(2);
@@ -1262,7 +1269,10 @@ static bool decodeStream(AudioSource& src) {
     bitrateSamples += samples;
     playerBitrate = (uint32_t)((bitrateSum + bitrateSamples / 2) / bitrateSamples);
     playerState = PLAYER_PLAYING;
+    if (bitrateSamples > (uint64_t)info.hz) minUsed = min(minUsed, audioOutUsed());  // 再生開始の1秒は含めない
+    const uint32_t convertStart = micros();
     if (!audioOutPush((const uint8_t*)pcmBuf, samples, 16, info.channels, abortRequested)) break;
+    usConvert += micros() - convertStart;
   }
 
   if (dec) esp_audio_simple_dec_close(dec);
@@ -1392,6 +1402,8 @@ static void playerTask(void*) {
       }
       url = playlist[idx];
     }
+    // 操作で曲やフォルダーを切り替えたときは、多めにためてから出す（曲が終わって次へ進むときは、間を空けないよう通常どおり）
+    if (track >= 0 || selected >= 0 || step != 0 || reqNext || reqPrev) audioOutPrime();
     reqNext = false;
     reqPrev = false;
     currentIndex = idx;

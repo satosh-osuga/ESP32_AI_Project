@@ -16,11 +16,15 @@ static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレー�
 // 出し始めは、少したまるまで待つ（デコードの出だしは間隔が空くことがあり、すぐ出すと一瞬途切れる）
 static const uint32_t PCM_START_FRAMES = 4096;   // 44.1kHzで約0.09秒分
 static const uint32_t PCM_START_WAIT_MS = 100;   // たまらなくても、この時間が過ぎたら出す（曲の終わりの短い残りなど）
+// シークや曲の操作の直後は、受信とデコードの余裕が少ないので、多めにためてから出す（audioOutPrime で指定する）
+static const uint32_t PCM_PRIME_MS = 300;        // ためる音声の長さ（リングの半分まで）
+static const uint32_t PCM_PRIME_WAIT_MS = 800;   // たまらなくても、この時間が過ぎたら出す
 
 static int32_t* pcmRing = nullptr;
 static std::atomic<uint32_t> pcmHead{0};        // 書き込んだフレーム数
 static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
 static std::atomic<bool> pcmFlushRequest{false};
+static std::atomic<bool> pcmPrime{false};       // 次の出し始めは、多めにためる
 static volatile uint32_t pcmRate = 44100;       // リングの中身のサンプリング周波数（空のときだけ変更する）
 static volatile bool pcmOutputFailed = false;
 static volatile uint32_t pcmUnderruns = 0;      // 出力する音声が足りなくなった回数（途切れの目安）
@@ -34,6 +38,9 @@ static void audioOutFlush() {
   pcmFlushRequest = true;
   while (pcmFlushRequest) delay(1);
 }
+
+// 次の出し始めは、多めにためる（バッファが空のときに呼ぶ。1回出し始めると元に戻る）
+static void audioOutPrime() { pcmPrime = true; }
 
 // サンプリング周波数を指定する。変わるときは、たまっている音声を出し終えてから切り替える。中断されたら false
 static bool audioOutSetRate(uint32_t rate, bool (*aborted)()) {
@@ -123,12 +130,17 @@ static void audioOutTask(void*) {
       delay(2);
       continue;
     }
-    if (!feeding && used < PCM_START_FRAMES) {
-      if (!waitStart) waitStart = millis() | 1;
-      if (millis() - waitStart < PCM_START_WAIT_MS) {
-        delay(2);
-        continue;
+    if (!feeding) {
+      const bool prime = pcmPrime;
+      const uint32_t need = prime ? min((uint32_t)(pcmRate * PCM_PRIME_MS / 1000), PCM_RING_FRAMES / 2) : PCM_START_FRAMES;
+      if (used < need) {
+        if (!waitStart) waitStart = millis() | 1;
+        if (millis() - waitStart < (prime ? PCM_PRIME_WAIT_MS : PCM_START_WAIT_MS)) {
+          delay(2);
+          continue;
+        }
       }
+      pcmPrime = false;
     }
     waitStart = 0;
     const uint32_t tail = pcmTail.load();
