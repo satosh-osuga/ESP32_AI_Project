@@ -13,9 +13,11 @@
 static int batteryMv = 0;                   // 平滑化した電圧（mV）。0 は未測定
 static unsigned long batteryMeasuredMs = 0;  // 最後に測った時刻
 static int vsysMv = 0;                      // VSYS の電圧（mV）
+static int batteryNowMv = 0;                // 平滑化していない電池の電圧（mV）。バッテリー診断画面用
 
 // バッテリー診断画面のグラフ用の記録。測るたびに追加し、古いものから捨てる（起動してからの分だけ）
-static const int BATTERY_HISTORY = 360;      // 10秒間隔で1時間分
+static const int BATTERY_HISTORY = 360;      // 1秒間隔で6分間分
+static const unsigned long BATTERY_GRAPH_INTERVAL_MS = 1000;
 static uint16_t batteryHistory[BATTERY_HISTORY];
 static uint16_t vsysHistory[BATTERY_HISTORY];
 static int batteryHistoryNext = 0;           // 次に書く位置
@@ -44,13 +46,21 @@ static int batteryMilliVolts() {
   if (batteryMv == 0) Serial.printf("Battery: %d mV\n", mv);
   batteryMv = batteryMv == 0 ? mv : (batteryMv * 7 + mv) / 8;
   if (batteryMv == 0) batteryMv = 1;  // 測定済みの印（0 は未測定）
+  return batteryMv;
+}
+
+// 1秒ごとに電池と VSYS の電圧を測って、グラフの記録に追加する（表示タスクから繰り返し呼ぶ）
+static void batterySampleGraph() {
+  static unsigned long lastMs = 0;
+  if (batteryHistoryCount && millis() - lastMs < BATTERY_GRAPH_INTERVAL_MS) return;
+  lastMs = millis();
+  batteryNowMv = batteryReadMv();
   vsysMv = vsysReadMv();
-  batteryHistory[batteryHistoryNext] = (uint16_t)batteryMv;
+  batteryHistory[batteryHistoryNext] = (uint16_t)batteryNowMv;
   vsysHistory[batteryHistoryNext] = (uint16_t)vsysMv;
   batteryHistoryNext = (batteryHistoryNext + 1) % BATTERY_HISTORY;
   if (batteryHistoryCount < BATTERY_HISTORY) batteryHistoryCount++;
   batteryHistorySerial++;
-  return batteryMv;
 }
 
 // 最後に測った電圧（mV）。測り直さないので、表示タスク以外（Web API など）から呼べる。未測定なら 0

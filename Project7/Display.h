@@ -227,13 +227,14 @@ struct ScreenData {
   uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
   DiagData diag;                // 診断画面の値（診断画面の表示中だけ集める）
   int vsysCv = 0;               // バッテリー診断画面の VSYS 電圧（0.01V単位）
+  int batteryNowCv = 0;         // バッテリー診断画面の電池の電圧（0.01V単位。平滑化なし）
   uint32_t historySerial = 0;   // バッテリー診断画面のグラフの更新回数
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
            ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
            shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
-           diag == o.diag && vsysCv == o.vsysCv && historySerial == o.historySerial;
+           diag == o.diag && vsysCv == o.vsysCv && batteryNowCv == o.batteryNowCv && historySerial == o.historySerial;
   }
 };
 
@@ -323,11 +324,28 @@ static void collectScreenData(ScreenData& d) {
     d.clock = "";
   }
   const int diagPage = displayDiag;
+  // バッテリー診断画面を開いたとき再生中なら一時停止し、閉じたら再開する
+  // （表示中に手動で再開した場合は、何もしない）
+  static bool batteryPage = false, autoPaused = false;
+  if ((diagPage == 2) != batteryPage) {
+    batteryPage = diagPage == 2;
+    if (batteryPage) {
+      autoPaused = !playerPaused && (playerState == PLAYER_PLAYING || playerState == PLAYER_BUFFERING ||
+                                     playerState == PLAYER_CONNECTING);
+      if (autoPaused) playerTogglePause();
+    } else {
+      if (autoPaused && playerPaused) playerTogglePause();
+      autoPaused = false;
+    }
+  }
   d.mode = diagPage == 1 ? MODE_DIAG : diagPage == 2 ? MODE_BATTERY : (int)displayMode;
   d.diag = DiagData();
   if (d.mode == MODE_DIAG) diagCollect(d.diag);
   d.batteryCv = (batteryMilliVolts() + 5) / 10;
+  batterySampleGraph();
   d.vsysCv = d.mode == MODE_BATTERY ? (vsysMv + 5) / 10 : 0;
+  d.batteryNowCv = d.mode == MODE_BATTERY ? (batteryNowMv + 5) / 10 : 0;
+  if (d.mode == MODE_BATTERY) d.title = "DIAG BAT";  // 1行目の左上は、曲名の代わりに画面の名前
   d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
   d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
@@ -653,18 +671,20 @@ static void drawSmallClock(const String& clock, int x, int y) {
 static void drawBatteryDiag(const ScreenData& d) {
   const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
   const uint16_t batColor = RGB565_GREEN, vsysColor = RGB565_ORANGE;
-  diagFont.draw(canvas, "BAT " + String(d.batteryCv / 100.0f, 2) + "V", left, top + 36, batColor);
+  diagFont.draw(canvas, "BAT " + String(d.batteryNowCv / 100.0f, 2) + "V", left, top + 36, batColor);
   diagFont.draw(canvas, "VSYS " + String(d.vsysCv / 100.0f, 2) + "V", left + 190, top + 36, vsysColor);
-  diagFont.draw(canvas, "60min", right - diagFont.width("60min"), top + 36, RGB565_DARKGREY);
+  diagFont.draw(canvas, "6min", right - diagFont.width("6min"), top + 36, RGB565_DARKGREY);
 
-  // グラフ：縦は 3.0〜5.0V（範囲外は端に寄せる）、横は直近1時間で右端が現在
-  const int graphX = left + 44, graphW = right - graphX;
+  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近6分間で右端が現在。4.20V（満充電）に横線を引く
+  const int graphX = left + 54, graphW = right - graphX;
   const int graphY = top + 74, graphH = top + STATUS_Y - 10 - graphY;
-  const int lowMv = 3000, highMv = 5000;
+  const int lowMv = 2800, highMv = 5200;
   auto yOf = [&](int mv) { return graphY + graphH - (constrain(mv, lowMv, highMv) - lowMv) * graphH / (highMv - lowMv); };
-  for (int mv = lowMv; mv <= highMv; mv += 500) {
-    canvas->drawFastHLine(graphX, yOf(mv), graphW, RGB565(48, 48, 48));
-    if (mv % 1000 == 0) statusFont.draw(canvas, String(mv / 1000) + "V", left, yOf(mv) - statusFont.height() / 2, RGB565_LIGHTGREY);
+  const int marks[] = { lowMv, 4200, highMv };
+  for (int mv : marks) {
+    canvas->drawFastHLine(graphX, yOf(mv), graphW, mv == 4200 ? RGB565_SKYBLUE : RGB565_DARKGREY);
+    statusFont.draw(canvas, String(mv / 1000.0f, 2), left, yOf(mv) - statusFont.height() / 2,
+                    mv == 4200 ? RGB565_SKYBLUE : RGB565_LIGHTGREY);
   }
   const int count = batteryHistoryCount;
   const int first = (batteryHistoryNext - count + BATTERY_HISTORY) % BATTERY_HISTORY;
