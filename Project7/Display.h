@@ -54,6 +54,7 @@ static const MeterFaceStyle METER_FACE_STYLES[] = {
   { "Orange", { 235, 130, 50 }, { 255, 200, 140 } },
   { "White", { 215, 215, 210 }, { 255, 255, 250 } },
   { "Green", { 130, 190, 100 }, { 215, 245, 185 } },
+  { "Red", { 190, 40, 32 }, { 245, 105, 90 } },  // 針も赤（白いフチ付き）、0 VU より右の目盛りは白
 };
 const int METER_FACE_STYLE_COUNT = sizeof(METER_FACE_STYLES) / sizeof(METER_FACE_STYLES[0]);
 static volatile int meterFaceStyle = 0;  // METER_FACE_STYLES の番号
@@ -79,7 +80,7 @@ static void displaySaveConfig() {
   f.print("# Display settings (edit and reboot to apply; the player rewrites this file when you change them with the buttons)\r\n");
   f.print("# DisplayMode: 1 = spectrum, 2 = VU meter, 3 = clock\r\n");
   f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
-  f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green)\r\n");
+  f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green, Red)\r\n");
   f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
   f.print("Bright=" + String((int)displayLevel) + "\r\n");
   f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
@@ -530,6 +531,10 @@ static void drawMeters(const ScreenData& d) {
     faceReady = true;
   }
 
+  // 赤い面では、赤い目盛りと針が埋もれないように、白を使う
+  const bool redFace = strcmp(METER_FACE_STYLES[meterFaceStyle].name, "Red") == 0;
+  const uint16_t zoneColor = redFace ? RGB565_WHITE : METER_RED;
+
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
@@ -552,7 +557,7 @@ static void drawMeters(const ScreenData& d) {
         float mid = pos - 0.5f / arcSteps;
         bool red = mid > METER_RED_POS;
         const float w = red ? 4.0f + 3.0f * (mid - METER_RED_POS) / (1.0f - METER_RED_POS) : 3.0f - mid / METER_RED_POS;
-        drawThickLine(px, py0, x, y, w, red ? METER_RED : METER_INK);
+        drawThickLine(px, py0, x, y, w, red ? zoneColor : METER_INK);
       }
       px = x;
       py0 = y;
@@ -563,14 +568,14 @@ static void drawMeters(const ScreenData& d) {
       int x1, y1, x2, y2;
       meterPoint(cx, pivotY, pos, R, x1, y1);
       meterPoint(cx, pivotY, pos, R + 6, x2, y2);
-      drawThickLine(x1, y1, x2, y2, 1.5f, pos > METER_RED_POS ? METER_RED : METER_INK);
+      drawThickLine(x1, y1, x2, y2, 1.5f, pos > METER_RED_POS ? zoneColor : METER_INK);
     }
 
     // 主な目盛りと数字（両端の目盛りは円弧の内側へ、ほかは外側へ伸ばす）
     for (int i = 0; i < METER_TICK_COUNT; i++) {
       const float pos = METER_TICK_POS[i];
       const bool red = pos > METER_RED_POS + 0.01f;
-      const uint16_t color = red ? METER_RED : METER_INK;
+      const uint16_t color = red ? zoneColor : METER_INK;
       const bool end = i == 0 || i == METER_TICK_COUNT - 1;
       int x1, y1, x2, y2;
       meterPoint(cx, pivotY, pos, end ? R - 14 : R, x1, y1);
@@ -593,7 +598,12 @@ static void drawMeters(const ScreenData& d) {
     int x1, y1, x2, y2;
     meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
     meterPoint(cx, pivotY, pos, R + 14, x2, y2);
-    drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
+    if (redFace) {
+      drawThickLine(x1, y1, x2, y2, 5.0f, RGB565_WHITE);
+      drawThickLine(x1, y1, x2, y2, 2.5f, RGB565(220, 0, 0));
+    } else {
+      drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
+    }
 
     // 台座（台形。針の根元を隠す。下辺が広く、上辺が狭い）。上の縁に細い線を引く
     const int baseBottom = panelBottom - 2, baseTop = baseBottom - METER_BASE_H;

@@ -146,7 +146,7 @@ Bright=4
 |---|---|
 | `DisplayMode` | 1 = スペクトラム、2 = VUメーター、3 = 時刻 |
 | `Bright` | 1〜6（明るさの段階） |
-| `VuFace` | VUメーターの文字盤の面の色。`Yellow`（既定）、`Blue`、`Orange`、`White`、`Green` |
+| `VuFace` | VUメーターの文字盤の面の色。`Yellow`（既定）、`Blue`、`Orange`、`White`、`Green`、`Red`（針も赤で白いフチ付き。0 VU より右の目盛りは白） |
 
 SFTPで直接書き換えたときは、再起動すると反映される（範囲外の値や読めない行は無視して初期値を使う）。
 
