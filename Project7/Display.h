@@ -687,7 +687,7 @@ static void drawBatteryDiag(const ScreenData& d) {
                                                     : RGB565_DARKGREY;
     canvas->drawFastHLine(graphX, yOf(mv), graphW, color);
     if (mv == lowMv) continue;  // 下端は線だけ（数値は出さない）
-    statusFont.draw(canvas, String(mv / 1000.0f, 2), left, yOf(mv) - statusFont.height() / 2,
+    statusFont.draw(canvas, String(mv / 1000.0f, 2), left + 36, yOf(mv) - statusFont.height() / 2,
                     color == RGB565_DARKGREY ? RGB565_LIGHTGREY : color);
   }
 
@@ -698,7 +698,7 @@ static void drawBatteryDiag(const ScreenData& d) {
     const uint16_t color = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
                            : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
                                                              : RGB565_LIGHTGREY;
-    const int x = left + 52, w = 24, y = yOf(BATTERY_FULL_MV), h = yOf(BATTERY_EMPTY_MV) - y + 1;
+    const int x = left, w = 24, y = yOf(BATTERY_FULL_MV), h = yOf(BATTERY_EMPTY_MV) - y + 1;
     canvas->fillRect(x + 7, y - 5, w - 14, 5, color);  // 上の端子
     canvas->drawRect(x, y, w, h, color);
     const int cellH = (h - 4) / 4;
