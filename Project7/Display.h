@@ -682,9 +682,9 @@ static void drawBatteryDiag(const ScreenData& d) {
   const uint16_t batColor = RGB565_GREEN, vsysColor = RGB565_ORANGE;
   diagFont.draw(canvas, "BAT " + String(d.batteryNowCv / 100.0f, 2) + "V", left, top + 36, batColor);
   diagFont.draw(canvas, "VSYS " + String(d.vsysCv / 100.0f, 2) + "V", left + 190, top + 36, vsysColor);
-  diagFont.draw(canvas, "6min", right - diagFont.width("6min"), top + 36, RGB565_DARKGREY);
+  diagFont.draw(canvas, "18min", right - diagFont.width("18min"), top + 36, RGB565_DARKGREY);
 
-  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近6分間で右端が現在。4.20V（100%）と 3.30V（0%）に横線を引く
+  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近18分間で右端が現在。4.20V（100%）と 3.30V（0%）に横線を引く
   const int graphX = left + 90, graphW = right - graphX;
   const int graphY = top + 74, graphH = top + STATUS_Y - 10 - graphY;
   const int lowMv = 2800, highMv = 5200;

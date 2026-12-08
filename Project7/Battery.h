@@ -16,8 +16,8 @@ static int vsysMv = 0;                      // VSYS の電圧（mV）
 static int batteryNowMv = 0;                // 平滑化していない電池の電圧（mV）。バッテリー診断画面用
 
 // バッテリー診断画面のグラフ用の記録。測るたびに追加し、古いものから捨てる（起動してからの分だけ）
-static const int BATTERY_HISTORY = 360;      // 1秒間隔で6分間分
-static const unsigned long BATTERY_GRAPH_INTERVAL_MS = 1000;
+static const int BATTERY_HISTORY = 360;      // 3秒間隔で18分間分
+static const unsigned long BATTERY_GRAPH_INTERVAL_MS = 3000;
 static uint16_t batteryHistory[BATTERY_HISTORY];
 static uint16_t vsysHistory[BATTERY_HISTORY];
 static int batteryHistoryNext = 0;           // 次に書く位置
@@ -49,7 +49,7 @@ static int batteryMilliVolts() {
   return batteryMv;
 }
 
-// 1秒ごとに電池と VSYS の電圧を測って、グラフの記録に追加する（表示タスクから繰り返し呼ぶ）
+// 3秒ごとに電池と VSYS の電圧を測って、グラフの記録に追加する（表示タスクから繰り返し呼ぶ）
 static void batterySampleGraph() {
   static unsigned long lastMs = 0;
   if (batteryHistoryCount && millis() - lastMs < BATTERY_GRAPH_INTERVAL_MS) return;
