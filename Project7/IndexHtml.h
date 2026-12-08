@@ -35,12 +35,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .playing .spk .wf{animation:pump .5s ease-in-out infinite alternate}
 .playing .spk .tw{animation:pump .25s ease-in-out infinite alternate}
 @keyframes pump{to{transform:scale(1.06)}}
-.eq{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:56px}
-.eq b{width:5px;height:5px;border-radius:2px;background:linear-gradient(var(--b),var(--a))}
-.playing .eq b{animation:eq .9s ease-in-out infinite alternate}
-.eq b:nth-child(2n){animation-duration:.6s}.eq b:nth-child(3n){animation-duration:1.1s}
-.eq b:nth-child(2){animation-delay:-.3s}.eq b:nth-child(5){animation-delay:-.7s}.eq b:nth-child(7){animation-delay:-.5s}
-@keyframes eq{to{height:56px}}
+.spacer{width:95px}
 .info{text-align:center}
 #title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
 #sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
@@ -66,9 +61,11 @@ input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:6px;bord
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;cursor:pointer}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;cursor:pointer}
 .folders{margin-top:20px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.fhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border-bottom:1px solid var(--line)}
-.fhead span{font-size:12px;color:var(--dim);text-align:center}
-.fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 12px;font:inherit;font-size:12px}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.fhead span{font-size:12px;color:var(--dim);text-align:center;white-space:nowrap}
+.fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 9px;font:inherit;font-size:12px;white-space:nowrap}
+/* 横1列に入らない幅では、フォルダー番号を上の段にする */
+@media (max-width:449px){.fhead{flex-wrap:wrap}.fhead span{order:-1;width:100%}}
 .fsel{padding:8px;border-bottom:1px solid var(--line)}
 #fsel{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#171a2b;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 #fsel option{background:#171a2b;color:var(--text)}
@@ -81,7 +78,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){.spk .wf,.spk .tw,.eq b{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.spk .wf,.spk .tw{animation:none!important}}
 </style>
 </head>
 <body>
@@ -108,7 +105,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
       <circle cx="38" cy="65" r="25" fill="#1b1511" stroke="#3b2210" stroke-width="1.5"/>
       <g class="wf"><circle cx="38" cy="65" r="21" fill="url(#cone)" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="65" r="12" fill="none" stroke="#000" stroke-opacity=".35"/><circle cx="38" cy="65" r="6" fill="#5a4c40"/><circle cx="36" cy="63" r="1.8" fill="#fff" fill-opacity=".25"/></g>
     </svg>
-    <div class="eq"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+    <div class="spacer"></div>
     <svg class="spk" viewBox="0 0 76 99">
       <rect x="1" y="1" width="74" height="97" rx="7" fill="url(#wood)" stroke="#3b2210" stroke-width="1.6"/>
       <g fill="none" stroke="#4a2a12" stroke-opacity=".35" stroke-width=".8">
