@@ -1,0 +1,87 @@
+# 設定ファイル
+
+[Project7 の目次へ](README.md)
+
+## DLNA（MiniDLNA）で再生する
+
+`nas.txt` の `TYPE` で、NAS の共有フォルダ（SMB）と DLNA サーバーを切り替える。`TYPE` を書かない、または `SMB` のときは従来どおり SMB で再生する。
+
+```
+TYPE=DLNA
+DLNA_URL=http://192.168.1.10:8200/rootDesc.xml
+DLNA_NAME=
+DLNA_FOLDER=Folders/MusicServer/1.JPOP
+DLNA_MAX_FOLDERS=5
+```
+
+| 項目 | 内容 |
+|---|---|
+| `TYPE` | `SMB`（既定）または `DLNA` |
+| `DLNA_URL` | サーバーの記述ファイルの URL。MiniDLNA の標準は `http://（IPアドレス）:8200/rootDesc.xml` |
+| `DLNA_NAME` | `DLNA_URL` が空のとき、サーバー名の一部で探す（SSDP）。`DLNA_URL` と `DLNA_NAME` の両方が空で `SERVER` があれば `http://（SERVER）:8200/rootDesc.xml` を使い、`SERVER` も空なら最初に見つかったサーバーを使う |
+| `DLNA_FOLDER` | 再生するコンテナー（フォルダー）を、ルートからの名前を `/` でつないで指定する。`id:64` の形でコンテナーの ID を直接指定することもできる。例: `Folders/MusicServer/1.JPOP`。空なら `Folders`、`Music/Folders`、`Browse Folders`、`All Music`、`Music/All Music`、`Music` の順に探す |
+| `DLNA_MAX_FOLDERS` | 曲があるフォルダーの数の上限。サーバーの並び順で、この数のフォルダーまでを一覧にする。0 または未指定なら制限なし。フォルダーごとに Browse の通信をするので、数を減らすと一覧づくりが速くなり、内部RAMの消費も減る |
+
+- `SERVER`、`SHARE`、`USER`、`PASSWORD` は SMB のときだけ使う。
+- サーバーの並び順で、MP3、FLAC、AAC、M4A だけを一覧にする（最大 `NAS_MAX_TRACKS` 曲。既定は1000。フォルダーの深さは6まで）。一覧の作り直し、保存、接続に失敗したときの `playlist.txt` での代替再生は SMB と同じ。
+- 画面の取得元の表示と、Web 画面右上のバッジは `DLNA` になる（Web 画面は、本体の `index.html` を消して再起動すると新しい内容で作り直す）。
+- 曲の一覧は、`DLNA_FOLDER`、`DLNA_MAX_FOLDERS` などの設定を変えると作り直す。
+- 曲名とフォルダー名は、サーバーが返すタイトル（MiniDLNA ではタグの情報）を使う。
+- MiniDLNA で動作を確認した（ルート直下に `Folders` があり、その下に音楽のフォルダーがある構成）。MiniDLNA 以外のサーバーは、`DLNA_FOLDER` の指定が必要な場合がある。
+- フォルダーごとに Browse の通信をするので、曲があるフォルダーが多いと一覧づくりに時間がかかり、内部RAMも消費する（確認した構成では、526曲で約5秒、5フォルダーに制限すると約0.3秒）。
+- `nas.txt` が無いときは、`config.h` の初期値で作る（起動時と、動作中に消されたとき）。
+
+## DisplayConfig.txt
+
+表示モードと明るさは、FATFS の `/DisplayConfig.txt` に記憶する。無ければ初期値で自動作成し、スイッチで変更すると、最後の操作の3秒後に書き込む（書き込み中は音が途切れるため、再生中は次の曲に移るつなぎ目で書き、一時停止・停止中は3秒後に書く）。起動時に読み込む。
+
+```
+DisplayMode=1
+Bright=4
+```
+
+| 項目 | 値 |
+|---|---|
+| `DisplayMode` | 1 = スペクトラム、2 = VUメーター、3 = 時刻、4 = スクリーンセーバー |
+| `Bright` | 1〜6（明るさの段階） |
+| `VuFace` | VUメーターの文字盤の面の色。`Yellow`（既定）、`Blue`、`Orange`、`White`、`Green`、`Red`（針と 0 VU より右の目盛りは白） |
+
+SFTPで直接書き換えたときは、再起動すると反映される（範囲外の値や読めない行は無視して初期値を使う）。
+
+## SFTP接続（WinSCP）
+
+設定ファイル（`nas.txt`、`playlist.txt`、`ipconfig.txt`、`DisplayConfig.txt`、`index.html`）は、SFTP で読み書きする。WinSCP の場合は次のように設定する。
+
+同時に接続できるのは2つまで（WinSCP は、内蔵エディターで編集したファイルの保存に2つ目の接続を使うことがある）。片方の接続が開いているファイルは、もう片方からは書き換え、削除、名前の変更ができない。
+
+<img src="../_Doc/WebImage/WinSCP_Image1.jpg" alt="WinSCP のログイン画面" width="480">
+
+| 項目 | 値 |
+|---|---|
+| 転送プロトコル | SFTP |
+| ホスト名 | ボードのIP（初期値は 192.168.1.229） |
+| ポート番号 | 22 |
+| ユーザー名 / パスワード | `config.h` の `SFTP_USER` / `SFTP_PASSWORD`（`/ipconfig.txt` があればその内容） |
+
+接続すると、ボード内蔵の FATFS のルート（`/`）が右側に表示される。左側がパソコン側のフォルダーで、ファイルをドラッグして転送する。
+
+<img src="../_Doc/WebImage/WinSCP_Image2.jpg" alt="WinSCP のファイル一覧" width="720">
+
+- `nas.txt` は、アップロードすると自動で読み直す。`playlist.txt` は、再生元として使っている間（NASを使えないとき）に更新すると自動で読み直す。NASで再生中のときは、NASに接続できず切り替わるときに読む
+- `DisplayConfig.txt`、`ipconfig.txt` は、アップロード後に再起動すると反映される
+- `nasPlayList.txt`（Project7 が作る曲一覧）は編集しない。削除すると次の起動で作り直す
+- `index.html` を変えたいときは、削除して再起動すると初期内容で作り直す
+
+## 起動ログ
+
+起動とスリープのたびに、FATFS の `/Log/boot.log` に1行を追記する（フォルダとファイルは無ければ作る）。SFTP で取り出して確認する。
+
+```
+2026-12-05 13:10:22  boot  DeepSleep     BAT 3.52V
+2026-12-05 14:02:41  sleep LowBattery    BAT 3.35V
+```
+
+- `sleep` の行はスリープする直前の時刻と電圧。理由は `Manual`（スイッチの長押し）または `LowBattery`（電圧低下）
+- `boot` の行の時刻は起動した時刻。NTP で時刻が合うまで最長60秒待ち、合わなければ `----/--/-- --:--:--` と記録する
+- 起動の理由は `PowerOn`（電源投入または RST ボタン。区別できない）、`DeepSleep`（スリープからの復帰）、`Software`、`Panic`、`IntWDT`、`TaskWDT`、`Watchdog`、`Brownout`、`USB`、`JTAG`、`Other`
+- ファイルは自動では削除しない
