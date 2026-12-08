@@ -54,7 +54,7 @@ static const MeterFaceStyle METER_FACE_STYLES[] = {
   { "Orange", { 235, 130, 50 }, { 255, 200, 140 } },
   { "White", { 215, 215, 210 }, { 255, 255, 250 } },
   { "Green", { 130, 190, 100 }, { 215, 245, 185 } },
-  { "Red", { 190, 40, 32 }, { 245, 105, 90 } },  // 針も赤（白いフチ付き）、0 VU より右の目盛りは白
+  { "Red", { 190, 40, 32 }, { 245, 105, 90 } },  // 針と、0 VU より右の目盛りは白
 };
 const int METER_FACE_STYLE_COUNT = sizeof(METER_FACE_STYLES) / sizeof(METER_FACE_STYLES[0]);
 static volatile int meterFaceStyle = 0;  // METER_FACE_STYLES の番号
@@ -422,7 +422,7 @@ static void drawSpectrum(const ScreenData& d) {
 }
 
 // ---------- VUメーター ----------
-// 古いVUメーター風の文字盤。クリーム色の面に浅い円弧の目盛り（右端の赤い範囲は太く）、黒い針、下に台形の台座。
+// 古いVUメーター風の文字盤。クリーム色の面に浅い円弧の目盛り（二重線。右端の範囲は赤い帯）、黒い針、下に台形の台座。
 // 針の支点は画面の外の下にあり、針は台座から出ているように見せる。
 const float METER_SWEEP_DEG = 37.4f;   // 針が振れる角度（中央から左右に半分ずつ）
 const int METER_PANEL_W = 260;         // 文字盤1枚の大きさ
@@ -430,6 +430,7 @@ const int METER_PANEL_H = 158;
 const float METER_R = 325.0f;          // 目盛りの円弧の半径
 const float METER_ZERO_DBFS = -14.0f;  // 0 VU に当てるデジタル信号の大きさ（dBFS）
 const float METER_RED_POS = 0.591f;    // 0 VU の位置（これより右は赤）
+const int METER_ARC_GAP = 8;           // 目盛りの二重線の間隔（px）
 const int METER_TICK_COUNT = 9;
 static const float METER_TICK_DB[METER_TICK_COUNT] = { -20, -10, -7, -5, -3, 0, 3, 5, 8 };
 static const float METER_TICK_POS[METER_TICK_COUNT] = { 0.0f, 0.1375f, 0.225f, 0.3125f, 0.454f, 0.591f, 0.725f, 0.844f, 1.0f };
@@ -531,7 +532,7 @@ static void drawMeters(const ScreenData& d) {
     faceReady = true;
   }
 
-  // 赤い面では、赤い目盛りと針が埋もれないように、白を使う
+  // 赤い面では、赤い目盛りが埋もれないように白を使い、針も白にする
   const bool redFace = strcmp(METER_FACE_STYLES[meterFaceStyle].name, "Red") == 0;
   const uint16_t zoneColor = redFace ? RGB565_WHITE : METER_RED;
 
@@ -546,21 +547,32 @@ static void drawMeters(const ScreenData& d) {
       canvas->drawFastHLine(left + 2, panelTop + row, METER_PANEL_W - 4, face[row]);
     }
 
-    // 目盛りの円弧（0 VU から右は赤で、だんだん太くする）
-    int px = 0, py0 = 0;
+    // 目盛りの円弧は二重線。0 VU から右は、2本の間を塗りつぶした帯にする
+    int px = 0, py0 = 0, qx = 0, qy = 0;
     const int arcSteps = 60;
     for (int i = 0; i <= arcSteps; i++) {
-      float pos = (float)i / arcSteps;
-      int x, y;
+      // 0 VU の位置で、線から帯へきれいに切り替わるように分割する
+      const int redStart = (int)(METER_RED_POS * arcSteps);
+      const float pos = i == redStart ? METER_RED_POS : (float)i / arcSteps;
+      int x, y, ix, iy;
       meterPoint(cx, pivotY, pos, R, x, y);
+      meterPoint(cx, pivotY, pos, R - METER_ARC_GAP, ix, iy);
       if (i) {
-        float mid = pos - 0.5f / arcSteps;
-        bool red = mid > METER_RED_POS;
-        const float w = red ? 4.0f + 3.0f * (mid - METER_RED_POS) / (1.0f - METER_RED_POS) : 3.0f - mid / METER_RED_POS;
-        drawThickLine(px, py0, x, y, w, red ? zoneColor : METER_INK);
+        if (i <= redStart) {
+          drawThickLine(px, py0, x, y, 2.0f, METER_INK);
+          canvas->drawLine(qx, qy, ix, iy, METER_INK);
+        } else {
+          int mx0, my0, mx1, my1;
+          const float prev = i - 1 == redStart ? METER_RED_POS : (float)(i - 1) / arcSteps;
+          meterPoint(cx, pivotY, prev, R - METER_ARC_GAP / 2.0f, mx0, my0);
+          meterPoint(cx, pivotY, pos, R - METER_ARC_GAP / 2.0f, mx1, my1);
+          drawThickLine(mx0, my0, mx1, my1, METER_ARC_GAP + 2.0f, zoneColor);
+        }
       }
       px = x;
       py0 = y;
+      qx = ix;
+      qy = iy;
     }
 
     // 補助目盛り（短い）
@@ -571,15 +583,15 @@ static void drawMeters(const ScreenData& d) {
       drawThickLine(x1, y1, x2, y2, 1.5f, pos > METER_RED_POS ? zoneColor : METER_INK);
     }
 
-    // 主な目盛りと数字（両端の目盛りは円弧の内側へ、ほかは外側へ伸ばす）
+    // 主な目盛りと数字（外側へ伸ばす。両端の目盛りは、二重線の端を閉じる位置から伸ばす）
     for (int i = 0; i < METER_TICK_COUNT; i++) {
       const float pos = METER_TICK_POS[i];
       const bool red = pos > METER_RED_POS + 0.01f;
       const uint16_t color = red ? zoneColor : METER_INK;
       const bool end = i == 0 || i == METER_TICK_COUNT - 1;
       int x1, y1, x2, y2;
-      meterPoint(cx, pivotY, pos, end ? R - 14 : R, x1, y1);
-      meterPoint(cx, pivotY, pos, end ? R : R + 11, x2, y2);
+      meterPoint(cx, pivotY, pos, end ? R - METER_ARC_GAP : R, x1, y1);
+      meterPoint(cx, pivotY, pos, R + 11, x2, y2);
       drawThickLine(x1, y1, x2, y2, 2.5f, color);
       if (METER_TICK_LABEL[i]) {
         int x, y;
@@ -599,8 +611,7 @@ static void drawMeters(const ScreenData& d) {
     meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
     meterPoint(cx, pivotY, pos, R + 14, x2, y2);
     if (redFace) {
-      drawThickLine(x1, y1, x2, y2, 5.0f, RGB565_WHITE);
-      drawThickLine(x1, y1, x2, y2, 2.5f, RGB565(220, 0, 0));
+      drawThickLine(x1, y1, x2, y2, 4.0f, RGB565_WHITE);
     } else {
       drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
     }
