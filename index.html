@@ -5,23 +5,102 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ESP32_AI_Project 資料一覧</title>
 <style>
-:root { color-scheme: light dark; }
-body { font-family: system-ui, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.7; max-width: 760px; margin: 0 auto; padding: 24px 16px; }
-h1 { font-size: 1.5rem; border-bottom: 2px solid #2f6feb; padding-bottom: 8px; }
-li { margin-bottom: 12px; }
+:root { color-scheme: dark; }
+body { margin: 0; padding: 24px 16px 48px; background: #000; color: #e6e9ee; font-family: system-ui, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.7; }
+main { max-width: 1080px; margin: 0 auto; }
+h1 { font-size: 1.6rem; border-bottom: 2px solid #2f6feb; padding-bottom: 8px; }
+h2 { font-size: 1.15rem; margin: 32px 0 12px; border-left: 5px solid #2f6feb; padding-left: 10px; }
+a { color: #6cb6ff; }
+a:visited { color: #c4a7ff; }
+.gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; max-width: 720px; margin: 0 auto; }
+figure { margin: 0; background: #14181e; border: 1px solid #2b323d; border-radius: 8px; overflow: hidden; }
+figure img { display: block; width: 100%; aspect-ratio: 9 / 4; object-fit: contain; background: #000; }
+figcaption { padding: 6px 10px; font-size: .9rem; color: #9aa5b4; text-align: center; }
+table { border-collapse: collapse; width: 100%; background: #0e1116; }
+th, td { border: 1px solid #333a44; padding: 12px 14px; text-align: left; vertical-align: top; }
+thead th { background: #1b2430; }
+tbody th { background: #14181e; width: 20%; }
+td { width: 40%; }
+ul { margin: 6px 0 0; padding-left: 1.2em; }
+li { margin-bottom: 4px; }
+.project { font-weight: bold; margin: 0; }
+.project + ul { margin-bottom: 14px; }
+@media (max-width: 700px) {
+  .gallery { grid-template-columns: 1fr; }
+  thead { display: none; }
+  table, tbody, tr, th, td { display: block; width: auto; }
+  tbody th { width: auto; font-size: 1.1rem; }
+  tr { margin-bottom: 16px; }
+}
 </style>
 </head>
 <body>
+<main>
 <h1>ESP32_AI_Project 資料一覧</h1>
+
+<h2>AMOLED画面　表示サンプル</h2>
+<div class="gallery">
+<figure><a href="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.32.jpg"><img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.32.jpg" alt="スペクトラム表示"></a><figcaption>スペクトラム</figcaption></figure>
+<figure><a href="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.40.34.jpg"><img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.40.34.jpg" alt="VUメーター表示"></a><figcaption>VUメーター</figcaption></figure>
+<figure><a href="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.23.jpg"><img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.23.jpg" alt="時刻表示"></a><figcaption>時刻</figcaption></figure>
+<figure><a href="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2021.09.55.jpg"><img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2021.09.55.jpg" alt="スクリーンセーバー"></a><figcaption>スクリーンセーバー</figcaption></figure>
+</div>
+
+<h2>ボードとプロジェクト</h2>
+<table>
+<thead>
+<tr><th>ボード</th><th>スペック</th><th>プロジェクト</th></tr>
+</thead>
+<tbody>
+<tr>
+<th>T-Display-S3 AMOLED V1.0</th>
+<td>
 <ul>
-<li><a href="_Doc/T-DisplayS3-AMOLED_spec.html">T-Display-S3 AMOLED V1.0 仕様まとめ</a><br>Project7 で使用するボードの仕様、配線</li>
-<li><a href="_Doc/Project7_Screens.html">Project7 の画面表示</a><br>画面の表示例（写真）、バッテリー残量表示、焼き付き対策</li>
-<li><a href="_Doc/Project7_Wiring.html">Project7 配線図（T-Display-S3 AMOLED、スイッチ、PCM5102A）</a><br>ピン番号つきの配線図と接続表</li>
-<li><a href="_Doc/Project7_RTOS.html">Project7 のタスク構成（FreeRTOS）</a><br>タスクと2つのコアの分担</li>
-<li><a href="_Doc/Project7_AudioDMA.html">Project7 の音声出力（I2S と DMA）</a><br>MP3・FLAC・AAC・M4A から PCM5102A までの流れ、DMA バッファの既定値、途切れとの関係</li>
-<li><a href="_Doc/ESP32-S3_spec.html">ESP32-S3 開発ボード 仕様まとめ</a><br>Project1～Project6 で使用するボードの仕様</li>
-<li><a href="_Doc/HeadphoneAmp_OPA1612_BUF602.html">PCM5102A 用ヘッドホンアンプ 回路図（OPA1612 + BUF602）</a><br>回路図、部品表、電源の入力範囲（定数は設計値。実機は未確認）</li>
+<li>SoC: ESP32-S3R8</li>
+<li>Flash 16MB / PSRAM 8MB</li>
+<li>1.91インチ AMOLED（240×536）、タッチなし</li>
+<li>USB Type-C、電池コネクタ（充電回路つき）</li>
 </ul>
+<p><a href="_Doc/T-DisplayS3-AMOLED_spec.html">仕様まとめ</a></p>
+</td>
+<td>
+<p class="project"><a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project7/README.md">Project7</a>：ネットワーク音楽プレーヤー</p>
+<ul>
+<li><a href="_Doc/Project7_Screens.html">画面表示</a></li>
+<li><a href="_Doc/Project7_Wiring.html">配線図</a></li>
+<li><a href="_Doc/Project7_RTOS.html">タスク構成（FreeRTOS）</a></li>
+<li><a href="_Doc/Project7_AudioDMA.html">音声出力（I2S と DMA）</a></li>
+<li><a href="_Doc/HeadphoneAmp_OPA1612_BUF602.html">ヘッドホンアンプ回路図</a>（設計値。実機は未確認）</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th>ESP32-S3 開発ボード</th>
+<td>
+<ul>
+<li>ESP32-S3-WROOM-1（44ピン）</li>
+<li>N16R8（Flash 16MB / PSRAM 8MB）または N8R2</li>
+<li>2.4GHz Wi-Fi、Bluetooth LE</li>
+<li>USB Type-C ×2、RGB LED</li>
+</ul>
+<p><a href="_Doc/ESP32-S3_spec.html">仕様まとめ</a></p>
+</td>
+<td>
+<p class="project"><a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Test/README.md">Project1～Project6</a></p>
+<ul>
+<li>Project1：FTP サーバー</li>
+<li>Project2：SFTP サーバー</li>
+<li>Project3：簡易 Web サーバー</li>
+<li>Project4：ネットワーク音楽プレーヤー</li>
+<li>Project5：Wi-Fi スピーカー</li>
+<li>Project6：ネットワーク音楽プレーヤー（NAS 対応）</li>
+</ul>
+</td>
+</tr>
+</tbody>
+</table>
+
 <p>ソースコードと説明は <a href="https://github.com/satosh-osuga/ESP32_AI_Project">GitHub のリポジトリ</a>を参照してください。</p>
+</main>
 </body>
 </html>
