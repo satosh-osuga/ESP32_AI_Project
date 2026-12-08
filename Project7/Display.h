@@ -675,16 +675,34 @@ static void drawBatteryDiag(const ScreenData& d) {
   diagFont.draw(canvas, "VSYS " + String(d.vsysCv / 100.0f, 2) + "V", left + 190, top + 36, vsysColor);
   diagFont.draw(canvas, "6min", right - diagFont.width("6min"), top + 36, RGB565_DARKGREY);
 
-  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近6分間で右端が現在。4.20V（満充電）に横線を引く
-  const int graphX = left + 54, graphW = right - graphX;
+  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近6分間で右端が現在。4.20V（100%）と 3.30V（0%）に横線を引く
+  const int graphX = left + 90, graphW = right - graphX;
   const int graphY = top + 74, graphH = top + STATUS_Y - 10 - graphY;
   const int lowMv = 2800, highMv = 5200;
   auto yOf = [&](int mv) { return graphY + graphH - (constrain(mv, lowMv, highMv) - lowMv) * graphH / (highMv - lowMv); };
-  const int marks[] = { lowMv, 4200, highMv };
+  const int marks[] = { lowMv, BATTERY_EMPTY_MV, BATTERY_FULL_MV, highMv };
   for (int mv : marks) {
-    canvas->drawFastHLine(graphX, yOf(mv), graphW, mv == 4200 ? RGB565_SKYBLUE : RGB565_DARKGREY);
+    const uint16_t color = mv == BATTERY_FULL_MV    ? RGB565_SKYBLUE
+                           : mv == BATTERY_EMPTY_MV ? RGB565_RED
+                                                    : RGB565_DARKGREY;
+    canvas->drawFastHLine(graphX, yOf(mv), graphW, color);
+    if (mv == lowMv) continue;  // 下端は線だけ（数値は出さない）
     statusFont.draw(canvas, String(mv / 1000.0f, 2), left, yOf(mv) - statusFont.height() / 2,
-                    mv == 4200 ? RGB565_SKYBLUE : RGB565_LIGHTGREY);
+                    color == RGB565_DARKGREY ? RGB565_LIGHTGREY : color);
+  }
+
+  // 電池マーク：胴の高さを 0%〜100% の線に合わせ、残量を下から4段階で塗る（色と段数は最終行と同じ）
+  {
+    const int mv = d.batteryCv * 10;
+    const int percent = batteryPercent(mv), lit = batteryBlocks(mv);
+    const uint16_t color = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                           : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                             : RGB565_LIGHTGREY;
+    const int x = left + 52, w = 24, y = yOf(BATTERY_FULL_MV), h = yOf(BATTERY_EMPTY_MV) - y + 1;
+    canvas->fillRect(x + 7, y - 5, w - 14, 5, color);  // 上の端子
+    canvas->drawRect(x, y, w, h, color);
+    const int cellH = (h - 4) / 4;
+    for (int i = 0; i < lit; i++) canvas->fillRect(x + 3, y + h - 2 - (i + 1) * cellH, w - 6, cellH - 2, color);
   }
   const int count = batteryHistoryCount;
   const int first = (batteryHistoryNext - count + BATTERY_HISTORY) % BATTERY_HISTORY;

@@ -145,7 +145,7 @@ figure a{display:block;cursor:zoom-in}
 <figure><a href="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" target="_blank" rel="noopener"><img src="T-DisplayS3-AMOLED/sampleImage/2026-12-05 19.52.22.jpg" alt="診断画面"></a><figcaption>診断画面（日付と時刻、各コアの負荷、バッテリー、起動の理由、WiFi の電波強度、ビットレート、サンプリング周波数、FATFS の使用量と全容量、左右の音量の横メーター。白いブロックは最高点。文字は等幅フォント）</figcaption></figure>
 
 <h3>バッテリー診断画面</h3>
-<p>1行目の左上は <code>DIAG BAT</code> です（右上の時刻と最終行は通常の表示と同じ）。中央に電池の電圧（BAT、緑）と VSYS の電圧（オレンジ）の数値と、直近6分間の変化のグラフ（1秒ごと。縦は 2.80～5.20 V、4.20 V に横線、右端が現在）を表示します。この画面を開いたとき再生中なら一時停止し、閉じると再開します。VSYS の測定には分圧回路が必要です（<a href="Project7_Wiring.html">配線図</a>）。</p>
+<p>1行目の左上は <code>DIAG BAT</code> です（右上の時刻と最終行は通常の表示と同じ）。中央に電池の電圧（BAT、緑）と VSYS の電圧（オレンジ）の数値と、直近6分間の変化のグラフ（1秒ごと。縦は 2.80～5.20 V、4.20 V と 3.30 V に横線、右端が現在）を表示します。グラフの左側には、残量を4段階で示す電池マークがあります。この画面を開いたとき再生中なら一時停止し、閉じると再開します。VSYS の測定には分圧回路が必要です（<a href="Project7_Wiring.html">配線図</a>）。</p>
 
 <h2 id="battery">Project7 のバッテリー残量表示</h2>
 <p>画面の最終行に、<code>BAT: 52% □■■■</code> の形式で残量と4段階のブロックを表示します。ブロックは右側から点灯します。</p>
