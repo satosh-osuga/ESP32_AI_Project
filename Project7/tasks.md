@@ -4,34 +4,9 @@
 
 ## ブロック図
 
-音声の処理を Core 1、画面の描画を Core 0 に分けている。太い線は音声の流れ、点線は操作と画面表示の情報。
+音声の処理を Core 1、画面の描画を Core 0 に分けている。赤の太い線は音声の流れ、灰色の線は操作と画面表示の情報。
 
-```mermaid
-flowchart TB
-    NAS["NAS / DLNA"]
-    subgraph C1["Core 1：再生と操作"]
-        buttons["buttons（優先度 6）<br>スイッチ"]
-        loopTask["loopTask（優先度 1）<br>Web 画面、SFTP など"]
-        player["player（優先度 5）<br>曲の受信、デコード"]
-        ring[("PCM バッファ")]
-        audio["audio（優先度 6）<br>音量の適用、出力"]
-    end
-    subgraph C0["Core 0：画面と無線"]
-        wifi["WiFi / TCP/IP"]
-        display["display（優先度 1）<br>画面の描画、VU・FFT"]
-    end
-    DAC["PCM5102A"]
-    LCD["AMOLED"]
-
-    NAS ==> player
-    player ==> ring
-    ring ==> audio
-    audio == I2S ==> DAC
-    buttons -. 操作 .-> player
-    loopTask -. 操作 .-> player
-    audio -. 波形 .-> display
-    display -.-> LCD
-```
+![Project7 のタスク構成のブロック図](tasks.svg)
 
 ## タスクの一覧
 
