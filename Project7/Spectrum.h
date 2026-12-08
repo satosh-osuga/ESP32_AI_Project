@@ -11,6 +11,7 @@
 
 const int SPECTRUM_FFT_SIZE = 1024;
 const int SPECTRUM_BANDS = 12;
+const int SPECTRUM_WIDE_BANDS = 32;  // スクリーンセーバー用（左右をまとめて分ける）
 const float SPECTRUM_MIN_HZ = 60.0f;
 const float SPECTRUM_MAX_HZ = 16000.0f;
 const float SPECTRUM_FLOOR_DB = -60.0f;  // バーの下端
@@ -90,8 +91,8 @@ static void spectrumFft() {
   }
 }
 
-// 1チャンネル分の波形から、各帯域の大きさ（0〜1）を levels（SPECTRUM_BANDS個）に入れる
-static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels) {
+// 1チャンネル分の波形から、各帯域の大きさ（0〜1）を levels（bands個）に入れる
+static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels, int bands) {
   for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
     spectrumData[2 * i] = wave[i] / 32768.0f * spectrumWindow[i];
     spectrumData[2 * i + 1] = 0.0f;
@@ -101,11 +102,11 @@ static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels) {
   // 帯域は対数で等分する。低音側は幅が1ビンより狭くなるので、1ビンずつ割り当てる
   const float binHz = (float)rate / SPECTRUM_FFT_SIZE;
   const float top = min(SPECTRUM_MAX_HZ, rate / 2.0f);
-  const float ratio = powf(top / SPECTRUM_MIN_HZ, 1.0f / SPECTRUM_BANDS);
+  const float ratio = powf(top / SPECTRUM_MIN_HZ, 1.0f / bands);
   const float reference = SPECTRUM_FFT_SIZE / 4.0f;  // 最大振幅の正弦波が 0dB になる値
   int first = max(1, (int)(SPECTRUM_MIN_HZ / binHz));
   float edge = SPECTRUM_MIN_HZ;
-  for (int band = 0; band < SPECTRUM_BANDS; band++) {
+  for (int band = 0; band < bands; band++) {
     edge *= ratio;
     int end = max(first + 1, (int)(edge / binHz));
     float peak = 0.0f;
@@ -120,24 +121,42 @@ static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels) {
   }
 }
 
-// 全バーの大きさ（0〜1）を levels（SPECTRUM_BARS個。左、右の順）に入れる。
-// 前回の呼び出しから新しい波形が無ければ false
-bool spectrumCompute(float* levels) {
-  static int16_t wave[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];
+static int16_t spectrumCopy[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];  // 解析する波形（描画タスクだけが使う）
+
+// 直近の波形を spectrumCopy に写す。前回の呼び出しから新しい波形が無ければ false
+static bool spectrumTakeWave(uint32_t& rate) {
   static uint32_t lastSerial = 0;
-  uint32_t rate = 0;
+  rate = 0;
   bool fresh = false;
   portENTER_CRITICAL(&spectrumMux);
   if (spectrumSerial != lastSerial) {
     lastSerial = spectrumSerial;
-    memcpy(wave, spectrumWave, sizeof(wave));
+    memcpy(spectrumCopy, spectrumWave, sizeof(spectrumCopy));
     rate = spectrumRate;
     fresh = true;
   }
   portEXIT_CRITICAL(&spectrumMux);
-  if (!fresh || rate == 0) return false;
+  return fresh && rate != 0;
+}
 
-  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) spectrumAnalyze(wave[ch], rate, levels + ch * SPECTRUM_BANDS);
+// 全バーの大きさ（0〜1）を levels（SPECTRUM_BARS個。左、右の順）に入れる。
+// 前回の呼び出しから新しい波形が無ければ false
+bool spectrumCompute(float* levels) {
+  uint32_t rate;
+  if (!spectrumTakeWave(rate)) return false;
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    spectrumAnalyze(spectrumCopy[ch], rate, levels + ch * SPECTRUM_BANDS, SPECTRUM_BANDS);
+  }
+  return true;
+}
+
+// 左右を平均した波形の、各帯域の大きさ（0〜1）を levels（SPECTRUM_WIDE_BANDS個。低音から順）に入れる。
+// FFTは1回で済む。前回の呼び出しから新しい波形が無ければ false
+bool spectrumComputeWide(float* levels) {
+  uint32_t rate;
+  if (!spectrumTakeWave(rate)) return false;
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) spectrumCopy[0][i] = (spectrumCopy[0][i] + spectrumCopy[1][i]) / 2;
+  spectrumAnalyze(spectrumCopy[0], rate, levels, SPECTRUM_WIDE_BANDS);
   return true;
 }
 

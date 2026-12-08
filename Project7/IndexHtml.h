@@ -169,11 +169,12 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 </main>
 <script>
 const $ = id => document.getElementById(id);
-// ディスプレイモード（AMOLED画面の表示。ボタンを押すたびに切り替わる）。番号は DisplayMode と同じ（1〜3）
+// ディスプレイモード（AMOLED画面の表示。ボタンを押すたびに切り替わる）。番号は DisplayMode と同じ（1〜4）
 const DMODES = [null,
   {name: 'スペクトラム', icon: '<path d="M3 14h3v6H3zM8 8h3v12H8zM13 11h3v9h-3zM18 4h3v16h-3z"/>'},
   {name: 'VUメーター', icon: '<path d="M12 5C6.9 5 2.7 8.6 2 13.4h2.1C4.8 9.8 8 7.2 12 7.2s7.2 2.6 7.9 6.2H22C21.3 8.6 17.1 5 12 5z"/><path d="M11.2 16.2L16.4 8.6l1.3.9-5.2 7.6z"/><circle cx="12" cy="17.5" r="2.2"/>'},
-  {name: '時刻', icon: '<path d="M12 2a10 10 0 1 0 .01 0zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7z"/>'}
+  {name: '時刻', icon: '<path d="M12 2a10 10 0 1 0 .01 0zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7z"/>'},
+  {name: 'スクリーンセーバー', icon: '<path d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h16V6z"/><path d="M6 12h2v5H6zM9 9h2v8H9zM12 11h2v6h-2zM15 8h2v9h-2z"/>'}
 ];
 
 // 再生モード（ボタンを押すたびに切り替わる）：名前とアイコン

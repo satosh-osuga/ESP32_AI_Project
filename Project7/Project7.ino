@@ -184,16 +184,16 @@ void handleStatus() {
 }
 
 // "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
-void handleRescan() { displayWake(); playerRescan(); sendStatus(); }
-void handleNext() { displayWake(); playerNext(); sendStatus(); }
-void handlePrev() { displayWake(); playerPrev(); sendStatus(); }
-void handlePause() { displayWake(); playerTogglePause(); sendStatus(); }
+void handleRescan() { displayUserActivity(); playerRescan(); sendStatus(); }
+void handleNext() { displayUserActivity(); playerNext(); sendStatus(); }
+void handlePrev() { displayUserActivity(); playerPrev(); sendStatus(); }
+void handlePause() { displayUserActivity(); playerTogglePause(); sendStatus(); }
 // "/api/folders" : フォルダー一覧、"/api/folder?i=N" "/api/prevfolder" "/api/nextfolder" : フォルダー移動
 void handleFolders() { server.send(200, "application/json", playerFoldersJson()); }
-void handlePrevFolder() { displayWake(); playerStepFolder(-1); sendStatus(); }
-void handleNextFolder() { displayWake(); playerStepFolder(1); sendStatus(); }
+void handlePrevFolder() { displayUserActivity(); playerStepFolder(-1); sendStatus(); }
+void handleNextFolder() { displayUserActivity(); playerStepFolder(1); sendStatus(); }
 void handleFolder() {
-  displayWake();
+  displayUserActivity();
   if (server.hasArg("i")) playerSelectFolder(server.arg("i").toInt());
   sendStatus();
 }
@@ -203,24 +203,24 @@ void handleTracks() {
   server.send(200, "application/json", playerTracksJson(folder));
 }
 void handleTrack() {
-  displayWake();
+  displayUserActivity();
   if (server.hasArg("i")) playerSelectTrack(server.arg("i").toInt());
   sendStatus();
 }
 // "/api/mode" : 再生モードを次へ、"/api/mode?v=0-3" : 指定（0:通常 1:フォルダーリピート 2:フォルダーランダム 3:1曲リピート）
 void handleMode() {
-  displayWake();
+  displayUserActivity();
   playerSetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
   sendStatus();
 }
-// "/api/display" : AMOLED画面の表示モードを次へ、"/api/display?v=1-3" : 指定（1:スペクトラム 2:VUメーター 3:時刻）
+// "/api/display" : AMOLED画面の表示モードを次へ、"/api/display?v=1-4" : 指定（1:スペクトラム 2:VUメーター 3:時刻 4:スクリーンセーバー）
 void handleDisplayMode() {
-  displayWake();
+  displayUserActivity();
   displaySetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
   sendStatus();
 }
 void handleVolume() {
-  displayWake();
+  displayUserActivity();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
   sendStatus();
 }
