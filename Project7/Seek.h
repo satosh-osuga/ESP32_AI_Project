@@ -143,6 +143,22 @@ static int adtsFindFrame(const uint8_t* p, size_t len, bool ended) {
   return -1;
 }
 
+// 並んでいるフレームのバイト数とブロック数（1ブロックは1024サンプル）を足し込む。rate はヘッダーの周波数
+static void adtsCount(const uint8_t* p, size_t len, bool ended, uint64_t& bytes, uint64_t& blocks, uint32_t& rate) {
+  static const uint32_t rates[] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
+  int at = adtsFindFrame(p, len, ended);
+  if (at < 0) return;
+  while ((size_t)at + 7 <= len && p[at] == 0xFF && (p[at + 1] & 0xF6) == 0xF0) {
+    const size_t size = ((size_t)(p[at + 3] & 3) << 11) | ((size_t)p[at + 4] << 3) | (p[at + 5] >> 5);
+    const int index = (p[at + 2] >> 2) & 0x0F;
+    if (size < 7 || at + size > len || index >= 13) break;
+    bytes += size;
+    blocks += (p[at + 6] & 3) + 1;
+    rate = rates[index];
+    at += size;
+  }
+}
+
 // ========== FLAC ==========
 struct FlacInfo {
   uint8_t header[42];       // "fLaC"＋STREAMINFO。途中から再生するときにデコーダへ先に渡す

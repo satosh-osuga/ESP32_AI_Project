@@ -696,6 +696,40 @@ static bool growDecodeBuf(uint32_t needed) {
   return true;
 }
 
+// AAC（ADTS）はファイルに長さの情報が無く、曲の出だしはビットレートが低いことがあるので、
+// 曲の中ほどの3か所を読んで長さを見積もる（出力を始める前に呼ぶ）。読む位置は resume に戻す。
+// 戻せなかったときは false。見積もれないときは durationMs を変えない
+static bool aacProbeDuration(AudioSource& src, uint32_t audioStart, uint32_t resume, uint32_t& durationMs) {
+  const size_t chunk = 16 * 1024;
+  const uint32_t audioBytes = src.length() - audioStart;
+  uint8_t* buf = (uint8_t*)heap_caps_malloc(chunk, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!buf) return true;
+  uint64_t bytes = 0, blocks = 0;
+  uint32_t rate = 0;
+  bool moved = false;
+  const unsigned long startMs = millis();
+  for (int i = 1; i <= 3 && !abortRequested() && millis() - startMs < 3000; i++) {  // 遅いサーバーでは打ち切る
+    if (!src.seek(audioStart + audioBytes / 4 * i)) break;
+    moved = true;
+    size_t len = 0;
+    unsigned long dataMs = millis();
+    while (len < chunk && !src.ended() && !abortRequested() && millis() - dataMs < 2000) {
+      const int n = src.read(buf + len, chunk - len);
+      if (n < 0) break;
+      if (n == 0) {
+        delay(2);
+        continue;
+      }
+      len += n;
+      dataMs = millis();
+    }
+    adtsCount(buf, len, src.ended(), bytes, blocks, rate);
+  }
+  heap_caps_free(buf);
+  if (bytes && rate) durationMs = (uint32_t)((uint64_t)audioBytes * blocks / bytes * 1024 * 1000 / rate);
+  return !moved || src.seek(resume) || src.seek(resume);
+}
+
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す。
 // 形式は中身の先頭で判定する（"fLaC" なら FLAC、"ftyp" なら M4A、ADTSの同期語なら AAC、それ以外は MP3）
 static bool decodeStream(AudioSource& src) {
@@ -745,6 +779,7 @@ static bool decodeStream(AudioSource& src) {
   bool flacSync = false;     // シーク後、フレームの先頭を探す
   bool aacSync = false;
   bool eof = false;          // 最後までデコードした（出力が終わるのを待つ）
+  bool aacLengthFixed = false;  // AAC の長さを、再生を始めるときに調べられた
 
   // デコードした音声を出力する。形式が対象外のときと、中断されたときは false
   auto output = [&](const uint8_t* pcm, uint32_t bytes, uint32_t rate, int bits, int channels) -> bool {
@@ -759,7 +794,7 @@ static bool decodeStream(AudioSource& src) {
     setTrackFormat(rate, bits, channels);
     decFrames += frames;
     if (decBytes) playerBitrate = (uint32_t)(decBytes * 8 * rate / decFrames / 1000);
-    if (format == FORMAT_AAC) {
+    if (format == FORMAT_AAC && !aacLengthFixed) {  // 調べられなかったときは、ここまでの平均から見積もる
       estSamples += frames;
       if (fileSize > audioStart && estBytes && estSamples >= rate) {
         durationMs = (uint32_t)((uint64_t)(fileSize - audioStart) * estSamples / estBytes * 1000 / rate);
@@ -1003,6 +1038,26 @@ static bool decodeStream(AudioSource& src) {
           ok = false;
           break;
         }
+        // 曲の長さ：全体が受信済みならすべてのフレームを数え、そうでなければ中ほどを抜き取る
+        if (fileSize && bufBase + bufLen >= fileSize) {
+          uint64_t bytes = 0, blocks = 0;
+          uint32_t rate = 0;
+          adtsCount(streamBuf + bufPos, remain, true, bytes, blocks, rate);
+          if (rate) durationMs = (uint32_t)(blocks * 1024 * 1000 / rate);
+        } else if (fileSize > audioStart && src.seekable()) {
+          if (!aacProbeDuration(src, audioStart, bufBase + bufLen, durationMs)) {
+            decodeError = "AAC: cannot resume the stream";
+            ok = false;
+            break;
+          }
+          lastDataMs = millis();
+          ended = src.ended();
+        }
+        if (durationMs) {
+          aacLengthFixed = true;
+          positionSetLength(durationMs, src.seekable() && fileSize);
+          Serial.printf("AAC duration (estimated): %u ms\n", (unsigned)durationMs);
+        }
       }
     }
 
@@ -1083,7 +1138,7 @@ static bool decodeStream(AudioSource& src) {
         esp_audio_dec_out_frame_t frame = {};
         frame.buffer = decodeBuf;
         frame.len = decodeBufSize;
-        esp_audio_dec_info_t info = {};
+        esp_audio_dec_info_t info = {};  // 埋まるのは開いて最初の1回だけなので使わない
         const esp_audio_err_t err = esp_alac_dec_decode(alac, &raw, &frame, &info);
         if (err == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && growDecodeBuf(frame.needed_size)) continue;
         if (err != ESP_AUDIO_ERR_OK) {
@@ -1091,7 +1146,9 @@ static bool decodeStream(AudioSource& src) {
           ok = false;
           break;
         }
-        if (frame.decoded_size) stop = !output(frame.buffer, frame.decoded_size, info.sample_rate, info.bits_per_sample, info.channel);
+        // 形式は設定（magic cookie）の値を使う
+        const uint8_t* cookie = m4aInfo.alacCookie;
+        if (frame.decoded_size) stop = !output(frame.buffer, frame.decoded_size, readBe32(cookie + 20), cookie[5], cookie[9]);
       } else {
         m4aAdtsHeader(m4aInfo, sampleBytes, adts);
         memcpy(adts + 7, streamBuf + bufPos, sampleBytes);
