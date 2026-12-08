@@ -2,6 +2,8 @@
 
 ESP32-S3 の Arduino IDE スケッチ集。
 
+**[資料一覧（画面の表示サンプル、仕様、配線図）](https://satosh-osuga.github.io/ESP32_AI_Project/)**
+
 | フォルダ | 内容 |
 |---|---|
 | [`Project7/`](Project7/README.md) | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
