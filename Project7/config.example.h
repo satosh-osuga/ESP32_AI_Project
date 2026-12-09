@@ -74,7 +74,7 @@ const uint8_t DISPLAY_BRIGHTNESS_LEVELS[6] = { 40, 80, 120, 160, 208, 255 };  //
 const int DISPLAY_BRIGHTNESS_DEFAULT_LEVEL = 4;        // 起動時の段階（1-6）
 const int DISPLAY_DIM_LEVEL = 4;                      // 減光時の明るさの段階（1-6）。選んだ段階がこれ以下なら減光しない
 const unsigned long DISPLAY_DIM_MS = 30000;           // 操作が無い時間がこれを超えたら減光
-#define DISPLAY_SAVER_MS 60000UL                       // 再生中に操作が無い時間がこれを超えたらスクリーンセーバー（0 なら自動では表示しない）
+#define DISPLAY_SAVER_MS 60000UL                       // DisplayConfig.txt の SaverSec の初期値（ミリ秒）。再生中に操作が無い時間がこれを超えたらスクリーンセーバー（0 なら自動では表示しない）
 const unsigned long DISPLAY_SHIFT_INTERVAL_MS = 60000; // 焼き付き対策で表示位置をずらす間隔
 const unsigned long DISPLAY_POLL_MS = 100;             // 表示内容の変化を確認する間隔
 const uint32_t DISPLAY_TASK_STACK = 8192;

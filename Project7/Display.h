@@ -38,6 +38,7 @@ enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
 
 static volatile NetState displayNet = NET_CONNECTING;
 static volatile unsigned long displayWakeMs = 0;
+static volatile unsigned long displaySaverMs = DISPLAY_SAVER_MS;  // スクリーンセーバーを自動表示するまでの時間（ミリ秒。0 なら自動表示なし）。DisplayConfig.txt の SaverSec で変える
 
 const int DISPLAY_LEVEL_COUNT = sizeof(DISPLAY_BRIGHTNESS_LEVELS) / sizeof(DISPLAY_BRIGHTNESS_LEVELS[0]);
 static volatile int displayLevel = DISPLAY_BRIGHTNESS_DEFAULT_LEVEL;  // 明るさの段階（1-6）
@@ -88,9 +89,11 @@ static void displaySaveConfig() {
   f.print("# DisplayMode: 1 = spectrum, 2 = VU meter, 3 = clock, 4 = screen saver\r\n");
   f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
   f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green, Red)\r\n");
+  f.print("# SaverSec: seconds of no operation before the screen saver starts (0 = never)\r\n");
   f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
   f.print("Bright=" + String((int)displayLevel) + "\r\n");
   f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
+  f.print("SaverSec=" + String(displaySaverMs / 1000UL) + "\r\n");
   f.close();
 }
 
@@ -125,15 +128,24 @@ void displayLoadConfig() {
     int n = val.toInt();
     if (key == "DISPLAYMODE" && n >= 1 && n <= DISPLAY_MODE_COUNT) displayMode = n;
     else if (key == "BRIGHT" && n >= 1 && n <= DISPLAY_LEVEL_COUNT) displayLevel = n;
-    else if (key == "VUFACE") {
+    else if (key == "SAVERSEC") {
+      bool digits = val.length() > 0;
+      for (unsigned int i = 0; i < val.length(); i++) {
+        if (val[i] < '0' || val[i] > '9') digits = false;
+      }
+      if (digits) {
+        if (val.length() > 6 || n > 86400) n = 86400;  // 上限は 86400 秒
+        if (n >= 0) displaySaverMs = (unsigned long)n * 1000UL;
+      }
+    } else if (key == "VUFACE") {
       for (int i = 0; i < METER_FACE_STYLE_COUNT; i++) {
         if (val.equalsIgnoreCase(METER_FACE_STYLES[i].name)) meterFaceStyle = i;
       }
     }
   }
   f.close();
-  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel,
-                METER_FACE_STYLES[meterFaceStyle].name);
+  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s, SaverSec=%lu)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel,
+                METER_FACE_STYLES[meterFaceStyle].name, displaySaverMs / 1000UL);
 }
 
 // 減光を解除する
@@ -305,8 +317,8 @@ static bool updateAutoSaver(bool blocked) {
   const PlayerState state = playerState;
   const bool playing = state == PLAYER_PLAYING ||
                        (displayAutoSaver && (state == PLAYER_CONNECTING || state == PLAYER_BUFFERING));
-  displayAutoSaver = DISPLAY_SAVER_MS > 0 && !blocked && playing && !playerPaused && displayMode != MODE_SAVER &&
-                     millis() - operationMs >= DISPLAY_SAVER_MS;
+  displayAutoSaver = displaySaverMs > 0 && !blocked && playing && !playerPaused && displayMode != MODE_SAVER &&
+                     millis() - operationMs >= displaySaverMs;
   return displayAutoSaver;
 }
 
