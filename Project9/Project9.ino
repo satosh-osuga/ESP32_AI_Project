@@ -11,6 +11,7 @@
 #include "Sftp.h"
 #include "Player.h"
 #include "Display.h"
+#include "BtVolume.h"
 #include "Buttons.h"
 #include "Sleep.h"
 #include "BootLog.h"
@@ -449,6 +450,7 @@ void setup() {
     fatalError = true;
     return;
   }
+  btVolumeInit();  // 受信係のESP32との音量の連動
 }
 
 // メインループ
@@ -470,6 +472,7 @@ void loop() {
   reportTimeSync();
   bootLogWrite();
   playerPoll();
+  btVolumePoll();
   if (serverStarted) server.handleClient();
   if (wifiPhase == WIFI_PHASE_CONNECTED) handleSftp();
   delay(1);

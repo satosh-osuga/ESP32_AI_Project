@@ -1,0 +1,155 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
+#ifndef BT_VOLUME_H
+#define BT_VOLUME_H
+
+// Bluetooth 入力モードの音量を、スマートフォンと連動させる。受信係のESP32（Project10）と UART でやり取りする。
+// 音量を実際にかけるのは本体だけ（受信係は、本体が "BT" を送っている間は音声を減衰しない）。
+// 1行1件のテキストで、形式の合わない行は無視する（GPIO43 には、起動時に ROM のメッセージが出る）。
+//   受信係 → 本体  "LINK c v"  1秒ごとと変化時。c: スマートフォン接続中なら 1、v: スマートフォンの音量（0-127、不明は -1）
+//                  "REG"       スマートフォンが、音量の通知を受け付けるようになった
+//                  "VOL v"     スマートフォンで音量が変えられた
+//   本体 → 受信係  "BT"        Bluetooth 入力モード中、1秒ごと
+//                  "VOL v"     本体の音量（スマートフォンを合わせる）
+// 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
+// 未配線なら何も受信しないので、何もしない。メインループから呼ぶ（Display.h の後に include する）。
+
+#include <driver/gpio.h>
+#include "config.h"
+#include "Player.h"
+#include "Display.h"
+
+// 配線（各線に直列 1kΩ、GND は共通）。変える場合は config.h に同じ名前で #define する
+#ifndef BT_UART_RX_PIN
+#define BT_UART_RX_PIN 3   // ESP32 の GPIO17（TX）
+#endif
+#ifndef BT_UART_TX_PIN
+#define BT_UART_TX_PIN 43  // ESP32 の GPIO16（RX）。U0TXD だが、シリアルは USB（CDCOnBoot=cdc）なので使える
+#endif
+
+static const uint32_t BT_UART_BAUD = 115200;
+static const uint32_t BT_LINK_TIMEOUT_MS = 3500;  // この時間受信が無ければ、受信係はつながっていない
+static const uint32_t BT_BEAT_MS = 1000;          // "BT" を送る間隔
+static const uint32_t BT_VOL_SEND_MS = 100;       // 音量を送る最短の間隔（Web のスライダーなど、続けて変わるとき）
+static const uint32_t BT_SETTLE_MS = 5000;        // 合わせた直後は、スマートフォンから大きい音量が届いても採用しない
+static const uint32_t BT_ECHO_MS = 1000;          // 送ってからこの時間内に届く近い値は、送った値の折り返しとみなす
+static const int BT_ECHO_RANGE = 5;               // 折り返しとみなす差（スマートフォン側の段階に丸められる分）
+
+static bool btVolHeard = false;           // 受信係から一度でも受信した
+static unsigned long btVolHeardMs = 0;
+static bool btVolPhone = false;           // スマートフォンが接続している
+static int btVolPhoneValue = -1;          // スマートフォンの音量（0-127、不明は -1）
+static bool btVolSynced = false;          // 音量を合わせた後（連動している）
+static int btVolLast = 0;                 // 連動している本体の音量（0-100）。違っていれば、本体で変えられた
+static int btVolSent = -1;                // 最後に送った値（0-127）
+static unsigned long btVolSentMs = 0;
+static unsigned long btVolSettleMs = 0;
+
+// 音量の変換（本体 0-100、スマートフォン 0-127）。四捨五入なので、本体 → スマートフォン → 本体で値は変わらない
+static int btVolToPhone(int v) { return (v * 127 + 50) / 100; }
+static int btVolToBody(int v) { return (v * 100 + 63) / 127; }
+
+// 本体の音量をスマートフォンに送る
+static void btVolSend() {
+  btVolLast = playerVolume;
+  btVolSent = btVolToPhone(btVolLast);
+  btVolSentMs = millis();
+  Serial1.printf("VOL %d\n", btVolSent);
+  Serial.printf("BT volume: send %d (%d/127)\n", btVolLast, btVolSent);
+}
+
+// スマートフォンで音量が変えられた
+static void btVolFromPhone(int v) {
+  if (!btVolSynced || !playerBtMode()) return;
+  if (millis() - btVolSentMs < BT_ECHO_MS && abs(v - btVolSent) <= BT_ECHO_RANGE) return;
+  const int body = btVolToBody(v);
+  if (millis() - btVolSettleMs < BT_SETTLE_MS && body > (int)playerVolume) {  // 接続直後：本体の音量に下げてもらう
+    btVolSend();
+    return;
+  }
+  if (body == (int)playerVolume) return;
+  displayAdjustActivity();
+  playerSetVolume(body);
+  btVolLast = playerVolume;  // 受けた値は送り返さない
+  Serial.printf("BT volume: phone %d/127 -> %d\n", v, body);
+}
+
+// 受信した1行を処理する
+static void btVolLine(const char* line) {
+  int c, v, end = -1;
+  if (sscanf(line, "LINK %d %d%n", &c, &v, &end) == 2 && end >= 0 && !line[end] && (c == 0 || c == 1) && v >= -1 && v <= 127) {
+    btVolPhone = c == 1;
+    btVolPhoneValue = v;
+  } else if (end = -1, sscanf(line, "VOL %d%n", &v, &end) == 1 && end >= 0 && !line[end] && v >= 0 && v <= 127) {
+    btVolPhoneValue = v;
+    btVolFromPhone(v);
+  } else if (!strcmp(line, "REG")) {
+    btVolSettleMs = millis();  // このあと、スマートフォンが接続時の音量を送ってくる
+  } else {
+    return;
+  }
+  btVolHeard = true;
+  btVolHeardMs = millis();
+}
+
+// 受信した分を読む（待たない）
+static void btVolReceive() {
+  static char line[24];
+  static size_t len = 0;
+  static bool overflow = false;  // 長すぎる行は、改行まで捨てる
+  for (int n = Serial1.available(); n > 0; n--) {
+    const int ch = Serial1.read();
+    if (ch == '\n') {
+      line[len] = '\0';
+      if (!overflow && len) btVolLine(line);
+      len = 0;
+      overflow = false;
+    } else if (ch != '\r') {
+      if (len < sizeof(line) - 1) line[len++] = (char)ch;
+      else overflow = true;
+    }
+  }
+}
+
+void btVolumeInit() {
+  Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
+  gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
+}
+
+// メインループから呼ぶ
+void btVolumePoll() {
+  static unsigned long beatMs = 0;
+  static bool beating = false;  // "BT" を送っている
+  btVolReceive();
+
+  const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;
+  if (!linked) btVolHeard = false;
+  if (!linked || !playerBtMode()) {
+    btVolSynced = false;
+    beating = false;
+    return;
+  }
+
+  if (!btVolPhone) {
+    btVolSynced = false;
+  } else if (!btVolSynced) {  // スマートフォンの接続、またはモードに入ったとき：小さいほうに合わせる
+    btVolSynced = true;
+    btVolSettleMs = millis();
+    if (btVolPhoneValue >= 0 && btVolToBody(btVolPhoneValue) < (int)playerVolume) {
+      displayAdjustActivity();
+      playerSetVolume(btVolToBody(btVolPhoneValue));
+    }
+    btVolSend();
+  } else if ((int)playerVolume != btVolLast && millis() - btVolSentMs >= BT_VOL_SEND_MS) {  // 本体で変えられた
+    btVolSend();
+  }
+
+  // 音量を合わせた後に送る（受信係が減衰をやめるときに、本体の音量が下がっているように）
+  if (!beating || millis() - beatMs >= BT_BEAT_MS) {
+    beating = true;
+    beatMs = millis();
+    Serial1.print("BT\n");
+  }
+}
+
+#endif  // BT_VOLUME_H
