@@ -36,6 +36,7 @@
 
 - 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）
 - 起動画面のロゴ: `Project7/SplashLogo.h` の`TRIO` は BioRhyme Expanded ExtraBold（Copyright The BioRhyme Project Authors）、下の行は Noto Sans SemiBold（どちらも SIL Open Font License 1.1）で描いて画像にしたもの
+- 日本語の曲名用フォント: `Project9/data/NotoSansJP24.vlw`（Noto Sans JP Medium をビットマップに変換。SIL Open Font License 1.1、全文は `Project9/data/OFL.txt`）
 - ライセンス: SIL Open Font License 1.1（https://openfontlicense.org/）
 - 著作権: Noto フォントの各著作権者（Google ほか）。正確な表示は元のフォントファイルに従います。
 

@@ -414,6 +414,7 @@ void setup() {
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
   if (!displayInit()) Serial.println("Display initialization failed");
+  if (fsOk) titleFontInit();  // 曲名の日本語フォント（あれば）を、裏で PSRAM に読み込む
   if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);
 

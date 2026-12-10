@@ -9,13 +9,16 @@
 //   文字ごとに28バイト: コード, 高さ, 幅, 送り幅, 上端（ベースラインからの高さ）, 左端のずれ, 予約
 //   続けて、文字順に1画素1バイトの濃度データ（幅×高さ）
 // 濃度は黒の背景に対して合成する。
+// 文字の多いフォントは、buildIndex で作る索引を渡すと二分探索で文字を探す（文字コードの順に並んでいること）。
 
 #include <Arduino.h>
 
 class VlwFont {
 public:
-  // spaceWidth は空白の幅（0 なら文字の高さから決める）。等幅フォントでは文字の幅を指定する
-  explicit VlwFont(const uint8_t* data, int spaceWidth = 0) : data(data), count(read32(0)), spaceWidth(spaceWidth) {
+  // spaceWidth は空白の幅（0 なら文字の高さから決める）。等幅フォントでは文字の幅を指定する。
+  // offsets は buildIndex で作る索引（無ければ、先頭から順に探す）
+  explicit VlwFont(const uint8_t* data, int spaceWidth = 0, const uint32_t* offsets = nullptr)
+      : data(data), count(read32(data, 0)), spaceWidth(spaceWidth), offsets(offsets) {
     // 行の高さは、実際の文字の上端と下端から求める
     for (int i = 0; i < count; i++) {
       Glyph g = glyphAt(i);
@@ -26,6 +29,34 @@ public:
   }
 
   int height() const { return ascent + descent; }
+
+  // ファイルから読んだデータ（size バイト）の文字数。ヘッダーがおかしければ 0
+  static int glyphCount(const uint8_t* data, size_t size) {
+    if (size < 24) return 0;
+    const int32_t n = read32(data, 0);
+    return n > 0 && (size_t)n <= (size - 24) / 28 ? n : 0;
+  }
+
+  // データが壊れていないか調べながら、各文字の濃度データの位置を offsets（文字数ぶん）に入れる。
+  // 文字コードが昇順でない、寸法が範囲外、全体の大きさが合わない（コピーが途中など）場合は false
+  static bool buildIndex(const uint8_t* data, size_t size, uint32_t* offsets, int maxAscent, int maxDescent) {
+    const int n = glyphCount(data, size);
+    if (!n) return false;
+    size_t offset = 24 + (size_t)n * 28;
+    int32_t previous = -1;
+    for (int i = 0; i < n; i++) {
+      const size_t at = 24 + (size_t)i * 28;
+      const int32_t code = read32(data, at), h = read32(data, at + 4), w = read32(data, at + 8);
+      const int32_t adv = read32(data, at + 12), top = read32(data, at + 16), left = read32(data, at + 20);
+      if (code <= previous || h < 0 || h > 64 || w < 0 || w > 64 || adv < 0 || adv > 64 || left < -64 || left > 64) return false;
+      if (h && (top > maxAscent || h - top > maxDescent || top < -64)) return false;
+      previous = code;
+      offsets[i] = offset;
+      offset += (size_t)w * h;
+      if (offset > size) return false;
+    }
+    return offset == size;
+  }
 
   // すべての文字がこのフォントにあるか（空白は常に描ける）
   bool covers(const String& s) const {
@@ -82,6 +113,20 @@ public:
     }
   }
 
+  // UTF-8の1文字を取り出して pos を進める。不正なバイトは U+FFFD
+  static uint32_t nextCode(const String& s, size_t& pos) {
+    uint8_t c = (uint8_t)s[pos++];
+    if (c < 0x80) return c;
+    int more = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 0;
+    if (!more) return 0xFFFD;
+    uint32_t code = c & (0x3F >> more);
+    for (int i = 0; i < more; i++) {
+      if (pos >= s.length() || ((uint8_t)s[pos] & 0xC0) != 0x80) return 0xFFFD;
+      code = (code << 6) | ((uint8_t)s[pos++] & 0x3F);
+    }
+    return code;
+  }
+
 private:
   struct Glyph {
     uint32_t code;
@@ -92,6 +137,7 @@ private:
   const uint8_t* data;
   int count;
   int spaceWidth;
+  const uint32_t* offsets;
   int ascent = 0;
   int descent = 0;
 
@@ -128,7 +174,9 @@ private:
     return (r << 11) | (g << 5) | b;
   }
 
-  int32_t read32(size_t at) const {
+  int32_t read32(size_t at) const { return read32(data, at); }
+
+  static int32_t read32(const uint8_t* data, size_t at) {
     uint32_t v = 0;
     for (int i = 0; i < 4; i++) v = (v << 8) | pgm_read_byte(data + at + i);
     return (int32_t)v;
@@ -142,6 +190,21 @@ private:
   }
 
   bool find(uint32_t code, Glyph& out) const {
+    if (offsets) {  // 二分探索
+      int low = 0, high = count - 1;
+      while (low <= high) {
+        const int mid = (low + high) / 2;
+        const uint32_t c = (uint32_t)read32(24 + (size_t)mid * 28);
+        if (c == code) {
+          out = glyphAt(mid);
+          out.offset = offsets[mid];
+          return true;
+        }
+        if (c < code) low = mid + 1;
+        else high = mid - 1;
+      }
+      return false;
+    }
     size_t offset = 24 + (size_t)count * 28;
     for (int i = 0; i < count; i++) {
       Glyph g = glyphAt(i);
@@ -172,20 +235,6 @@ private:
       pos = next;
     }
     return pos;
-  }
-
-  // UTF-8の1文字を取り出して pos を進める。不正なバイトは U+FFFD
-  static uint32_t nextCode(const String& s, size_t& pos) {
-    uint8_t c = (uint8_t)s[pos++];
-    if (c < 0x80) return c;
-    int more = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 0;
-    if (!more) return 0xFFFD;
-    uint32_t code = c & (0x3F >> more);
-    for (int i = 0; i < more; i++) {
-      if (pos >= s.length() || ((uint8_t)s[pos] & 0xC0) != 0x80) return 0xFFFD;
-      code = (code << 6) | ((uint8_t)s[pos++] & 0x3F);
-    }
-    return code;
   }
 
   // RGB565の色を黒の背景に濃度 alpha で重ねた色

@@ -7,8 +7,8 @@
 // 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
 // スクリーンセーバーは、全画面の星空で、星の輝きが周波数帯ごとの音の大きさで変わる（一時停止・停止中は中央に PAUSED）。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
-// 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
-// （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
+// 文字はVLWフォントで描く。曲名は、FATFS に日本語フォントがあれば漢字・カタカナも表示できる（TitleFont.h）。
+// 無ければ英数字とひらがなだけ。フォントに無い文字を含む名前は「---」にする（Web画面にはそのまま表示される）。
 // Player.h の後に include する。
 
 #include <WiFi.h>
@@ -23,7 +23,7 @@
 #include "BootLog.h"
 #include "SplashLogo.h"
 #include "VlwFont.h"
-#include "Latin_Hiragana_24.h"
+#include "TitleFont.h"
 #include "NotoSansBold15.h"
 #include "NotoSansBold36.h"
 #include "NotoSansMonoSCB27.h"
@@ -274,7 +274,6 @@ const int STATUS_Y = 210;
 const int SPECTRUM_ROW_FIRST = 42;
 const int SPECTRUM_ROWS = 172;
 
-static const VlwFont titleFont(Latin_Hiragana_24);  // 曲名
 static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
 static const VlwFont popupFont(NotoSansBold36);     // スリープ前のポップアップ
 static const VlwFont diagFont(NotoSansMonoSCB27, 15);  // 診断画面（等幅。1文字の幅は15px）
@@ -334,7 +333,8 @@ static String trackTitle(const String& track) {
   s = s.substring(s.lastIndexOf('/') + 1);
   if (isUrl(track)) s = urlDecode(s);
   stripAudioExtension(s);
-  return titleFont.covers(s) ? s : String("---");
+  s = composeVoicedKana(s);
+  return titleFont().covers(s) ? s : String("---");
 }
 
 // Bluetooth 入力の1行目：「曲名 - アーティスト名」。曲名が分からなければモード名。
@@ -343,8 +343,11 @@ static String btScreenTitle() {
   String title, artist;
   playerGetBtTrack(title, artist);
   if (!title.length()) return "Bluetooth input";
-  String s = titleFont.covers(title) ? title : String("---");
-  if (artist.length() && titleFont.covers(artist)) s += " - " + artist;
+  title = composeVoicedKana(title);
+  artist = composeVoicedKana(artist);
+  const VlwFont& font = titleFont();
+  String s = font.covers(title) ? title : String("---");
+  if (artist.length() && font.covers(artist)) s += " - " + artist;
   return s;
 }
 
@@ -1133,7 +1136,7 @@ static void drawMeters(const ScreenData& d) {
     }
 
     // 「VU」とチャンネル名
-    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, panelTop + 78, METER_INK);
+    titleFontBuiltin.draw(canvas, "VU", cx - titleFontBuiltin.width("VU") / 2, panelTop + 78, METER_INK);
     statusFont.draw(canvas, names[ch], left + 10, panelBottom - 24, METER_FRAME);
 
     // 針（細く長く。根元は台座の下に隠れる）
@@ -1454,7 +1457,7 @@ static void drawScreen(const ScreenData& d) {
 
   // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
   int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? smallClockWidth(d.clock) + 16 : 0;
-  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+  titleFont().drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
   if (clockWidth) drawSmallClock(d.clock, right - smallClockWidth(d.clock), top + 1);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
