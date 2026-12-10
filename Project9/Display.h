@@ -206,10 +206,11 @@ void displaySetStatus(NetState net) {
   displayNet = net;
 }
 
-// Bluetooth の受信機の確認の表示（最終行に重ねる）。メインループから呼ぶ
-const unsigned long DISPLAY_BT_MISSING_MS = 3000;          // 「No BT receiver」を表示する時間
+// Bluetooth の受信機の確認などの表示（最終行に重ねる）。メインループから呼ぶ
+const unsigned long DISPLAY_BT_MISSING_MS = 3000;          // 「No BT receiver」「No phone connected」を表示する時間
 static volatile bool displayBtChecking = false;            // 確認中
-static volatile bool displayBtMissing = false;             // 見つからなかった
+static volatile bool displayBtMissing = false;             // 見つからなかった（受信機、またはスマートフォン）
+static volatile bool displayBtNoPhone = false;             // 見つからなかったのはスマートフォン
 static volatile unsigned long displayBtMissingMs = 0;
 
 void displaySetBtChecking(bool checking) {
@@ -217,11 +218,15 @@ void displaySetBtChecking(bool checking) {
   displayBtChecking = checking;
 }
 
-void displayShowBtMissing() {
+static void displayShowBtResult(bool noPhone) {
+  displayBtNoPhone = noPhone;
   displayBtMissingMs = millis();
   displayBtMissing = true;
   displayUserActivity();
 }
+
+void displayShowBtMissing() { displayShowBtResult(false); }
+void displayShowBtNoPhone() { displayShowBtResult(true); }
 
 void displayClearBtNotice() {
   displayBtChecking = false;
@@ -279,7 +284,7 @@ struct ScreenData {
   String title, source, ip, clock;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
-  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし）
+  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし、5:スマートフォン未接続）
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
@@ -519,8 +524,8 @@ static void drawOverlay(const ScreenData& d) {
   const int barW = right - barX;
   if (d.overlay >= 3) {
     const bool checking = d.overlay == 3;
-    statusFont.draw(canvas, checking ? "Checking BT receiver..." : "No BT receiver", left, top + STATUS_Y,
-                    checking ? RGB565_YELLOW : RGB565_ORANGE);
+    const char* text = checking ? "Checking BT receiver..." : d.overlay == 5 ? "No phone connected" : "No BT receiver";
+    statusFont.draw(canvas, text, left, top + STATUS_Y, checking ? RGB565_YELLOW : RGB565_ORANGE);
   } else if (d.overlay == 1) {
     statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
     canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
@@ -1558,9 +1563,9 @@ static void displayTask(void*) {
         overlayStartMs = millis();
       }
       if (overlay && millis() - overlayStartMs >= VOLUME_SHOW_MS) overlay = 0;
-      // BT受信機の確認の表示。出し始めは音量などの表示より優先し、表示中に音量などを変えたら、そちらを出す
+      // BT受信機の確認などの表示。出し始めは音量などの表示より優先し、表示中に音量などを変えたら、そちらを出す
       if (displayBtMissing && millis() - displayBtMissingMs >= DISPLAY_BT_MISSING_MS) displayBtMissing = false;
-      const int btNotice = displayBtChecking ? 3 : displayBtMissing ? 4 : 0;
+      const int btNotice = displayBtChecking ? 3 : !displayBtMissing ? 0 : displayBtNoPhone ? 5 : 4;
       if (btNotice != lastBtNotice) {
         lastBtNotice = btNotice;
         if (btNotice) overlay = 0;

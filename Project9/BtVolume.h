@@ -34,6 +34,10 @@
 //   ・まだ届いていないときに再生/一時停止スイッチを長押しすると、もう一度確認し（最長3秒。起動の確認中なら、その終わりまで）、
 //     届けばモードに入る。届かなければ、画面に "No BT receiver" を出す
 //   ・Bluetooth 入力モードでスリープから復帰して、起動の確認の間に届かなければ、通常のモードに戻して同じ表示をする
+// スマートフォンの接続待ちの打ち切り：Bluetooth 入力モードで、スマートフォンが接続していない状態（"LINK" の c が 0、
+// または受信係から届かない）が60秒（BT_NO_PHONE_MS）続いたら、モードを抜けて、画面に "No phone connected" を出す。
+// モードに入ってからの接続待ちも、使用中に切断された後も同じ。接続したら、数え直す（接続中の再生停止では抜けない）。
+// 抜けるときの動きは、長押しと同じ（受信係には "IDLE" を送るので、受信係は待機する）。
 // 受信係を後から起動した場合や、"IDLE" を取りこぼした場合も、"LINK" への返事で本体のモードに合う。
 // 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
 // 未配線なら何も受信しないので、音量の連動はしない（"WAKE"、モードを抜けるときの "IDLE"、スリープ前の "SLEEP" は、受信を待たずに送る）。
@@ -58,6 +62,7 @@ static const uint32_t BT_PING_MS = 500;           // "PING" を送る間隔
 static const uint32_t BT_PROBE_BOOT_MS = 10000;   // 起動してから、受信係を確認する時間
 static const uint32_t BT_PROBE_RETRY_MS = 3000;   // 長押しされたときに、確認し直す時間
 static const uint32_t BT_LINK_TIMEOUT_MS = 3500;  // この時間受信が無ければ、受信係はつながっていない
+static const uint32_t BT_NO_PHONE_MS = 60000;     // スマートフォンが接続していない状態がこの時間続いたら、モードを抜ける
 static const uint32_t BT_BEAT_MS = 1000;          // "BT" を送る間隔
 static const uint32_t BT_WAKE_MS = 1000;          // "WAKE" を送る間隔（受信係が待つ時間 2.5 秒より短くする）
 static const uint32_t BT_WAKE_FAST_MS = 200;      // 同上。受信係から届くまで（起きるきっかけの1回目は読めないので、すぐに次を送る）
@@ -251,13 +256,35 @@ static void btProbePoll() {
   }
 }
 
+// Bluetooth 入力モードで、スマートフォンが接続していない状態が続いたら、モードを抜ける。btPowerPoll から呼ぶ。
+// 時間はモード中だけ数える（スリープや再起動の後は、最初から）
+static void btNoPhonePoll() {
+  static bool counting = false;
+  static unsigned long sinceMs = 0;
+  const bool connected = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS && btVolPhone;
+  if (!playerBtMode() || connected) {
+    counting = false;
+    return;
+  }
+  if (!counting) {
+    counting = true;
+    sinceMs = millis();
+  } else if (millis() - sinceMs >= BT_NO_PHONE_MS) {
+    counting = false;
+    playerToggleBt();
+    displayShowBtNoPhone();
+    Serial.println("BT: no phone, input off");
+  }
+}
+
 // メインループから呼ぶ（btVolumePoll より前）：受信し、受信係の状態を本体のモードに合わせる。
 // モードはボタンのタスクで変わるので、ここで調べて送る
 void btPowerPoll() {
   static int lastMode = -1;  // 前回のモード（-1: 起動直後）
   static unsigned long idleMs = 0;
   btVolReceive();
-  btProbePoll();  // モードが変わることがあるので、下の判定より先に行う
+  btProbePoll();    // モードが変わることがあるので、下の判定より先に行う
+  btNoPhonePoll();  // 同上
   const bool awake = btVolLinkReceived;
   btVolLinkReceived = false;
   // モードを抜けるときは、音を下げ終わってから "IDLE" を送る（先に送ると、スマートフォンが一時停止して音が切れる）
