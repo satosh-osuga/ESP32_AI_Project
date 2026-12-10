@@ -103,12 +103,13 @@ static unsigned long lastPlaylistCheckMs = 0;
 const int PLAYLIST_MAX_ENTRIES = 100;                  // playlist.txt の最大行数
 
 // ========== スリープをまたぐ引き継ぎ ==========
-// 音量・再生モード・再生中の曲は、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
+// 音量・再生モード・再生中の曲・Bluetooth 入力モードは、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
 // 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ
 struct SleepResume {
   bool valid;
   uint8_t volume;
   uint8_t mode;
+  bool bt;          // Bluetooth 入力モード
   char track[512];  // 再生中の曲（NASのパスまたはURL）。長すぎる場合は空
 };
 static RTC_DATA_ATTR SleepResume sleepResume;
@@ -444,6 +445,7 @@ void playerSaveForSleep() {
   xSemaphoreGive(playerMutex);
   sleepResume.volume = playerVolume;
   sleepResume.mode = playerMode;
+  sleepResume.bt = reqBt;
   strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
   sleepResume.valid = true;
 }
@@ -454,9 +456,10 @@ void playerRestoreAfterSleep() {
   sleepResume.valid = false;
   playerSetVolume(sleepResume.volume);
   playerSetMode(sleepResume.mode);
-  resumeTrack = sleepResume.track;
-  Serial.printf("Resumed after sleep: volume %u, mode %u, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
-                resumeTrack.c_str());
+  resumeTrack = sleepResume.track;  // Bluetooth 入力モードなら、モードを抜けたときに再生する
+  reqBt = sleepResume.bt;
+  Serial.printf("Resumed after sleep: volume %u, mode %u, bt %d, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
+                (int)reqBt, resumeTrack.c_str());
 }
 
 // スリープの前に呼ぶ：再生をやめて通信を閉じ、再生タスクを止めるように依頼する

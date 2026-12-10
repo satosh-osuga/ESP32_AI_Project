@@ -5,7 +5,8 @@
 
 // スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押し、または電池の電圧低下で入り、
 // 画面モード切替スイッチを押すと復帰する。
-// 復帰は再起動と同じで、setup() から始まる（音量・再生モード・再生中の曲は Player.h で引き継ぐ）。
+// 復帰は再起動と同じで、setup() から始まる（音量・再生モード・再生中の曲・Bluetooth 入力モードは Player.h で引き継ぐ）。
+// 受信係のESP32には、スリープに入ることを知らせる（BtVolume.h）。
 // Buttons.h の後に include する。
 
 #include <WiFi.h>
@@ -15,6 +16,7 @@
 #include "config.h"
 #include "Player.h"
 #include "Display.h"
+#include "BtVolume.h"
 
 // スイッチが離され、その状態が 50 ms 続くまで待つ（押したままスリープすると、すぐに復帰してしまう）
 static void waitForRelease(uint8_t pin) {
@@ -47,12 +49,13 @@ static bool batteryNeedsSleep() {
 // メインループから、audioOutMute() で音を消した後に呼ぶ。戻らない
 void enterSleep() {
   Serial.println("Entering sleep");
+  btNotifySleep();                         // 受信係のESP32を待機させる（スマートフォンを切断する）
   if (!playerPaused) playerTogglePause();  // 再生を一時停止する
   playerRequestStop();                     // 曲の通信を閉じて、再生タスクを止める
   displaySleep();
   digitalWrite(WIFI_LED_PIN, LOW);
   const bool stopped = playerWaitStopped(3000);
-  playerSaveForSleep();  // 音量・再生モード・曲を引き継ぐ
+  playerSaveForSleep();  // 音量・再生モード・曲・Bluetooth 入力モードを引き継ぐ
   displaySaveIfDirty();  // 未保存の表示設定を書き込む
   // 通信を閉じている途中でWiFiを切ると異常終了するので、再生タスクが止まったときだけ切る。
   // 止まらない場合（接続の待ち時間中など）も、ディープスリープに入れば無線の電源は切れる
