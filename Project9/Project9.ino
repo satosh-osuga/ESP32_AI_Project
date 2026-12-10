@@ -464,7 +464,7 @@ void loop() {
     enterSleep();
   }
   updateStatus();
-  btPowerPoll();  // 受信係のESP32を、Bluetooth 入力モードなら起こし、それ以外は待機させる
+  btPowerPoll();  // 受信係のESP32に、Bluetooth 入力モードかどうかを知らせる（モードなら起こす）
   if (fatalError) {
     delay(10);
     return;

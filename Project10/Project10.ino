@@ -9,11 +9,16 @@
 // 本体とつながっていなければ、これまでどおりここでスマートフォンの音量をかける。
 // 本体から曲送りの指示を受けたら、スマートフォンを前の曲/次の曲にする（AVRCP）。
 // 起動したら、前回の接続先に、つながるまで何回か接続し直す。
-// 本体から待機の指示（"SLEEP"。本体が Bluetooth 入力モードでないときと、スリープするとき）を受けたら、
-// スマートフォンを切断して再起動し、Bluetooth を起動せずにライトスリープで待つ。
-// 本体からの "WAKE"（本体が Bluetooth 入力モードの間）を受信したら、もう一度再起動して通常の動作に戻る
+// 本体が Bluetooth 入力モードを抜けたら（"IDLE"）、HOLD_MS の間はスマートフォンとの接続を維持する。
+// 再生中だったら一時停止を指示し、その間に本体がモードに戻れば（"WAKE"）、再生を指示する（AVRCP）。
+// 維持している間にスマートフォン側で再生が操作されたら、再生の指示はしない。
+// 次のときは待機する：スマートフォンを切断して再起動し、Bluetooth を起動せずにライトスリープで待つ。
+//   ・維持の時間が過ぎた
+//   ・本体がスリープする（"SLEEP"。すぐに待機する）
+//   ・モードを抜けた時点や維持している間に、スマートフォンが接続していない
+// 待機中に本体からの "WAKE"（本体が Bluetooth 入力モードの間）を受信したら、もう一度再起動して通常の動作に戻る
 // （起動時の再接続でスマートフォンにつながる）。
-// 待機の指示を受けたときに再生中だったら、復帰して接続した後、スマートフォンに再生を指示する（AVRCP）。
+// 再生中（または、こちらが一時停止させたまま）で待機した場合は、復帰して接続した後、スマートフォンに再生を指示する。
 // 本体から何も届かなければ、待機せずに通常の動作を続ける。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
@@ -48,6 +53,10 @@ const int BOOT_RECONNECT_QUICK_RETRIES = 3;       // 最初の何回かは、短
 const uint32_t BOOT_RECONNECT_QUICK_MS = 1500;    // 失敗（または無応答）から、次に試みるまで（短い間隔）
 const uint32_t BOOT_RECONNECT_INTERVAL_MS = 7000; // 同上（それ以降）
 
+const uint32_t HOLD_MS = 3 * 60 * 1000;     // 本体がモードを抜けてから、接続を維持する時間
+const uint32_t HOLD_SETTLE_MS = 3000;       // 一時停止を指示してから、再生状態の通知を信用するまで
+const int HOLD_PAUSE_TRIES = 3;             // 一時停止しないときに、指示する最大の回数
+
 const uint32_t DISCONNECT_WAIT_MS = 2000;  // 待機に入る前に、スマートフォンの切断を待つ最長の時間
 const uint32_t WAKE_LISTEN_MS = 2500;      // 待機中に起きたら、この時間 "WAKE" を待つ（本体は1秒以内の間隔で送る）
 const uint64_t LINE_LOW_CHECK_US = 1000000; // 受信の線が LOW のままのときに、調べ直す間隔
@@ -63,7 +72,7 @@ const int RESUME_TRIES = 5;                 // 再生を指示する最大の回
 #define LOGT(fmt, ...) Serial.printf("[%6lu ms] " fmt "\n", (unsigned long)millis(), ##__VA_ARGS__)
 
 static RTC_NOINIT_ATTR uint32_t standbyMagic;  // 再起動をまたいで残る（電源を入れた直後は不定）
-static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。待機に入るときに再生中だった
+static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。復帰したら再生を再開する
 
 static volatile bool playerAppliesVolume = false;  // 本体が音量をかけている（ここでは減衰しない）
 static volatile bool phoneAbsVolume = false;       // スマートフォンから音量の指定があった（絶対音量に対応）
@@ -81,7 +90,19 @@ static volatile uint32_t linkEventMs = 0;          // 最後に接続状態が�
 static volatile bool avrcReady = false;            // AVRCP の準備ができた（再生などの指示を送れる）
 static volatile int playStatus = -1;               // スマートフォンから通知された再生状態（AVRCP、不明は -1）
 static volatile bool audioStarted = false;         // 音声のストリームが流れている（A2DP）
-static bool resumePlay = false;                    // この復帰で、再生を再開する
+static bool resumePlay = false;                    // 再生の再開中（待機からの復帰、または維持中にモードに戻った）
+static bool resumeWasConnected = false;            // 再開中：接続を確認した
+static bool resumeWasReady = false;                // 再開中：AVRCP の準備を確認した
+static uint32_t resumeStepMs = 0;
+static int resumeTries = 0;                        // 再生を指示した回数
+static uint32_t resumeFirstMs = RESUME_FIRST_MS;   // 最初に再生を指示するまでの時間
+static bool resumeForce = false;                   // 再生状態の通知が古いかもしれないので、最初の指示は状態を見ずに送る
+static bool holding = false;                       // 本体がモードを抜けて、接続を維持している
+static uint32_t holdStartMs = 0;
+static bool holdResume = false;                    // モードに戻ったら、再生を再開する
+static bool holdPauseSeen = false;                 // 一時停止したことを確認した
+static uint32_t holdPauseMs = 0;                   // 最後に一時停止を指示した時刻
+static int holdPauseTries = 0;                     // 一時停止を指示した回数
 
 // ライブラリの音量調整を差し替える：本体が音量をかけている間は、受信した音声を変えない
 class SwitchableVolumeControl : public A2DPDefaultVolumeControl {
@@ -206,14 +227,15 @@ void sendVolumeToPhone(int volume) {
   a2dpSink.set_volume(volume);
 }
 
-// 本体の指示で待機する：スマートフォンを切断して再起動し、待機する（戻らない）。
+// 待機する：スマートフォンを切断して再起動し、待機する（戻らない）。
 // ライブラリの end() は前回の接続先を消すので使わず、再起動で Bluetooth を止める
-void sleepWithPlayer() {
+void enterStandby() {
   const bool playing = isPhonePlaying();  // 切断すると iOS は一時停止するので、先に調べる
-  // 前の復帰の再開がまだ終わっていなければ（接続する前にまた待機する場合）、次の復帰に持ち越す
-  const bool resume = playing || resumePlay;
+  // 前の再開がまだ終わっていないとき（接続する前にまた待機する場合）と、
+  // 維持するために一時停止させたままのときは、次の復帰に持ち越す
+  const bool resume = playing || resumePlay || (holding && holdResume);
   resumeMagic = resume ? RESUME_MAGIC : 0;
-  Serial.printf("Player: sleep (%s)\n", playing ? "playing" : resume ? "resume pending" : "not playing");
+  LOGT("Standby: enter (%s)", playing ? "playing" : resume ? "resume pending" : "not playing");
   bootReconnect = true;  // ライブラリからの再接続を止める
   if (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
     a2dpSink.disconnect();
@@ -283,11 +305,88 @@ void standbyUntilWake() {
   esp_restart();
 }
 
+// 再生の再開を始める。firstMs: 最初に指示するまでの時間、force: 最初の指示は、再生状態を見ずに送る
+void startResumePlay(uint32_t firstMs, bool force) {
+  resumePlay = true;
+  resumeWasConnected = false;
+  resumeWasReady = false;
+  resumeTries = 0;
+  resumeFirstMs = firstMs;
+  resumeForce = force;
+}
+
+// 維持している間の一時停止の指示（AVRCP の準備ができていなければ、何もしない）
+void sendHoldPause() {
+  if (!avrcReady) return;
+  holdPauseTries++;
+  holdPauseMs = millis();
+  LOGT("Hold: pause %d/%d", holdPauseTries, HOLD_PAUSE_TRIES);
+  a2dpSink.pause();
+}
+
+// 本体が Bluetooth 入力モードを抜けた（"IDLE"）。続けて何度届いても、維持の時間は延びない
+void startHold() {
+  if (holding) return;
+  if (!phoneConnected) enterStandby();  // 維持する接続が無い（戻らない）
+  holding = true;
+  holdStartMs = millis();
+  holdResume = isPhonePlaying() || resumePlay;  // 再開の途中で抜けた場合も、次に戻ったときに再開する
+  resumePlay = false;
+  holdPauseSeen = false;
+  holdPauseTries = 0;
+  LOGT("Hold: start (%s)", holdResume ? "playing" : "not playing");
+  if (holdResume) sendHoldPause();
+}
+
+// 維持している間に、本体がモードに戻った
+void endHold() {
+  holding = false;
+  statusChanged = true;  // 本体がすぐに接続状態を知るように
+  LOGT("Hold: back (%s)", holdResume ? "resume" : "no resume");
+  if (!holdResume) return;
+  // 一時停止を確認する前に戻った場合は、通知がまだ「再生中」のままのことがあるので、少し待って必ず指示する
+  if (holdPauseSeen) startResumePlay(0, false);
+  else startResumePlay(RESUME_FIRST_MS, true);
+}
+
+// 接続を維持している間の処理（待たない）
+void pollHold() {
+  if (!holding) return;
+  if (!phoneConnected) {  // スマートフォンから切断した場合は、再開しない
+    LOGT("Hold: disconnected");
+    holding = false;
+    enterStandby();
+  }
+  if (millis() - holdStartMs >= HOLD_MS) {
+    LOGT("Hold: expired");
+    enterStandby();
+  }
+  if (!holdResume) return;
+  if (!holdPauseTries) {  // AVRCP の準備を待っている
+    sendHoldPause();
+    return;
+  }
+  if (millis() - holdPauseMs < HOLD_SETTLE_MS) return;
+  if (!isPhonePlaying()) {
+    holdPauseSeen = true;
+  } else if (holdPauseSeen) {  // 一時停止した後に再生された：利用者の操作に任せる
+    holdResume = false;
+    LOGT("Hold: played on phone");
+  } else if (holdPauseTries < HOLD_PAUSE_TRIES) {
+    sendHoldPause();
+  }
+}
+
 // 本体から受信した1行を処理する。形式の合わない行は無視する
 void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHeard) {
   int volume, end = -1;
   if (!strcmp(line, "SLEEP")) {
-    sleepWithPlayer();
+    enterStandby();
+  } else if (!strcmp(line, "IDLE")) {
+    playerHeard = false;  // 本体は音量をかけていない
+    startHold();
+  } else if (!strcmp(line, "WAKE")) {
+    if (holding) endHold();
   } else if (!strcmp(line, "BT")) {
     playerHeard = true;
     playerMs = millis();
@@ -373,56 +472,53 @@ void pollBootReconnect() {
   if (!a2dpSink.requestReconnect()) LOGT("Reconnect: request failed");
 }
 
-// 復帰後の再生の再開を終える（再生が始まったときも、あきらめるときも）
+// 再生の再開を終える（再生が始まったときも、あきらめるときも）
 void endResumePlay(const char* reason) {
   resumePlay = false;
   LOGT("Resume: %s", reason);
 }
 
-// 復帰後の再生の再開（待たない）。起動時の再接続でつながった1回だけ行い、
+// 再生の再開（待たない）。待機からの復帰では、起動時の再接続でつながった1回だけ行う。
 // つながらなかったときや切れたときはやめる（後で接続しても、再生を指示しない）
 void pollResumePlay() {
-  static bool wasConnected = false;
-  static bool wasReady = false;
-  static uint32_t stepMs = 0;
-  static int tries = 0;
   if (!resumePlay) return;
 
   const bool reconnecting = bootReconnect;  // 接続の通知と競合しないように、phoneConnected より先に読む
   if (!phoneConnected) {
-    if (wasConnected) endResumePlay("cancelled (disconnected)");
+    if (resumeWasConnected) endResumePlay("cancelled (disconnected)");
     else if (!reconnecting) endResumePlay("cancelled (not connected)");
     return;
   }
-  if (!wasConnected) {
-    wasConnected = true;
-    stepMs = millis();
+  if (!resumeWasConnected) {
+    resumeWasConnected = true;
+    resumeStepMs = millis();
   }
   if (!avrcReady) {
-    if (millis() - stepMs >= RESUME_AVRC_WAIT_MS) endResumePlay("gave up (AVRCP not ready)");
+    if (millis() - resumeStepMs >= RESUME_AVRC_WAIT_MS) endResumePlay("gave up (AVRCP not ready)");
     return;
   }
-  if (!wasReady) {
-    wasReady = true;
-    stepMs = millis();
+  if (!resumeWasReady) {
+    resumeWasReady = true;
+    resumeStepMs = millis();
   }
   // 指示した後は、再生が始まったらすぐに終える（直後に利用者が止めても、指示し直さない）
-  if (tries && isPhonePlaying()) {
+  const bool stale = resumeForce && resumeTries <= 1;  // 再生状態が、一時停止する前のままかもしれない
+  if (resumeTries && !stale && isPhonePlaying()) {
     endResumePlay("playing");
     return;
   }
-  if (millis() - stepMs < (tries ? RESUME_RETRY_MS : RESUME_FIRST_MS)) return;
-  if (isPhonePlaying()) {
+  if (millis() - resumeStepMs < (resumeTries ? RESUME_RETRY_MS : resumeFirstMs)) return;
+  if (!(resumeForce && !resumeTries) && isPhonePlaying()) {
     endResumePlay("already playing");
     return;
   }
-  if (tries >= RESUME_TRIES) {
+  if (resumeTries >= RESUME_TRIES) {
     endResumePlay("gave up");
     return;
   }
-  tries++;
-  stepMs = millis();
-  LOGT("Resume: play %d/%d", tries, RESUME_TRIES);
+  resumeTries++;
+  resumeStepMs = millis();
+  LOGT("Resume: play %d/%d", resumeTries, RESUME_TRIES);
   a2dpSink.play();
 }
 
@@ -431,8 +527,8 @@ void setup() {
   Serial.println();
   LOGT("=== Bluetooth A2DP receiver ===");
 
-  // 本体の指示で再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
-  // （本体が Bluetooth 入力モードでなければ、状態を送った返事の "SLEEP" で待機する）
+  // 本体の指示などで再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
+  // （本体が Bluetooth 入力モードでなければ、状態を送った返事の "IDLE" で、接続前なら待機する）
   const bool swReset = esp_reset_reason() == ESP_RST_SW;
   const bool standby = swReset && standbyMagic == STANDBY_MAGIC;
   standbyMagic = 0;
@@ -475,6 +571,7 @@ void setup() {
 void loop() {
   pollBootReconnect();
   pollPlayer();
+  pollHold();
   pollResumePlay();
   delay(10);
 }
