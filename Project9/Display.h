@@ -1,0 +1,1483 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
+#ifndef DISPLAY_H
+#define DISPLAY_H
+
+// T-Display-S3 AMOLED（RM67162、QSPI）に表示する。ライブラリは GFX Library for Arduino。
+// 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
+// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムを表示する（一時停止・停止中は弧の内側に PAUSED）。
+// 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
+// 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
+// （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
+// Player.h の後に include する。
+
+#include <WiFi.h>
+#include <Arduino_GFX_Library.h>
+#include <TFT_eSPI.h>
+#include <time.h>
+#include "config.h"
+#include "Player.h"
+#include "Battery.h"
+#include "Spectrum.h"
+#include "Diag.h"
+#include "BootLog.h"
+#include "SplashLogo.h"
+#include "VlwFont.h"
+#include "Latin_Hiragana_24.h"
+#include "NotoSansBold15.h"
+#include "NotoSansBold36.h"
+#include "NotoSansMonoSCB27.h"
+
+// 再生中に操作が無い時間がこれを超えたら、スクリーンセーバーを表示する（ミリ秒。0 なら自動では表示しない）。
+// config.h に定義が無いときの値
+#ifndef DISPLAY_SAVER_MS
+#define DISPLAY_SAVER_MS 60000UL
+#endif
+
+enum NetState { NET_CONNECTING, NET_CONNECTED, NET_FAILED, NET_FATAL };
+
+static volatile NetState displayNet = NET_CONNECTING;
+static volatile unsigned long displayWakeMs = 0;
+static volatile unsigned long displaySaverMs = DISPLAY_SAVER_MS;  // スクリーンセーバーを自動表示するまでの時間（ミリ秒。0 なら自動表示なし）。DisplayConfig.txt の SaverSec で変える
+
+const int DISPLAY_LEVEL_COUNT = sizeof(DISPLAY_BRIGHTNESS_LEVELS) / sizeof(DISPLAY_BRIGHTNESS_LEVELS[0]);
+static volatile int displayLevel = DISPLAY_BRIGHTNESS_DEFAULT_LEVEL;  // 明るさの段階（1-6）
+
+// 表示モード
+enum DisplayMode { MODE_SPECTRUM = 1, MODE_VU = 2, MODE_CLOCK = 3, MODE_SAVER = 4 };
+const int DISPLAY_MODE_COUNT = 4;
+static volatile int displayMode = MODE_SPECTRUM;
+const int MODE_DIAG = 100;                // 診断画面（表示モードの順番には入れず、設定にも保存しない）
+const int MODE_BATTERY = 101;             // バッテリー診断画面（同上）
+static volatile int displayDiag = 0;      // 0:通常の表示、1:診断画面、2:バッテリー診断画面
+
+// VUメーターの文字盤の面の色。{ 上下の端の色, 中央（上寄り）の明るい色 }
+struct MeterFaceStyle {
+  const char* name;
+  uint8_t edge[3], light[3];
+};
+static const MeterFaceStyle METER_FACE_STYLES[] = {
+  { "Yellow", { 233, 178, 84 }, { 255, 236, 176 } },  // 既定
+  { "Blue", { 110, 160, 225 }, { 200, 225, 255 } },
+  { "Orange", { 235, 130, 50 }, { 255, 200, 140 } },
+  { "White", { 215, 215, 210 }, { 255, 255, 250 } },
+  { "Green", { 130, 190, 100 }, { 215, 245, 185 } },
+  { "Red", { 190, 40, 32 }, { 245, 105, 90 } },  // 針と、0 VU より右の目盛りは白
+};
+const int METER_FACE_STYLE_COUNT = sizeof(METER_FACE_STYLES) / sizeof(METER_FACE_STYLES[0]);
+static volatile int meterFaceStyle = 0;  // METER_FACE_STYLES の番号
+
+// 設定ファイル（FATFS）。変更から DISPLAY_CONFIG_SAVE_DELAY_MS 後に書き込む（連続操作での書き込みを避ける）
+const char* DISPLAY_CONFIG_FILE = "/DisplayConfig.txt";
+const unsigned long DISPLAY_CONFIG_SAVE_DELAY_MS = 3000;
+static volatile bool displayConfigDirty = false;
+static volatile unsigned long displayConfigChangedMs = 0;
+
+static void displayConfigChanged() {
+  displayConfigChangedMs = millis();
+  displayConfigDirty = true;
+}
+
+// 現在の表示モードと明るさを DisplayConfig.txt に書き出す
+static void displaySaveConfig() {
+  File f = FFat.open(DISPLAY_CONFIG_FILE, "w");
+  if (!f) {
+    Serial.printf("Failed to write %s\n", DISPLAY_CONFIG_FILE);
+    return;
+  }
+  f.print("# Display settings (edit and reboot to apply; the player rewrites this file when you change them with the buttons)\r\n");
+  f.print("# DisplayMode: 1 = spectrum, 2 = VU meter, 3 = clock, 4 = screen saver\r\n");
+  f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
+  f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green, Red)\r\n");
+  f.print("# SaverSec: seconds of no operation before the screen saver starts (0 = never)\r\n");
+  f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
+  f.print("Bright=" + String((int)displayLevel) + "\r\n");
+  f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
+  f.print("SaverSec=" + String(displaySaverMs / 1000UL) + "\r\n");
+  f.close();
+}
+
+// 変更があれば保存する（再生タスクと描画タスクのどちらから呼んでも、保存は1回だけ）
+static void displaySaveIfDirty() {
+  if (__atomic_exchange_n(&displayConfigDirty, false, __ATOMIC_SEQ_CST)) displaySaveConfig();
+}
+
+// 曲のつなぎ目（再生タスクから呼ばれる）
+void displayTrackGap() { displaySaveIfDirty(); }
+
+// DisplayConfig.txt を読む（無ければ初期値で作る）。FATFSをマウントした後、画面の起動前に呼ぶ
+void displayLoadConfig() {
+  if (!FFat.exists(DISPLAY_CONFIG_FILE)) {
+    Serial.printf("%s not found. Creating with default values\n", DISPLAY_CONFIG_FILE);
+    displaySaveConfig();
+    return;
+  }
+  File f = FFat.open(DISPLAY_CONFIG_FILE, "r");
+  if (!f) return;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    line.replace("＝", "=");  // 全角の「＝」も受け付ける
+    int eq = line.indexOf('=');
+    if (line.length() == 0 || line[0] == '#' || eq < 1) continue;  // 空行・コメント・不正行は無視
+    String key = line.substring(0, eq);
+    String val = line.substring(eq + 1);
+    key.trim();
+    key.toUpperCase();
+    val.trim();
+    int n = val.toInt();
+    if (key == "DISPLAYMODE" && n >= 1 && n <= DISPLAY_MODE_COUNT) displayMode = n;
+    else if (key == "BRIGHT" && n >= 1 && n <= DISPLAY_LEVEL_COUNT) displayLevel = n;
+    else if (key == "SAVERSEC") {
+      bool digits = val.length() > 0;
+      for (unsigned int i = 0; i < val.length(); i++) {
+        if (val[i] < '0' || val[i] > '9') digits = false;
+      }
+      if (digits) {
+        if (val.length() > 6 || n > 86400) n = 86400;  // 上限は 86400 秒
+        if (n >= 0) displaySaverMs = (unsigned long)n * 1000UL;
+      }
+    } else if (key == "VUFACE") {
+      for (int i = 0; i < METER_FACE_STYLE_COUNT; i++) {
+        if (val.equalsIgnoreCase(METER_FACE_STYLES[i].name)) meterFaceStyle = i;
+      }
+    }
+  }
+  f.close();
+  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s, SaverSec=%lu)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel,
+                METER_FACE_STYLES[meterFaceStyle].name, displaySaverMs / 1000UL);
+}
+
+// 減光を解除する
+void displayWake() { displayWakeMs = millis(); }
+
+// 自動表示のスクリーンセーバー（表示モードは変えない）
+static volatile unsigned long displayOperationMs = 0;  // 最後にボタンかWebで操作した時刻
+static volatile bool displayAutoSaver = false;         // 自動表示中
+
+// ボタンやWebの操作があったときに呼ぶ：自動表示のスクリーンセーバーと、減光を解除する
+void displayUserActivity() {
+  displayOperationMs = millis();
+  displayAutoSaver = false;
+  displayWake();
+}
+
+bool displaySaverShowing() { return displayAutoSaver; }
+
+// 音量と明るさの操作で呼ぶ：自動表示中はスクリーンセーバーを閉じず、減光だけを解除する
+void displayAdjustActivity() {
+  if (displayAutoSaver) displayWake();
+  else displayUserActivity();
+}
+
+// 明るさの段階を1つ上げる（最大の次は最小に戻る）
+void displayCycleBrightness() {
+  displayLevel = displayLevel % DISPLAY_LEVEL_COUNT + 1;
+  displayConfigChanged();
+}
+
+// 診断画面の表示を切り替える
+void displayToggleDiag() { displayDiag = (displayDiag + 1) % 3; }  // 通常 → 診断 → バッテリー診断 → 通常
+
+// 表示モードを次へ（スペクトラム → VUメーター → 時刻 → スクリーンセーバー → スペクトラム）。診断画面の表示中は、閉じるだけ
+void displayCycleMode() {
+  if (displayDiag) {
+    displayDiag = 0;
+    return;
+  }
+  displayMode = displayMode % DISPLAY_MODE_COUNT + 1;
+  displayConfigChanged();
+}
+
+// 表示モードを指定する（1:スペクトラム、2:VUメーター、3:時刻、4:スクリーンセーバー）。範囲外なら次のモードへ
+void displaySetMode(int mode) {
+  if (mode >= 1 && mode <= DISPLAY_MODE_COUNT) {
+    displayDiag = 0;
+    displayMode = mode;
+    displayConfigChanged();
+  } else {
+    displayCycleMode();
+  }
+}
+
+// メインループから呼ぶ：画面に出す通信状態を更新する
+void displaySetStatus(NetState net) {
+  if (net != displayNet) displayWake();
+  displayNet = net;
+}
+
+static volatile bool displaySleepRequested = false;
+static volatile bool displayAsleep = false;
+
+const unsigned long DISPLAY_SLEEP_POPUP_MS = 2000;        // スリープ前に「Sleep」を表示する時間
+const unsigned long DISPLAY_LOW_BATTERY_POPUP_MS = 10000;  // 電圧低下で「Low Battery」を表示する時間
+
+// 「Sleep」または「Low Battery」を表示してから、画面を消してパネルをスリープさせる。
+// パネルを操作するのは描画タスクなので、依頼して完了を待つ
+static volatile bool displayLowBattery = false;  // スリープ前のポップアップに「Low Battery」を出す
+
+static unsigned long displayPopupMs() { return displayLowBattery ? DISPLAY_LOW_BATTERY_POPUP_MS : DISPLAY_SLEEP_POPUP_MS; }
+
+void displaySleep() {
+  displaySleepRequested = true;
+  const unsigned long startMs = millis();
+  while (!displayAsleep && millis() - startMs < displayPopupMs() + 1000) delay(10);
+}
+
+static Arduino_DataBus* displayBus = nullptr;
+static Arduino_RM67162* displayPanel = nullptr;
+const int DISPLAY_WIDTH = 536;
+const int DISPLAY_HEIGHT = 240;
+
+// 描画は TFT_eSPI のスプライト（全画面分をPSRAMに描いてから転送する。ちらつき防止）。
+// TFT_eSPI 自体は画面を直接制御せず、パネルへの転送は GFX Library for Arduino が行う。
+// スプライトの画素はバイト順が入れ替わっているので、ビッグエンディアン用の転送関数を使う
+static TFT_eSPI displayTft;
+static TFT_eSprite displaySprite(&displayTft);
+static TFT_eSprite* canvas = &displaySprite;
+static uint16_t* canvasPixels() { return (uint16_t*)displaySprite.getPointer(); }
+const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
+const bool DISPLAY_DEBUG_LOG = false;       // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
+
+// 縦の配置（表示位置の基準 top からの距離）
+const int SPECTRUM_Y = 40;
+const int SPECTRUM_HEIGHT = 162;
+const int STATUS_Y = 210;
+// スペクトラムだけを書き換えるときに転送する行（表示位置をずらす範囲を含む。偶数にする）
+const int SPECTRUM_ROW_FIRST = 42;
+const int SPECTRUM_ROWS = 172;
+
+static const VlwFont titleFont(Latin_Hiragana_24);  // 曲名
+static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
+static const VlwFont popupFont(NotoSansBold36);     // スリープ前のポップアップ
+static const VlwFont diagFont(NotoSansMonoSCB27, 15);  // 診断画面（等幅。1文字の幅は15px）
+
+// 文字で表示する内容。前回と違うときだけ全画面を描き直す
+struct ScreenData {
+  String title, source, ip, clock;
+  uint16_t sourceColor = 0, ipColor = 0;
+  PlayerState state = PLAYER_IDLE;
+  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
+  int value = 0;    // その値（音量は0-100、明るさは段階1-6）
+  int mode = MODE_SPECTRUM;
+  int shiftX = 0, shiftY = 0;
+  int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
+  int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
+  uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
+  DiagData diag;                // 診断画面の値（診断画面の表示中だけ集める）
+  int vsysCv = 0;               // バッテリー診断画面の VSYS 電圧（0.01V単位）
+  int batteryNowCv = 0;         // バッテリー診断画面の電池の電圧（0.01V単位。平滑化なし）
+  uint32_t historySerial = 0;   // バッテリー診断画面のグラフの更新回数
+  uint32_t trackSerial = 0;     // 曲が変わった回数
+  bool saverPaused = false;     // スクリーンセーバーに「PAUSED」を出す
+
+  bool operator==(const ScreenData& o) const {
+    return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
+           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
+           shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
+           diag == o.diag && vsysCv == o.vsysCv && batteryNowCv == o.batteryNowCv && historySerial == o.historySerial &&
+           trackSerial == o.trackSerial && saverPaused == o.saverPaused;
+  }
+};
+
+// URLの %XX を元の文字に戻す
+static String urlDecode(const String& s) {
+  String o;
+  for (size_t i = 0; i < s.length(); i++) {
+    if (s[i] == '%' && i + 2 < s.length() && isxdigit((uint8_t)s[i + 1]) && isxdigit((uint8_t)s[i + 2])) {
+      char hex[3] = { s[i + 1], s[i + 2], 0 };
+      o += (char)strtol(hex, nullptr, 16);
+      i += 2;
+    } else {
+      o += s[i];
+    }
+  }
+  return o;
+}
+
+static bool isUrl(const String& s) { return s.startsWith("http://") || s.startsWith("https://"); }
+
+// パスまたはURLから曲名（拡張子なしのファイル名）を取り出す。フォントに無い文字があれば「---」
+static String trackTitle(const String& track) {
+  String s = entryLabel(track);
+  if (isUrl(s)) {
+    int q = s.indexOf('?');
+    if (q >= 0) s = s.substring(0, q);
+  }
+  s = s.substring(s.lastIndexOf('/') + 1);
+  if (isUrl(track)) s = urlDecode(s);
+  stripAudioExtension(s);
+  return titleFont.covers(s) ? s : String("---");
+}
+
+// 自動表示にするかを決める。再生中に操作が無いまま DISPLAY_SAVER_MS たったら表示する。
+// 曲のつなぎ目（接続中・読み込み中）は、表示中ならそのまま続ける
+static bool updateAutoSaver(bool blocked) {
+  const unsigned long operationMs = displayOperationMs;  // millis() より先に読む（別のコアで更新されるため）
+  const PlayerState state = playerState;
+  const bool playing = state == PLAYER_PLAYING ||
+                       (displayAutoSaver && (state == PLAYER_CONNECTING || state == PLAYER_BUFFERING));
+  displayAutoSaver = displaySaverMs > 0 && !blocked && playing && !playerPaused && displayMode != MODE_SAVER &&
+                     millis() - operationMs >= displaySaverMs;
+  return displayAutoSaver;
+}
+
+static void collectScreenData(ScreenData& d) {
+  NetState net = displayNet;
+  if (playerMutex) {
+    String url;
+    xSemaphoreTake(playerMutex, portMAX_DELAY);
+    url = currentUrl;
+    xSemaphoreGive(playerMutex);
+    static String lastUrl;
+    static uint32_t trackSerial = 0;
+    if (url != lastUrl) {
+      lastUrl = url;
+      trackSerial++;
+    }
+    d.trackSerial = trackSerial;
+    if (url.length()) d.title = trackTitle(url);
+    else d.title = "No track";
+  }
+  d.state = playerState;
+  d.rate = playerRate;
+  d.kbps = playerBitrate;
+
+  if (playerNasNoSource()) {
+    d.source = "NAS: NO SOURCE";
+    d.sourceColor = RGB565_RED;
+  } else if (playerNasError()) {
+    d.source = "NAS: RETRY " + String(nasFailCount);
+    d.sourceColor = RGB565_MAGENTA;
+  } else if (playerNasFallback()) {
+    d.source = "NAS down";                 // 代替の playlist.txt で再生中（長い文字を避けて短く表示する）
+    d.sourceColor = RGB565(170, 0, 0);     // 濃い赤（エラーの赤 RGB565_RED より暗い）
+  } else {
+    d.source = nasMode ? (nasConfig.dlna ? "DLNA" : "NAS") : "playlist.txt";
+    d.sourceColor = RGB565_GREEN;
+  }
+
+  // 接続できていないときは、IPアドレスの位置に通信状態を出す
+  if (net == NET_CONNECTED) {
+    d.ip = WiFi.localIP().toString();
+    d.ipColor = RGB565_LIGHTGREY;
+  } else if (net == NET_CONNECTING) {
+    d.ip = "WiFi connecting...";
+    d.ipColor = RGB565_RED;
+  } else if (net == NET_FAILED) {
+    d.ip = "WiFi failed";
+    d.ipColor = RGB565_ORANGE;
+  } else {
+    d.ip = "ERROR (see serial log)";
+    d.ipColor = RGB565_ORANGE;
+  }
+
+  // 時刻（NTPで同期するまでは空）
+  // （getLocalTime は時々失敗して時刻が消え、全画面の描き直しが起きるので、time() から直接求める）
+  struct tm t;
+  time_t now = time(nullptr);
+  localtime_r(&now, &t);
+  if (t.tm_year >= 120) {  // 2020年以降なら、NTPで合っている
+    char buf[8];
+    strftime(buf, sizeof(buf), "%H:%M", &t);
+    d.clock = buf;
+  } else {
+    d.clock = "";
+  }
+  const int diagPage = displayDiag;
+  // バッテリー診断画面を開いたとき再生中なら一時停止し、閉じたら再開する
+  // （表示中に手動で再開した場合は、何もしない）
+  static bool batteryPage = false, autoPaused = false;
+  if ((diagPage == 2) != batteryPage) {
+    batteryPage = diagPage == 2;
+    if (batteryPage) {
+      autoPaused = !playerPaused && (playerState == PLAYER_PLAYING || playerState == PLAYER_BUFFERING ||
+                                     playerState == PLAYER_CONNECTING);
+      if (autoPaused) playerTogglePause();
+    } else {
+      if (autoPaused && playerPaused) playerTogglePause();
+      autoPaused = false;
+    }
+  }
+  d.mode = diagPage == 1 ? MODE_DIAG : diagPage == 2 ? MODE_BATTERY : (int)displayMode;
+  d.diag = DiagData();
+  if (d.mode == MODE_DIAG) diagCollect(d.diag);
+  d.batteryCv = (batteryMilliVolts() + 5) / 10;
+  batterySampleGraph();
+  d.vsysCv = d.mode == MODE_BATTERY ? (vsysMv + 5) / 10 : 0;
+  d.batteryNowCv = d.mode == MODE_BATTERY ? (batteryNowMv + 5) / 10 : 0;
+  if (d.mode == MODE_BATTERY) {
+    d.title = "DIAG BAT";  // 1行目の左上は、曲名の代わりに画面の名前
+    // 右上は、時刻の代わりに起動してからの経過時間（hh:mm:ss）
+    const unsigned long sec = millis() / 1000;
+    char elapsed[12];
+    snprintf(elapsed, sizeof(elapsed), "%02lu:%02lu:%02lu", sec / 3600 % 100, sec / 60 % 60, sec % 60);
+    d.clock = elapsed;
+  }
+  d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
+  d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
+  if (d.splash) d.title = "Music Player";
+  if (updateAutoSaver(diagPage != 0 || d.splash)) d.mode = MODE_SAVER;
+  d.saverPaused = d.mode == MODE_SAVER && (playerPaused || d.state == PLAYER_IDLE);  // 曲のつなぎ目では出さない
+}
+
+const unsigned long PEAK_HOLD_MS = 200;     // 最高点（白）を残す時間
+const unsigned long VOLUME_SHOW_MS = 3000;   // 音量表示を続ける時間
+const int BLOCK_HEIGHT = 5;                // バーを構成するブロックの高さ
+const int BLOCK_GAP = 3;                    // ブロックの間隔
+const int BLOCK_PITCH = BLOCK_HEIGHT + BLOCK_GAP;
+
+static uint8_t barHeights[SPECTRUM_BARS];   // 表示中のバーの高さ（画素）。左のバー、右のバーの順
+static uint8_t peakHeights[SPECTRUM_BARS];  // 最高点の高さ（画素）
+static unsigned long peakMs[SPECTRUM_BARS];
+
+// 新しい波形に合わせてバーと最高点を更新する。変化があれば true
+static bool updateBars() {
+  static float levels[SPECTRUM_BARS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumCompute(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  unsigned long now = millis();
+  for (int i = 0; i < SPECTRUM_BARS; i++) {
+    int target = (int)(levels[i] * SPECTRUM_HEIGHT);
+    int next = max(target, barHeights[i] - 8);  // 上がるときはすぐ、下がるときは少しずつ
+    if (next != barHeights[i]) {
+      barHeights[i] = next;
+      changed = true;
+    }
+    int peak = peakHeights[i];
+    if (next >= peak) {
+      peak = next;
+      peakMs[i] = now;
+    } else if (now - peakMs[i] > PEAK_HOLD_MS) {
+      peak = max(next, peak - 12);  // 残した後は素早く落とす
+    }
+    if (peak != peakHeights[i]) {
+      peakHeights[i] = peak;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// 左半分に左チャンネル、右半分に右チャンネルを描く。
+// バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点だけ白いブロックで描く
+static void drawSpectrum(const ScreenData& d) {
+  const int pitch = 21, width = 17, centerGap = 12;
+  const int total = SPECTRUM_BARS * pitch - (pitch - width) + centerGap;
+  const int left = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
+  const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
+  const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH - 1;  // 最上段のブロックの位置（領域からはみ出さない）
+
+  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  for (int i = 0; i < SPECTRUM_BARS; i++) {
+    int x = left + i * pitch + (i >= SPECTRUM_BANDS ? centerGap : 0);
+    int blocks = min(barHeights[i] / BLOCK_PITCH, maxBlock + 1);
+    for (int k = 0; k < blocks; k++) canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_SKYBLUE);
+    if (peakHeights[i] > 0) {
+      int k = min(peakHeights[i] / BLOCK_PITCH, maxBlock);
+      canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_WHITE);
+    }
+  }
+}
+
+// ---------- 最終行の音量・明るさの表示 ----------
+static void drawOverlay(const ScreenData& d) {
+  const int left = 8 + d.shiftX;
+  const int right = DISPLAY_WIDTH - 12 + d.shiftX;
+  const int top = 6 + d.shiftY;
+  const int barX = left + 100;
+  const int barW = right - barX;
+  if (d.overlay == 1) {
+    statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
+    canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.value / 100, 8, RGB565_CYAN);
+  } else {
+    // 明るさ：段階の数だけ枠を並べ、現在の段階まで塗る
+    statusFont.draw(canvas, "LIGHT " + String(d.value) + "/" + String(DISPLAY_LEVEL_COUNT), left, top + STATUS_Y,
+                    RGB565_WHITE);
+    const int gap = 6;
+    const int segW = (barW - gap * (DISPLAY_LEVEL_COUNT - 1)) / DISPLAY_LEVEL_COUNT;
+    for (int i = 0; i < DISPLAY_LEVEL_COUNT; i++) {
+      int x = barX + i * (segW + gap);
+      if (i < d.value) canvas->fillRect(x, top + STATUS_Y + 1, segW, 12, RGB565_CYAN);
+      else canvas->drawRect(x, top + STATUS_Y + 1, segW, 12, RGB565_DARKGREY);
+    }
+  }
+}
+
+// ---------- スクリーンセーバー ----------
+// 全画面の、同心の楕円の弧（外側が低音、内側が高音）。音の大きさに応じて、左下から時計回りに伸びる（最大270度、下側は開く）。
+// 色は、弧の根元から先へ向かう虹色で、根元の色相は弧ごとに乱数で決め、さらに時間とともに回す。
+// 焼き付きを避けるため、背景の線は置かない（再生中の無音の間は真っ黒）。
+// 弧に含まれる画素は起動時に表（PSRAM）にしておき、描くときは表の順に、点灯する色か黒を書き込む
+const int SAVER_CX = DISPLAY_WIDTH / 2;
+const int SAVER_CY = 138;                   // 中心の高さ（下側が開くので、画面の中央より下げる）
+const int SAVER_A = 257;                    // 一番外の弧の横の半径
+const int SAVER_B = 130;                    // 同、縦の半径
+const int SAVER_PITCH_X = 19;               // 弧の間隔（横の半径の差）
+const int SAVER_PITCH_Y = 13;               // 同（縦の半径の差）
+const float SAVER_RADIUS = 1.75f;           // 弧の太さの半分（両端の丸の半径）
+const float SAVER_PEAK_RADIUS = 2.5f;       // 最高点の丸の半径（線より少し大きくして目立たせる）
+const float SAVER_ERASE_REACH = SAVER_PEAK_RADIUS + 1.0f;  // 表に入れる範囲（中心線からの距離。丸を消し残さない幅）
+const float SAVER_START_DEG = 45.0f;        // 弧の始まり（真下から時計回りの角度）
+const float SAVER_SWEEP_DEG = 270.0f;       // 最大の長さ
+const int SAVER_STEPS = 2000;               // 最大の長さを分ける数
+const int SAVER_OUTSIDE = 2047;             // 表の角度：弧の範囲外（両端の丸だけが描かれる画素）
+const unsigned long SAVER_PEAK_HOLD_MS = 600;    // 最高点を残す時間
+const unsigned long SAVER_HUE_CYCLE_MS = 60000;  // 色相が1周する時間
+const int SAVER_HUE_STEPS = 180;                 // 1周を分ける数（色を描き替える回数）
+static const uint16_t SAVER_PAUSED_COLOR = RGB565(112, 112, 112);  // 「PAUSED」の色（濃いめのグレー）
+
+// 表の1画素。下位17ビット：画面上の位置（y * 幅 + x）、次の4ビット：濃さ（1〜15）、上位11ビット：角度（0〜SAVER_STEPS）
+static uint32_t* saverTable = nullptr;
+static int saverTableStart[SPECTRUM_ARC_BANDS + 1];  // 弧ごとの表の開始位置
+
+static float saverLevel[SPECTRUM_ARC_BANDS];  // 弧の長さ（0〜1）
+static float saverPeak[SPECTRUM_ARC_BANDS];   // 最高点（0〜1）
+static unsigned long saverPeakMs[SPECTRUM_ARC_BANDS];
+static int saverShown[SPECTRUM_ARC_BANDS];      // 表示する長さ（0〜SAVER_STEPS）
+static int saverShownPeak[SPECTRUM_ARC_BANDS];  // 表示する最高点
+static int saverHue = 0;                        // 時間とともに回す色相（度）
+static int saverBase[SPECTRUM_ARC_BANDS];       // 弧ごとの根元の色相（色の表の番号）
+static uint16_t saverWheel[SAVER_HUE_STEPS][16];  // 色相と濃さごとの色（スプライトの画素に合わせてバイト順は逆）
+
+// 弧 ring の中心線上で、長さ step（0〜SAVER_STEPS）の位置
+static void saverPoint(int ring, int step, float& x, float& y) {
+  const float t = (SAVER_START_DEG + SAVER_SWEEP_DEG * step / SAVER_STEPS) * (float)M_PI / 180.0f;
+  x = SAVER_CX - (SAVER_A - ring * SAVER_PITCH_X) * sinf(t);
+  y = SAVER_CY + (SAVER_B - ring * SAVER_PITCH_Y) * cosf(t);
+}
+
+// 弧 ring の画素を table に入れて（nullptr なら数えるだけ）、画素数を返す
+static int saverRingPixels(int ring, uint32_t* table) {
+  const float a = SAVER_A - ring * SAVER_PITCH_X, b = SAVER_B - ring * SAVER_PITCH_Y;
+  const float reach = SAVER_ERASE_REACH;
+  const float inner = 1.0f - (reach + 1) / b, outer = 1.0f + (reach + 1) / b;
+  float startX, startY, endX, endY;
+  saverPoint(ring, 0, startX, startY);
+  saverPoint(ring, SAVER_STEPS, endX, endY);
+  int count = 0;
+  // 弧を囲む範囲のうち、表示位置をずらしても画面からはみ出さないところを調べる
+  const int margin = (int)reach + 2;
+  const int xFirst = max(4, SAVER_CX - (int)a - margin), xEnd = min(DISPLAY_WIDTH - 4, SAVER_CX + (int)a + margin);
+  const int yFirst = max(2, SAVER_CY - (int)b - margin), yEnd = min(DISPLAY_HEIGHT - 4, SAVER_CY + (int)b + margin);
+  for (int y = yFirst; y < yEnd; y++) {
+    for (int x = xFirst; x < xEnd; x++) {
+      const float nx = (x - SAVER_CX) / a, ny = (y - SAVER_CY) / b;
+      const float q2 = nx * nx + ny * ny;
+      if (q2 < inner * inner || q2 > outer * outer) continue;  // 弧から離れた画素は、ここで除く
+      const float q = sqrtf(q2);
+      const float gx = nx / a, gy = ny / b, g = sqrtf(gx * gx + gy * gy);
+      const float distance = (q - 1.0f) * q / g;  // 弧の中心線からの距離（外側が正）
+      if (fabsf(distance) >= reach) continue;
+      // 線の濃さ。線の外側の画素は 0 で、最高点の丸を消すために使う
+      const int cover = (int)(constrain(SAVER_RADIUS + 0.5f - fabsf(distance), 0.0f, 1.0f) * 15.0f + 0.5f);
+      // 角度は、中心線に下ろした足の位置で求める（弧の端が、線に直角に切れる）。真下が0度で、時計回り
+      const float footX = x - SAVER_CX - distance * gx / g, footY = y - SAVER_CY - distance * gy / g;
+      float deg = atan2f(-footX / a, footY / b) * 180.0f / (float)M_PI;
+      if (deg < 0) deg += 360.0f;
+      const float along = (deg - SAVER_START_DEG) / SAVER_SWEEP_DEG;
+      int step = SAVER_OUTSIDE;
+      if (along >= 0.0f && along <= 1.0f) step = (int)(along * SAVER_STEPS);
+      else if (hypotf(x - startX, y - startY) > reach && hypotf(x - endX, y - endY) > reach) continue;
+      if (table) table[count] = (uint32_t)(y * DISPLAY_WIDTH + x) | ((uint32_t)cover << 17) | ((uint32_t)step << 21);
+      count++;
+    }
+  }
+  return count;
+}
+
+// 弧の根元の色相を選び直す（セーバーの表示を始めるときと、曲が変わったときに呼ぶ）
+static void saverPickColors() {
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverBase[i] = esp_random() % SAVER_HUE_STEPS;
+}
+
+static uint16_t saverColor(int hue, int white);
+
+// 色の表と、弧の画素の表を作る
+static bool saverInit() {
+  for (int h = 0; h < SAVER_HUE_STEPS; h++) {
+    const uint16_t color = saverColor(h * (360 / SAVER_HUE_STEPS), 0);
+    for (int c = 0; c < 16; c++) saverWheel[h][c] = __builtin_bswap16(canvas->alphaBlend(c * 17, color, RGB565_BLACK));
+  }
+  saverPickColors();
+  saverTableStart[0] = 0;
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverTableStart[i + 1] = saverTableStart[i] + saverRingPixels(i, nullptr);
+  saverTable = (uint32_t*)heap_caps_malloc(saverTableStart[SPECTRUM_ARC_BANDS] * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+  if (!saverTable) return false;
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverRingPixels(i, saverTable + saverTableStart[i]);
+  return true;
+}
+
+// 新しい波形に合わせて弧と最高点を更新する。長さか色が変われば true
+static bool updateSaver() {
+  static float levels[SPECTRUM_ARC_BANDS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumComputeArcs(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  const unsigned long now = millis();
+  const int hue = (int)((now % SAVER_HUE_CYCLE_MS) * SAVER_HUE_STEPS / SAVER_HUE_CYCLE_MS) * (360 / SAVER_HUE_STEPS);
+  bool changed = hue != saverHue;
+  saverHue = hue;
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
+    // 上がるときは速く、下がるときはゆっくり
+    saverLevel[i] += (levels[i] - saverLevel[i]) * (levels[i] > saverLevel[i] ? 0.6f : 0.15f);
+    if (saverLevel[i] < 0.005f) saverLevel[i] = 0.0f;
+    if (saverLevel[i] >= saverPeak[i]) {
+      saverPeak[i] = saverLevel[i];
+      saverPeakMs[i] = now;
+    } else if (now - saverPeakMs[i] > SAVER_PEAK_HOLD_MS) {
+      saverPeak[i] = max(saverLevel[i], saverPeak[i] - 0.025f);
+    }
+    const int shown = (int)(saverLevel[i] * SAVER_STEPS);
+    const int peak = (int)(saverPeak[i] * SAVER_STEPS);
+    if (shown != saverShown[i] || peak != saverShownPeak[i]) changed = true;
+    saverShown[i] = shown;
+    saverShownPeak[i] = peak;
+  }
+  return changed;
+}
+
+// 色相 hue（度）の鮮やかな色。white（0〜255）の分だけ白に寄せる
+static uint16_t saverColor(int hue, int white) {
+  hue %= 360;
+  const int up = (hue % 60) * 255 / 60, down = 255 - up;
+  int r, g, b;
+  switch (hue / 60) {
+    case 0: r = 255; g = up; b = 0; break;
+    case 1: r = down; g = 255; b = 0; break;
+    case 2: r = 0; g = 255; b = up; break;
+    case 3: r = 0; g = down; b = 255; break;
+    case 4: r = up; g = 0; b = 255; break;
+    default: r = 255; g = 0; b = down; break;
+  }
+  r += (255 - r) * white / 255;
+  g += (255 - g) * white / 255;
+  b += (255 - b) * white / 255;
+  return RGB565(r, g, b);
+}
+
+// 弧 ring の長さ step の位置の色相（色の表の番号）。根元から最大の長さまでで1周する
+static int saverHueIndex(int ring, int step) {
+  return (saverBase[ring] + saverHue / (360 / SAVER_HUE_STEPS) + step * SAVER_HUE_STEPS / SAVER_STEPS) % SAVER_HUE_STEPS;
+}
+
+// 縁をなめらかにした丸（中心 cx, cy、半径 r）を、下の色に重ねて描く
+static void saverDot(float cx, float cy, float r, uint16_t color) {
+  uint16_t* pixels = canvasPixels();
+  const float reach = r + 0.5f;
+  for (int y = (int)(cy - reach); y <= (int)(cy + reach) + 1; y++) {
+    for (int x = (int)(cx - reach); x <= (int)(cx + reach) + 1; x++) {
+      const float cover = reach - sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+      if (cover <= 0.0f) continue;
+      uint16_t& p = pixels[y * DISPLAY_WIDTH + x];
+      p = __builtin_bswap16(cover >= 1.0f ? color : canvas->alphaBlend((uint8_t)(cover * 255), color, __builtin_bswap16(p)));
+    }
+  }
+}
+
+// 文字の表示：弧の内側の「PAUSED」と、下端に重ねる音量・明るさ。
+// 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
+static void drawSaverText(const ScreenData& d) {
+  if (d.saverPaused) {  // 楕円の中心（一番内側の弧の中）に置く。このフォントの大文字は、中心が上端から15px
+    const String text = "PAUSED";
+    popupFont.draw(canvas, text, SAVER_CX - popupFont.width(text) / 2 + d.shiftX, SAVER_CY - 15 + d.shiftY,
+                   SAVER_PAUSED_COLOR);
+  }
+  if (d.overlay) {  // 弧の下のほうと重なるので、帯を黒く塗ってから描く
+    const int stripTop = 6 + d.shiftY + STATUS_Y - 4;
+    canvas->fillRect(0, stripTop, DISPLAY_WIDTH, DISPLAY_HEIGHT - stripTop, RGB565_BLACK);
+    drawOverlay(d);
+  }
+}
+
+// 描いて、パネルへ転送が必要な最初の行を返す（前回と今回の弧の上端の高いほう。偶数）。
+// その行より上は、前回も今回も黒のまま
+static int drawSaver(const ScreenData& d) {
+  static int lastTop = 0;
+  if (!saverTable) {
+    drawSaverText(d);
+    return DISPLAY_HEIGHT;
+  }
+  uint16_t* pixels = canvasPixels() + d.shiftY * DISPLAY_WIDTH + d.shiftX;
+  const int degrees = 360 / SAVER_HUE_STEPS;  // 色の表の1つ分の色相
+  // 角度（0〜SAVER_STEPS）に掛けて10ビット右にずらすと、色相の番号の増分になる
+  const uint32_t ramp = SAVER_HUE_STEPS * 1024 / SAVER_STEPS;
+  int top = DISPLAY_HEIGHT;
+
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
+    const int length = saverShown[i], peak = saverShownPeak[i];
+    const int base = saverHueIndex(i, 0);
+
+    const uint32_t* end = saverTable + saverTableStart[i + 1];
+    for (const uint32_t* p = saverTable + saverTableStart[i]; p < end; p++) {
+      const uint32_t v = *p;
+      const uint32_t step = v >> 21;
+      uint16_t color = 0;
+      if ((int)step < length) {
+        int hue = base + (int)((step * ramp) >> 10);
+        if (hue >= SAVER_HUE_STEPS) hue -= SAVER_HUE_STEPS;
+        color = saverWheel[hue][(v >> 17) & 15];
+      }
+      pixels[v & 0x1FFFF] = color;
+    }
+
+    float x, y;
+    if (length > 0) {  // 両端を丸くする
+      saverPoint(i, 0, x, y);
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(base * degrees, 0));
+      saverPoint(i, length, x, y);
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(saverHueIndex(i, length) * degrees, 0));
+    }
+    if (peak > 0) {  // 最高点は、その位置の色を白に寄せた小さな丸
+      saverPoint(i, peak, x, y);
+      saverDot(x + d.shiftX, y + d.shiftY, SAVER_PEAK_RADIUS, saverColor(saverHueIndex(i, peak) * degrees, 160));
+    }
+
+    const int highest = max(length, peak);
+    if (highest > 0) {  // この弧の上端（半周を超えると、頂点が上端）
+      const int apex = (int)((180.0f - SAVER_START_DEG) / SAVER_SWEEP_DEG * SAVER_STEPS);
+      saverPoint(i, min(highest, apex), x, y);
+      top = min(top, (int)(y - SAVER_ERASE_REACH) - 1 + d.shiftY);
+    }
+  }
+
+  drawSaverText(d);
+  const int first = max(0, min(top, lastTop)) & ~1;
+  lastTop = top;
+  return first;
+}
+
+// ---------- VUメーター ----------
+// 古いVUメーター風の文字盤。クリーム色の面に浅い円弧の目盛り（二重線。右端の範囲は赤い帯）、黒い針、下に台形の台座。
+// 針の支点は画面の外の下にあり、針は台座から出ているように見せる。
+const float METER_SWEEP_DEG = 37.4f;   // 針が振れる角度（中央から左右に半分ずつ）
+const int METER_PANEL_W = 260;         // 文字盤1枚の大きさ
+const int METER_PANEL_H = 158;
+const float METER_R = 325.0f;          // 目盛りの円弧の半径
+const float METER_ZERO_DBFS = -14.0f;  // 0 VU に当てるデジタル信号の大きさ（dBFS）
+const float METER_RED_POS = 0.591f;    // 0 VU の位置（これより右は赤）
+const int METER_ARC_GAP = 8;           // 目盛りの二重線の間隔（px）
+const int METER_TICK_COUNT = 9;
+static const float METER_TICK_DB[METER_TICK_COUNT] = { -20, -10, -7, -5, -3, 0, 3, 5, 8 };
+static const float METER_TICK_POS[METER_TICK_COUNT] = { 0.0f, 0.1375f, 0.225f, 0.3125f, 0.454f, 0.591f, 0.725f, 0.844f, 1.0f };
+static const char* const METER_TICK_LABEL[METER_TICK_COUNT] = { "-20", "-10", nullptr, "-5", "-3", "0", "+3", "+5", "+8" };
+static const float METER_MINOR_POS[] = { 0.079f, 0.1875f, 0.384f, 0.52f, 0.656f, 0.775f, 0.9025f };
+static const uint16_t METER_INK = RGB565(24, 20, 16);          // 目盛り・文字・針
+static const uint16_t METER_RED = RGB565(200, 40, 24);         // 赤い範囲
+static const uint16_t METER_FRAME = RGB565(96, 70, 28);        // 文字盤の枠
+static const uint16_t METER_DOME_RING = RGB565(150, 120, 60);  // 台座の縁
+static const uint16_t METER_DOME = RGB565(36, 34, 32);         // 台座
+static const uint16_t METER_LOGO_COLOR = RGB565_WHITE;           // 文字色は白
+static const uint16_t METER_LOGO_EDGE = RGB565(139, 0, 0);       // 文字のフチ（濃い赤）
+const int METER_BASE_H = 26;           // 台座（台形）の高さ
+const int METER_BASE_BOTTOM_W = 224;   // 台座の下辺の幅
+const int METER_BASE_TOP_W = 184;      // 台座の上辺の幅（針の振れの両端が出てくる位置より広くする）
+
+static float needlePos[SPECTRUM_CHANNELS];     // 針の位置（音量、0〜1）
+static int needleShown[SPECTRUM_CHANNELS];     // 表示中の針の位置（1/250単位）
+
+// 新しい音量に合わせて針を動かす（VUメーターのように、ゆっくり追従する）。変化があれば true
+static bool updateMeters() {
+  static float levels[SPECTRUM_CHANNELS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumLevels(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    needlePos[ch] += (levels[ch] - needlePos[ch]) * 0.3f;
+    int q = (int)(needlePos[ch] * 250.0f + 0.5f);
+    if (q != needleShown[ch]) {
+      needleShown[ch] = q;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// 音量 level（0〜1、-40〜0 dBFS）に対応する針の位置（0〜1）。目盛りの間隔に合わせて補間する
+static float meterPosFromLevel(float level) {
+  float vu = level * 40.0f - 40.0f - METER_ZERO_DBFS;
+  if (vu <= METER_TICK_DB[0]) return 0.0f;
+  for (int i = 1; i < METER_TICK_COUNT; i++) {
+    if (vu <= METER_TICK_DB[i]) {
+      float t = (vu - METER_TICK_DB[i - 1]) / (METER_TICK_DB[i] - METER_TICK_DB[i - 1]);
+      return METER_TICK_POS[i - 1] + t * (METER_TICK_POS[i] - METER_TICK_POS[i - 1]);
+    }
+  }
+  return 1.0f;
+}
+
+// 針の角度 pos（0〜1）の、支点 (cx, py) から距離 r の点
+static void meterPoint(int cx, int py, float pos, float r, int& x, int& y) {
+  float a = (-METER_SWEEP_DEG / 2 + METER_SWEEP_DEG * pos) * (float)M_PI / 180.0f;
+  x = cx + (int)lroundf(r * sinf(a));
+  y = py - (int)lroundf(r * cosf(a));
+}
+
+// 太さ width px の線（線に直角な方向に広げた四角形を塗る）
+static void drawThickLine(int x1, int y1, int x2, int y2, float width, uint16_t color) {
+  float dx = x2 - x1, dy = y2 - y1;
+  float len = sqrtf(dx * dx + dy * dy);
+  if (len < 0.5f) {
+    canvas->fillCircle(x1, y1, (int)(width / 2 + 0.5f), color);
+    return;
+  }
+  float ox = -dy / len * width / 2, oy = dx / len * width / 2;
+  int ax = lroundf(x1 + ox), ay = lroundf(y1 + oy), bx = lroundf(x1 - ox), by = lroundf(y1 - oy);
+  int cx2 = lroundf(x2 - ox), cy2 = lroundf(y2 - oy), dx2 = lroundf(x2 + ox), dy2 = lroundf(y2 + oy);
+  canvas->fillTriangle(ax, ay, bx, by, cx2, cy2, color);
+  canvas->fillTriangle(ax, ay, cx2, cy2, dx2, dy2, color);
+}
+
+// 文字盤の面の色（上下で少し暗く、上寄りの中央が明るい）
+static uint16_t meterFaceColor(int row) {
+  const float t = (float)row / (METER_PANEL_H - 1);
+  float f = 1.0f - fabsf(t - 0.42f) / 0.6f;
+  if (f < 0) f = 0;
+  const MeterFaceStyle& st = METER_FACE_STYLES[meterFaceStyle];
+  const int r = st.edge[0] + (int)((st.light[0] - st.edge[0]) * f);
+  const int g = st.edge[1] + (int)((st.light[1] - st.edge[1]) * f);
+  const int b = st.edge[2] + (int)((st.light[2] - st.edge[2]) * f);
+  return RGB565(r, g, b);
+}
+
+// 左右2つのメーター。左半分が左チャンネル、右半分が右チャンネル
+static void drawMeters(const ScreenData& d) {
+  const char* names[SPECTRUM_CHANNELS] = { "L", "R" };
+  const int panelTop = 6 + d.shiftY + SPECTRUM_Y + 2;
+  const int panelBottom = panelTop + METER_PANEL_H;
+  const int pivotY = panelTop + METER_PANEL_H * 33 / 100 + (int)METER_R;  // 針の支点（画面の外）
+  const float R = METER_R;
+
+  // 面の色は行ごとに同じなので、最初の1回だけ求める
+  static uint16_t face[METER_PANEL_H];
+  static bool faceReady = false;
+  if (!faceReady) {
+    for (int row = 0; row < METER_PANEL_H; row++) face[row] = meterFaceColor(row);
+    faceReady = true;
+  }
+
+  // 赤い面では、赤い目盛りが埋もれないように白を使い、針も白にする
+  const bool redFace = strcmp(METER_FACE_STYLES[meterFaceStyle].name, "Red") == 0;
+  const uint16_t zoneColor = redFace ? RGB565_WHITE : METER_RED;
+
+  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
+    const int left = cx - METER_PANEL_W / 2;
+
+    // 枠と面
+    canvas->fillRect(left, panelTop, METER_PANEL_W, METER_PANEL_H, METER_FRAME);
+    for (int row = 2; row < METER_PANEL_H - 2; row++) {
+      canvas->drawFastHLine(left + 2, panelTop + row, METER_PANEL_W - 4, face[row]);
+    }
+
+    // 目盛りの円弧は二重線。0 VU から右は、2本の間を塗りつぶした帯にする
+    int px = 0, py0 = 0, qx = 0, qy = 0;
+    const int arcSteps = 60;
+    for (int i = 0; i <= arcSteps; i++) {
+      // 0 VU の位置で、線から帯へきれいに切り替わるように分割する
+      const int redStart = (int)(METER_RED_POS * arcSteps);
+      const float pos = i == redStart ? METER_RED_POS : (float)i / arcSteps;
+      int x, y, ix, iy;
+      meterPoint(cx, pivotY, pos, R, x, y);
+      meterPoint(cx, pivotY, pos, R - METER_ARC_GAP, ix, iy);
+      if (i) {
+        if (i <= redStart) {
+          drawThickLine(px, py0, x, y, 2.0f, METER_INK);
+          canvas->drawLine(qx, qy, ix, iy, METER_INK);
+        } else {
+          int mx0, my0, mx1, my1;
+          const float prev = i - 1 == redStart ? METER_RED_POS : (float)(i - 1) / arcSteps;
+          meterPoint(cx, pivotY, prev, R - METER_ARC_GAP / 2.0f, mx0, my0);
+          meterPoint(cx, pivotY, pos, R - METER_ARC_GAP / 2.0f, mx1, my1);
+          drawThickLine(mx0, my0, mx1, my1, METER_ARC_GAP + 2.0f, zoneColor);
+        }
+      }
+      px = x;
+      py0 = y;
+      qx = ix;
+      qy = iy;
+    }
+
+    // 補助目盛り（短い）
+    for (float pos : METER_MINOR_POS) {
+      int x1, y1, x2, y2;
+      meterPoint(cx, pivotY, pos, R, x1, y1);
+      meterPoint(cx, pivotY, pos, R + 6, x2, y2);
+      drawThickLine(x1, y1, x2, y2, 1.5f, pos > METER_RED_POS ? zoneColor : METER_INK);
+    }
+
+    // 主な目盛りと数字（外側へ伸ばす。両端の目盛りは、二重線の端を閉じる位置から伸ばす）
+    for (int i = 0; i < METER_TICK_COUNT; i++) {
+      const float pos = METER_TICK_POS[i];
+      const bool red = pos > METER_RED_POS + 0.01f;
+      const uint16_t color = red ? zoneColor : METER_INK;
+      const bool end = i == 0 || i == METER_TICK_COUNT - 1;
+      int x1, y1, x2, y2;
+      meterPoint(cx, pivotY, pos, end ? R - METER_ARC_GAP : R, x1, y1);
+      meterPoint(cx, pivotY, pos, R + 11, x2, y2);
+      drawThickLine(x1, y1, x2, y2, 2.5f, color);
+      if (METER_TICK_LABEL[i]) {
+        int x, y;
+        meterPoint(cx, pivotY, pos, R + 13, x, y);
+        statusFont.draw(canvas, METER_TICK_LABEL[i], x - statusFont.width(METER_TICK_LABEL[i]) / 2,
+                        y - statusFont.height() + 1, color);
+      }
+    }
+
+    // 「VU」とチャンネル名
+    titleFont.draw(canvas, "VU", cx - titleFont.width("VU") / 2, panelTop + 78, METER_INK);
+    statusFont.draw(canvas, names[ch], left + 10, panelBottom - 24, METER_FRAME);
+
+    // 針（細く長く。根元は台座の下に隠れる）
+    float pos = meterPosFromLevel(needleShown[ch] / 250.0f);
+    int x1, y1, x2, y2;
+    meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
+    meterPoint(cx, pivotY, pos, R + 14, x2, y2);
+    if (redFace) {
+      drawThickLine(x1, y1, x2, y2, 4.0f, RGB565_WHITE);
+    } else {
+      drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
+    }
+
+    // 台座（台形。針の根元を隠す。下辺が広く、上辺が狭い）。上の縁に細い線を引く
+    const int baseBottom = panelBottom - 2, baseTop = baseBottom - METER_BASE_H;
+    const int bottomHalf = METER_BASE_BOTTOM_W / 2, topHalf = METER_BASE_TOP_W / 2;
+    canvas->fillTriangle(cx - bottomHalf, baseBottom, cx + bottomHalf, baseBottom, cx - topHalf, baseTop, METER_DOME);
+    canvas->fillTriangle(cx + bottomHalf, baseBottom, cx + topHalf, baseTop, cx - topHalf, baseTop, METER_DOME);
+    canvas->drawLine(cx - topHalf, baseTop, cx + topHalf, baseTop, METER_DOME_RING);
+    // 台座の中央に、左はサンプリングレート、右はビットレート（白い文字にフチを付ける。再生前は --）
+    String info;
+    if (ch == 0) info = (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz";
+    else info = (d.kbps ? String(d.kbps) : String("--")) + "kbps";
+    statusFont.drawOutlined(canvas, info, cx - statusFont.width(info) / 2,
+                            baseTop + (METER_BASE_H - statusFont.height()) / 2 + 1, METER_LOGO_COLOR, METER_LOGO_EDGE);
+  }
+}
+
+// ---------- 7セグメント風の時刻 ----------
+static const uint16_t SEGMENT_ON = RGB565_SKYBLUE;
+static const uint16_t SEGMENT_OFF = RGB565(48, 48, 48);  // 消灯したセグメントは濃いグレー
+
+// 横のセグメント（両端が尖った六角形）。xa〜xb、中心の高さ yc、太さ t
+static void drawHorizontalSegment(int xa, int xb, int yc, int t, uint16_t color) {
+  int h = t / 2;
+  canvas->fillRect(xa + h, yc - h, xb - xa - t, t, color);
+  canvas->fillTriangle(xa, yc, xa + h, yc - h, xa + h, yc + h, color);
+  canvas->fillTriangle(xb, yc, xb - h, yc - h, xb - h, yc + h, color);
+}
+
+// 縦のセグメント。ya〜yb、中心の横位置 xc、太さ t
+static void drawVerticalSegment(int xc, int ya, int yb, int t, uint16_t color) {
+  int h = t / 2;
+  canvas->fillRect(xc - h, ya + h, t, yb - ya - t, color);
+  canvas->fillTriangle(xc, ya, xc - h, ya + h, xc + h, ya + h, color);
+  canvas->fillTriangle(xc, yb, xc - h, yb - h, xc + h, yb - h, color);
+}
+
+// 1桁（左上 x, y、幅 w、高さ h、太さ t、セグメント間の隙間 g）。digit が負なら横棒（-）
+static void drawSegmentDigit(int x, int y, int w, int h, int t, int digit, int g = 2) {
+  // ビット0〜6 = a(上) b(右上) c(右下) d(下) e(左下) f(左上) g(中)
+  static const uint8_t patterns[10] = { 63, 6, 91, 79, 102, 109, 125, 7, 127, 111 };
+  const uint8_t bits = digit >= 0 && digit <= 9 ? patterns[digit] : 64;
+  const int xl = x + t / 2, xr = x + w - t / 2;
+  const int yt = y + t / 2, ym = y + h / 2, yb = y + h - t / 2;
+  auto color = [&](int bit) { return (bits >> bit) & 1 ? SEGMENT_ON : SEGMENT_OFF; };
+  drawHorizontalSegment(xl + g, xr - g, yt, t, color(0));
+  drawVerticalSegment(xr, yt + g, ym - g, t, color(1));
+  drawVerticalSegment(xr, ym + g, yb - g, t, color(2));
+  drawHorizontalSegment(xl + g, xr - g, yb, t, color(3));
+  drawVerticalSegment(xl, ym + g, yb - g, t, color(4));
+  drawVerticalSegment(xl, yt + g, ym - g, t, color(5));
+  drawHorizontalSegment(xl + g, xr - g, ym, t, color(6));
+}
+
+// 画面いっぱいに HH:MM（時刻が合うまでは --:--）
+static void drawClockFace(const ScreenData& d) {
+  const int w = 88, h = 158, t = 18, gap = 14, colonWidth = 24;
+  const int total = 4 * w + 4 * gap + colonWidth;
+  const int x0 = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
+  const int y0 = 6 + SPECTRUM_Y + 2 + d.shiftY;  // 1行目の線の下から、最終行の手前まで
+  const bool valid = d.clock.length() == 5;
+  auto digitAt = [&](int i) { return valid ? d.clock[i] - '0' : -1; };
+
+  const int colonX = x0 + 2 * (w + gap);
+  drawSegmentDigit(x0, y0, w, h, t, digitAt(0));
+  drawSegmentDigit(x0 + w + gap, y0, w, h, t, digitAt(1));
+  drawSegmentDigit(colonX + colonWidth + gap, y0, w, h, t, digitAt(3));
+  drawSegmentDigit(colonX + colonWidth + gap + w + gap, y0, w, h, t, digitAt(4));
+  const uint16_t colon = SEGMENT_ON;  // コロンは点滅させず常に点灯
+  const int dot = t, dotX = colonX + (colonWidth - dot) / 2;
+  canvas->fillRect(dotX, y0 + h / 3 - dot / 2, dot, dot, colon);
+  canvas->fillRect(dotX, y0 + h * 2 / 3 - dot / 2, dot, dot, colon);
+}
+
+// 1行目の右端に置く小さい HH:MM（診断画面と同じ等幅フォント。時刻が合うまでは --:--）。
+// バッテリー診断画面では、経過時間の hh:mm:ss を同じ場所に置く
+static const int SMALL_CLOCK_CHAR_WIDTH = 15;
+static int smallClockWidth(const String& clock) { return (clock.length() == 8 ? 8 : 5) * SMALL_CLOCK_CHAR_WIDTH; }
+
+static void drawSmallClock(const String& clock, int x, int y) {
+  diagFont.draw(canvas, clock.length() == 5 || clock.length() == 8 ? clock : String("--:--"), x, y, SEGMENT_ON);
+}
+
+// ---------- バッテリー診断画面（1行目と最終行は通常の表示と同じ） ----------
+static void drawBatteryDiag(const ScreenData& d) {
+  const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
+  const uint16_t batColor = RGB565_GREEN, vsysColor = RGB565_ORANGE;
+  diagFont.draw(canvas, "BAT " + String(d.batteryNowCv / 100.0f, 2) + "V", left, top + 36, batColor);
+  diagFont.draw(canvas, "VSYS " + String(d.vsysCv / 100.0f, 2) + "V", left + 190, top + 36, vsysColor);
+  diagFont.draw(canvas, "18min", right - diagFont.width("18min"), top + 36, RGB565_DARKGREY);
+
+  // グラフ：縦は 2.80〜5.20V（範囲外は端に寄せる）、横は直近18分間で右端が現在。4.20V（100%）と 3.30V（0%）に横線を引く
+  const int graphX = left + 90, graphW = right - graphX;
+  const int graphY = top + 74, graphH = top + STATUS_Y - 10 - graphY;
+  const int lowMv = 2800, highMv = 5200;
+  auto yOf = [&](int mv) { return graphY + graphH - (constrain(mv, lowMv, highMv) - lowMv) * graphH / (highMv - lowMv); };
+  const int marks[] = { lowMv, BATTERY_EMPTY_MV, BATTERY_FULL_MV, highMv };
+  for (int mv : marks) {
+    const uint16_t color = mv == BATTERY_FULL_MV    ? RGB565_SKYBLUE
+                           : mv == BATTERY_EMPTY_MV ? RGB565_RED
+                                                    : RGB565_DARKGREY;
+    canvas->drawFastHLine(graphX, yOf(mv), graphW, color);
+    if (mv == lowMv) continue;  // 下端は線だけ（数値は出さない）
+    statusFont.draw(canvas, String(mv / 1000.0f, 2), left + 36, yOf(mv) - statusFont.height() / 2,
+                    color == RGB565_DARKGREY ? RGB565_LIGHTGREY : color);
+  }
+
+  // 電池マーク：胴の高さを 0%〜100% の線に合わせ、残量を下から4段階で塗る（色と段数は最終行と同じ）
+  {
+    const int mv = d.batteryCv * 10;
+    const int percent = batteryPercent(mv), lit = batteryBlocks(mv);
+    const uint16_t color = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                           : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                             : RGB565_LIGHTGREY;
+    const int x = left, w = 24, y = yOf(BATTERY_FULL_MV), h = yOf(BATTERY_EMPTY_MV) - y + 1;
+    canvas->fillRect(x + 7, y - 5, w - 14, 5, color);  // 上の端子
+    canvas->drawRect(x, y, w, h, color);
+    const int cellH = (h - 4) / 4;
+    for (int i = 0; i < lit; i++) canvas->fillRect(x + 3, y + h - 2 - (i + 1) * cellH, w - 6, cellH - 2, color);
+  }
+  const int count = batteryHistoryCount;
+  const int first = (batteryHistoryNext - count + BATTERY_HISTORY) % BATTERY_HISTORY;
+  auto plot = [&](const uint16_t* data, uint16_t color) {
+    int px = 0, py = 0;
+    for (int i = 0; i < count; i++) {
+      const int x = graphX + (graphW - 1) * (BATTERY_HISTORY - count + i) / (BATTERY_HISTORY - 1);
+      const int y = yOf(data[(first + i) % BATTERY_HISTORY]);
+      if (i == 0) canvas->fillRect(x - 1, y - 1, 3, 3, color);  // 記録が1つだけでも見えるように
+      else {
+        canvas->drawLine(px, py, x, y, color);
+        canvas->drawLine(px, py + 1, x, y + 1, color);
+      }
+      px = x;
+      py = y;
+    }
+  };
+  plot(vsysHistory, vsysColor);
+  plot(batteryHistory, batColor);
+}
+
+// ---------- 診断画面 ----------
+// 左右の音量の横メーターを書き換えるときに転送する行（表示位置をずらす範囲を含む。偶数にする）
+const int DIAG_METER_ROW_FIRST = 166;
+const int DIAG_METER_ROWS = 72;
+
+static float diagLevel[SPECTRUM_CHANNELS];  // 横メーターの値（0〜1）
+static float diagPeak[SPECTRUM_CHANNELS];   // 最高点の値（0〜1）
+static unsigned long diagPeakMs[SPECTRUM_CHANNELS];
+static int diagShownBlocks[SPECTRUM_CHANNELS];
+static int diagShownPeak[SPECTRUM_CHANNELS];  // 最高点（白）のブロック数
+const int DIAG_BLOCKS = 40;
+
+// 新しい音量に合わせて横メーターを動かす。変化があれば true
+static bool updateDiagMeters() {
+  static float levels[SPECTRUM_CHANNELS];
+  static unsigned long lastFreshMs = 0;
+  if (spectrumLevels(levels)) lastFreshMs = millis();
+  else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
+
+  bool changed = false;
+  const unsigned long now = millis();
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    diagLevel[ch] = max(levels[ch], diagLevel[ch] - 0.04f);  // 上がるときはすぐ、下がるときは少しずつ
+    // 最高点：スペクトラム画面と同じく PEAK_HOLD_MS の間残し、その後は素早く落とす
+    if (diagLevel[ch] >= diagPeak[ch]) {
+      diagPeak[ch] = diagLevel[ch];
+      diagPeakMs[ch] = now;
+    } else if (now - diagPeakMs[ch] > PEAK_HOLD_MS) {
+      diagPeak[ch] = max(diagLevel[ch], diagPeak[ch] - 0.075f);
+    }
+    const int blocks = (int)(diagLevel[ch] * DIAG_BLOCKS + 0.5f);
+    const int peak = (int)(diagPeak[ch] * DIAG_BLOCKS + 0.5f);
+    if (blocks != diagShownBlocks[ch] || peak != diagShownPeak[ch]) {
+      diagShownBlocks[ch] = blocks;
+      diagShownPeak[ch] = peak;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// L と R の2段の横メーター。右端の2割は赤。最高点は白いブロックで描く
+static void drawDiagMeters(const ScreenData& d) {
+  const int left = 8 + d.shiftX, top = 6 + d.shiftY;
+  const int barX = left + 28, pitch = 12, width = 9, height = 22;
+  // 上の行の文字を消さないよう、メーターの行だけを塗りつぶす
+  canvas->fillRect(0, top + 164, DISPLAY_WIDTH, DIAG_METER_ROW_FIRST + DIAG_METER_ROWS - (top + 164), RGB565_BLACK);
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    const int y = top + 168 + ch * 30;
+    diagFont.draw(canvas, ch == 0 ? "L" : "R", left, y, RGB565_WHITE);
+    for (int i = 0; i < DIAG_BLOCKS; i++) {
+      const uint16_t on = i >= DIAG_BLOCKS * 4 / 5 ? RGB565_RED : RGB565_SKYBLUE;
+      const uint16_t color = i == diagShownPeak[ch] - 1 ? RGB565_WHITE : i < diagShownBlocks[ch] ? on : SEGMENT_OFF;
+      canvas->fillRect(barX + i * pitch, y, width, height, color);
+    }
+  }
+}
+
+static void drawDiag(const ScreenData& d) {
+  const DiagData& v = d.diag;
+  const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
+  const int half = left + 272;
+  const uint16_t label = RGB565_SKYBLUE;
+  // 見出しと値を1組描く
+  auto item = [&](int x, int y, const char* name, const String& value, uint16_t color) {
+    diagFont.draw(canvas, name, x, y, label);
+    diagFont.draw(canvas, value, x + 84, y, color);
+  };
+
+  diagFont.draw(canvas, "DIAG", left, top, RGB565_WHITE);
+  diagFont.draw(canvas, v.datetime, right - diagFont.width(v.datetime), top, RGB565_WHITE);
+  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
+
+  // CPUの負荷（数値と棒）
+  for (int core = 0; core < 2; core++) {
+    const int x = core == 0 ? left : half;
+    const int y = top + 38;
+    item(x, y, core == 0 ? "CPU0" : "CPU1", String(v.cpu[core]) + "%", RGB565_WHITE);
+    const int barX = x + 154, barW = 90;
+    canvas->drawRect(barX, y + 5, barW, 16, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, y + 7, (barW - 4) * v.cpu[core] / 100, 12, v.cpu[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
+  }
+
+  const int percent = batteryPercent(v.batteryMv);
+  const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                            : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                              : RGB565_WHITE;
+  item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
+  item(half, top + 70, "BOOT", bootReasonName(), RGB565_WHITE);  // 起動の理由
+
+  item(left, top + 102, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
+  item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + "kbps", RGB565_WHITE);
+
+  // FATFS の使用量 / 全容量（MB。小数第2位以下は切り捨て）
+  auto mb = [](uint32_t kb) {
+    const uint32_t tenths = kb * 10 / 1024;
+    return String(tenths / 10) + "." + String(tenths % 10);
+  };
+  item(left, top + 134, "FATFS", mb(v.totalKb - v.freeKb) + "/" + mb(v.totalKb) + "MB", RGB565_WHITE);
+  item(half, top + 134, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz",
+       RGB565_WHITE);
+
+  drawDiagMeters(d);
+}
+
+// 乱数の代わりに、位置から決まる値（-range〜range）を返す。描き直しても模様が変わらないようにする
+static int splashNoise(uint32_t a, uint32_t b, int range) {
+  uint32_t h = a * 374761393u + b * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (int)((h ^ (h >> 16)) % (range * 2 + 1)) - range;
+}
+
+// アルミのヘアライン仕上げ風の色。上から3分の1あたりを明るくし、行ごとの濃淡と、横に流れる細かいむらを重ねる
+static uint16_t aluminumColor(int col, int row, int h) {
+  const float t = (float)row / (h - 1);
+  float shine = 1.0f - fabsf(t - 0.35f) / 0.55f;
+  if (shine < 0) shine = 0;
+  const int length = 28;  // むら1つの長さ（px）。隣の値との間はなめらかにつなぐ
+  const int pos = col + 100 + splashNoise(row, 1, length);  // 行ごとに区切りの位置をずらす
+  const int seg = pos / length, frac = pos % length;
+  const int streak = (splashNoise(row, seg + 2, 10) * (length - frac) + splashNoise(row, seg + 3, 10) * frac) / length;
+  const int v = constrain(168 + (int)(52 * shine) + splashNoise(row, 0, 11) + streak + splashNoise(col, row + 500, 3), 0, 252);
+  return RGB565(v, v, v + 3);  // わずかに青みを付ける
+}
+
+// 起動中のスプラッシュ画面：1行目と最終行の間の中央に、青い枠、ロゴ、表示中の処理を描く
+static void drawSplash(const ScreenData& d) {
+  const int w = 400, h = 80, border = 2;
+  const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX;
+  const int y = 6 + d.shiftY + SPECTRUM_Y + (SPECTRUM_HEIGHT - h) / 2;
+  const int logoX = (w - SPLASH_LOGO_W) / 2, logoY = 4;
+  const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
+  canvas->fillRect(x, y, w, h, RGB565_BLUE);
+  for (int row = border; row < h - border; row++) {
+    for (int col = border; col < w - border; col++) {
+      uint16_t color = aluminumColor(col, row, h);
+      const int lx = col - logoX, ly = row - logoY;
+      if (lx >= 0 && lx < SPLASH_LOGO_W && ly >= 0 && ly < SPLASH_LOGO_H) {
+        const uint8_t alpha = pgm_read_byte(&SPLASH_LOGO[ly * SPLASH_LOGO_W + lx]);
+        if (alpha) color = canvas->alphaBlend(alpha, METER_INK, color);
+      }
+      canvas->drawPixel(x + col, y + row, color);
+    }
+  }
+  statusFont.drawOutlined(canvas, message, x + (w - statusFont.width(message)) / 2, y + 60, METER_INK, RGB565(205, 205, 208));
+}
+
+static void drawScreen(const ScreenData& d) {
+  const int left = 8 + d.shiftX;
+  const int right = DISPLAY_WIDTH - 12 + d.shiftX;
+  const int top = 6 + d.shiftY;
+
+  canvas->fillSprite(RGB565_BLACK);
+  if (!d.splash && d.mode == MODE_DIAG) {  // 診断画面は、1行目と最終行も専用の内容にする
+    drawDiag(d);
+    return;
+  }
+  if (!d.splash && d.mode == MODE_SAVER) {  // 1行目と最終行は出さない（音量・明るさの調整中は重ねる）
+    drawSaver(d);
+    return;
+  }
+  if (d.splash) drawSplash(d);
+  else if (d.mode == MODE_CLOCK) drawClockFace(d);
+  else if (d.mode == MODE_VU) drawMeters(d);
+  else if (d.mode == MODE_BATTERY) drawBatteryDiag(d);
+  else drawSpectrum(d);
+
+  // 1行目：曲名（右端は時刻。時刻モードでは大きな時刻があるので出さない）
+  int clockWidth = (d.mode != MODE_CLOCK || d.splash) && d.clock.length() ? smallClockWidth(d.clock) + 16 : 0;
+  titleFont.drawWrapped(canvas, d.title, left, top, right - left - clockWidth, 1, 0, RGB565_WHITE);
+  if (clockWidth) drawSmallClock(d.clock, right - smallClockWidth(d.clock), top + 1);
+  canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
+
+  // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
+  if (d.overlay) {
+    drawOverlay(d);
+    return;
+  }
+  const char* state = "STOPPED";
+  uint16_t color = RGB565_LIGHTGREY;
+  switch (d.state) {
+    case PLAYER_CONNECTING: state = "CONNECTING"; color = RGB565_YELLOW; break;
+    case PLAYER_BUFFERING: state = "BUFFERING"; color = RGB565_YELLOW; break;
+    case PLAYER_PLAYING: state = "PLAYING"; color = RGB565_GREEN; break;
+    case PLAYER_PAUSED: state = "PAUSED"; color = RGB565_ORANGE; break;
+    case PLAYER_ERROR: state = "ERROR"; color = RGB565_RED; break;
+    default: break;
+  }
+  const int center = (left + right) / 2;
+  statusFont.draw(canvas, state, left, top + STATUS_Y, color);
+  statusFont.draw(canvas, d.ip, right - statusFont.width(d.ip), top + STATUS_Y, d.ipColor);
+
+  // バッテリー：「BAT:100% ■■■■」（□は消えているブロック）。画面中央付近から並べる。
+  // IPアドレスと重なるときは、その分だけ左へ寄せる
+  {
+    const int mv = d.batteryCv * 10;
+    const int percent = batteryPercent(mv);
+    const int lit = batteryBlocks(mv);
+    const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
+                              : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
+                                                                : RGB565_LIGHTGREY;
+    const String percentText = String(percent) + "%";
+    const int blockW = 6, blockH = 12, blockGap = 2, blockCount = 4, gap = 10;
+    const int labelW = statusFont.width("BAT:");
+    const int percentSlot = statusFont.width("100%");  // 桁が変わっても位置を動かさない
+    const int groupW = labelW + percentSlot + gap + blockCount * blockW + (blockCount - 1) * blockGap;
+    int x = center + 4;  // 画面中央のすぐ右から。IPアドレスが長くて入らないときは、IPアドレスの左に寄せる
+    const int limit = right - statusFont.width(d.ip) - 10;
+    if (x + groupW > limit) x = limit - groupW;
+    // 取得元は、画面中央より左側に間隔をあけて右寄せにする（バッテリーが左へ寄ったときは、その左）
+    const int sourceRight = min(center - 12, x - 14);
+    statusFont.draw(canvas, d.source, sourceRight - statusFont.width(d.source), top + STATUS_Y, d.sourceColor);
+    statusFont.draw(canvas, "BAT:", x, top + STATUS_Y, batColor);
+    x += labelW;
+    statusFont.draw(canvas, percentText, x + percentSlot - statusFont.width(percentText), top + STATUS_Y, batColor);
+    x += percentSlot + gap;
+    for (int i = 0; i < blockCount; i++) {
+      const int bx = x + i * (blockW + blockGap);
+      if (i >= blockCount - lit) canvas->fillRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);  // 右側から点灯
+      else canvas->drawRect(bx, top + STATUS_Y + 1, blockW, blockH, batColor);
+    }
+  }
+}
+
+// スペクトラムの行だけを転送する（全画面より短い時間で済む）
+static void flushSpectrum() {
+  displayPanel->draw16bitBeRGBBitmap(0, SPECTRUM_ROW_FIRST, canvasPixels() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH,
+                                     DISPLAY_WIDTH, SPECTRUM_ROWS);
+}
+
+// 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
+static void drawSleepPopup() {
+  const String text = displayLowBattery ? "Low Battery" : "Sleep";
+  const int w = max(200, popupFont.width(text) + 48), h = 80, border = 2;  // 長い文字は枠を広げる
+  const int x = (DISPLAY_WIDTH - w) / 2, y = (DISPLAY_HEIGHT - h) / 2;
+  canvas->fillRect(x, y, w, h, RGB565_BLUE);  // 青い枠線
+  canvas->fillRect(x + border, y + border, w - border * 2, h - border * 2, RGB565_BLACK);
+  popupFont.draw(canvas, text, x + (w - popupFont.width(text)) / 2, y + (h - popupFont.height()) / 2 + 4, RGB565_WHITE);
+}
+
+static void displayTask(void*) {
+  static ScreenData shown;
+  bool first = true;
+  uint8_t brightness = DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1];
+  int lastVolume = playerVolume;
+  int lastLevel = displayLevel;
+  int overlay = 0;                 // 最後に変更されたもの（1:音量、2:明るさ）
+  unsigned long overlayStartMs = 0;
+  bool lastPaused = false;
+  String lastSource;
+  unsigned long lastPollMs = 0;
+  TickType_t frameStart = xTaskGetTickCount();
+  for (;;) {
+    if (displaySleepRequested) {  // ポップアップを表示した後、画面を消して、このタスクはここで止まる
+      if (shown.mode == MODE_SAVER && displayMode != MODE_SAVER) {  // 自動表示中なら、元の画面に重ねる
+        shown.mode = displayMode;
+        drawScreen(shown);
+      }
+      drawSleepPopup();
+      displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+      displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);  // 減光していても読めるようにする
+      vTaskDelay(pdMS_TO_TICKS(displayPopupMs()));
+      displayPanel->setBrightness(0);
+      displayPanel->displayOff();
+      displayAsleep = true;
+      vTaskSuspend(nullptr);
+    }
+    bool redraw = false;
+    ScreenData d = shown;
+    if (first || millis() - lastPollMs >= DISPLAY_POLL_MS) {
+      lastPollMs = millis();
+      collectScreenData(d);
+
+      // 音量・一時停止・取得元の状態が変わったら減光を解除する
+      int volume = playerVolume;
+      int level = displayLevel;
+      bool paused = playerPaused;
+      if (volume != lastVolume) {
+        lastVolume = volume;
+        overlay = 1;
+        overlayStartMs = millis();
+      }
+      if (level != lastLevel) {
+        lastLevel = level;
+        overlay = 2;
+        overlayStartMs = millis();
+      }
+      if (overlay && millis() - overlayStartMs >= VOLUME_SHOW_MS) overlay = 0;
+      d.overlay = overlay;
+      d.value = overlay == 1 ? volume : overlay == 2 ? level : 0;
+      if (overlay || paused != lastPaused || d.source != lastSource) {
+        lastPaused = paused;
+        lastSource = d.source;
+        displayWake();
+      }
+
+      // 焼き付き対策：表示位置を少しずつ動かす
+      static const int8_t shifts[][2] = { { 0, 0 }, { 4, 2 }, { 0, 4 }, { -4, 2 }, { -2, -2 }, { 2, -2 } };
+      const int8_t* shift = shifts[(millis() / DISPLAY_SHIFT_INTERVAL_MS) % 6];
+      d.shiftX = shift[0];
+      d.shiftY = shift[1];
+
+      // 選んだ段階の明るさ。操作が無いまま DISPLAY_DIM_MS たつと、DISPLAY_DIM_LEVEL 段階の明るさまで下げる
+      // （選んだ段階が DISPLAY_DIM_LEVEL 以下なら減光しない）
+      uint8_t chosen = DISPLAY_BRIGHTNESS_LEVELS[level - 1];
+      bool dimmed = millis() - displayWakeMs >= DISPLAY_DIM_MS && level > DISPLAY_DIM_LEVEL;
+      uint8_t wanted = dimmed ? DISPLAY_BRIGHTNESS_LEVELS[DISPLAY_DIM_LEVEL - 1] : chosen;
+      if (wanted != brightness) {
+        brightness = wanted;
+        displayPanel->setBrightness(brightness);
+      }
+      redraw = first || !(d == shown);
+
+      // 設定ファイルが消されていたら、保存が必要な状態にする（作り直しは下の保存処理が行う）。10秒に1回確認する
+      static unsigned long lastConfigCheckMs = 0;
+      if (millis() - lastConfigCheckMs >= 10000) {
+        lastConfigCheckMs = millis();
+        if (!displayConfigDirty && !FFat.exists(DISPLAY_CONFIG_FILE)) {
+          Serial.printf("%s not found. Creating with current values\n", DISPLAY_CONFIG_FILE);
+          displayConfigChanged();
+        }
+      }
+
+      // 変更した設定（表示モード・明るさ）の保存。フラッシュ書き込み中は描画と音声がとぎれるので、
+      // 再生中は曲のつなぎ目（displayTrackGap）まで待つ。停止・一時停止中は、操作が落ち着いてから保存する
+      if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS &&
+          (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR)) {
+        displaySaveIfDirty();
+      }
+    }
+
+    // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）
+    bool moved = d.splash ? false : d.mode == MODE_SPECTRUM ? updateBars() : d.mode == MODE_VU     ? updateMeters()
+                 : d.mode == MODE_DIAG ? updateDiagMeters()
+                 : d.mode == MODE_SAVER ? updateSaver()
+                                       : false;
+    if (redraw) {
+      if (!first && DISPLAY_DEBUG_LOG) {  // 全画面の描き直しの原因（ちらつきの調査用）
+        Serial.printf("DISPLAY redraw: title=%d source=%d ip=%d clock=%d state=%d->%d overlay=%d mode=%d shift=%d\n",
+                      d.title != shown.title, d.source != shown.source, d.ip != shown.ip, d.clock != shown.clock,
+                      (int)shown.state, (int)d.state, d.overlay != shown.overlay || d.value != shown.value,
+                      d.mode != shown.mode, d.shiftX != shown.shiftX || d.shiftY != shown.shiftY);
+      }
+      first = false;
+      const bool saverStarts = d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash);
+      if (saverStarts || d.trackSerial != shown.trackSerial) saverPickColors();
+      shown = d;
+      drawScreen(shown);
+      displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    } else if (moved && shown.mode == MODE_DIAG) {
+      drawDiagMeters(shown);
+      displayPanel->draw16bitBeRGBBitmap(0, DIAG_METER_ROW_FIRST, canvasPixels() + DIAG_METER_ROW_FIRST * DISPLAY_WIDTH,
+                                         DISPLAY_WIDTH, DIAG_METER_ROWS);
+    } else if (moved && shown.mode == MODE_SAVER) {
+      const int top = drawSaver(shown);  // 変わった行だけを転送する
+      if (top < DISPLAY_HEIGHT) {
+        displayPanel->draw16bitBeRGBBitmap(0, top, canvasPixels() + top * DISPLAY_WIDTH, DISPLAY_WIDTH, DISPLAY_HEIGHT - top);
+      }
+    } else if (moved) {
+      if (shown.mode == MODE_VU) drawMeters(shown);
+      else drawSpectrum(shown);
+      flushSpectrum();
+    }
+
+    if (DISPLAY_DEBUG_LOG) {  // 1フレームが極端に長いとき（他の処理に止められたとき）を記録する
+      unsigned long busy = (xTaskGetTickCount() - frameStart) * portTICK_PERIOD_MS;
+      if (busy > 120) Serial.printf("DISPLAY slow frame: %lu ms (mode %d)\n", busy, (int)shown.mode);
+    }
+
+    // 描画が長引いても、core 0 の他の処理に時間を残す
+    if (xTaskGetTickCount() - frameStart >= pdMS_TO_TICKS(DISPLAY_FRAME_MS)) {
+      vTaskDelay(pdMS_TO_TICKS(5));
+      frameStart = xTaskGetTickCount();
+    } else {
+      vTaskDelayUntil(&frameStart, pdMS_TO_TICKS(DISPLAY_FRAME_MS));
+    }
+  }
+}
+
+// 画面を初期化して描画タスクを起動する
+bool displayInit() {
+  displayBus = new Arduino_ESP32QSPI(TFT_CS_PIN, TFT_SCK_PIN, TFT_D0_PIN, TFT_D1_PIN, TFT_D2_PIN, TFT_D3_PIN);
+  displayPanel = new Arduino_RM67162(displayBus, TFT_RST_PIN, DISPLAY_ROTATION);
+  if (!displayPanel->begin()) return false;
+  displaySprite.setColorDepth(16);
+  if (!displaySprite.createSprite(DISPLAY_WIDTH, DISPLAY_HEIGHT)) return false;
+  displaySprite.fillSprite(RGB565_BLACK);
+  if (!spectrumInit()) return false;
+  if (!saverInit()) Serial.println("Screen saver initialization failed");  // セーバーが黒いままになるだけで、続行する
+  displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);
+  displayUserActivity();
+  return xTaskCreatePinnedToCore(displayTask, "display", DISPLAY_TASK_STACK, nullptr, DISPLAY_TASK_PRIORITY,
+                                 nullptr, 0) == pdPASS;
+}
+
+#endif  // DISPLAY_H

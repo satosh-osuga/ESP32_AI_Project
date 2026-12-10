@@ -10,6 +10,7 @@ build/
 # 同梱ライブラリのビルド定義（認証情報は含まない）
 !Test/Project6/src/libsmb2/config.h
 !Project7/src/libsmb2/config.h
+!Project9/src/libsmb2/config.h
 
 # Large sample files kept locally only (originals and video)
 _Doc/T-DisplayS3-AMOLED/sampleImage/original/
