@@ -186,8 +186,9 @@ void handleStatus() {
 
 // "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
 void handleRescan() { displayUserActivity(); playerRescan(); sendStatus(); }
-void handleNext() { displayUserActivity(); playerNext(); sendStatus(); }
-void handlePrev() { displayUserActivity(); playerPrev(); sendStatus(); }
+// Bluetooth 入力モード中の次の曲/前の曲は、スマートフォンの曲送り（未接続なら何もしない）
+void handleNext() { displayUserActivity(); if (playerBtMode()) btRequestSkip(1); else playerNext(); sendStatus(); }
+void handlePrev() { displayUserActivity(); if (playerBtMode()) btRequestSkip(-1); else playerPrev(); sendStatus(); }
 void handlePause() { displayUserActivity(); playerTogglePause(); sendStatus(); }
 // "/api/folders" : フォルダー一覧、"/api/folder?i=N" "/api/prevfolder" "/api/nextfolder" : フォルダー移動
 void handleFolders() { server.send(200, "application/json", playerFoldersJson()); }

@@ -90,6 +90,11 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+/* Bluetooth 入力中は、使えない表示と操作を隠して、案内を出す */
+#btnote{display:none;margin-top:20px;padding:14px 12px;border:1px solid var(--line);border-radius:16px;font-size:12px;line-height:1.6;color:var(--dim);text-align:center}
+.bt #btnote{display:block}
+.bt .seek,.bt .folders,.bt .rescan,.bt #mode,.bt #modeTxt,.bt #track{display:none}
+.bt .vol{margin-top:0;padding-top:18px;border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.spk .wf,.spk .tw{animation:none!important}}
 </style>
 </head>
@@ -163,6 +168,8 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <input id="vol" type="range" min="0" max="100" aria-label="音量">
     <span id="volv">-</span>
   </div>
+
+  <div id="btnote">Bluetooth 入力中です。曲の一覧は表示できません。</div>
 
   <section class="folders" aria-label="フォルダー">
     <div class="fhead">
@@ -366,22 +373,31 @@ function showBattery(d) {
   $('bat').style.color = d.battery_pct <= d.battery_low ? 'var(--ng)' : d.battery_pct <= d.battery_warn ? '#fb923c' : '';
 }
 
-function show(d) {
-  const p = d.player;
+// フォルダー一覧と曲名の一覧を、状態に合わせる
+function showLists(p) {
+  // Bluetooth 入力中は一覧を隠しているので、曲名の一覧を捨てる（戻ったときに取得し直して、再生中の曲の位置を表示する）
+  if (p.bt) { $('tlist').replaceChildren(); tracksKey = null; curTrack = -1; return; }
   if (p.list_ver !== listVer) { curFolder = p.folder; loadFolders(p.list_ver); }
   else markFolder(p.folder);
   const tkey = p.list_ver + ':' + p.folder;
   if (p.folder < 0) { $('tlist').replaceChildren(); tracksKey = null; }
   else if (tkey !== tracksKey) { curTrack = p.index - 1; loadTracks(p.folder, p.list_ver); }
   else markTrack(p.index - 1);
+}
+
+function show(d) {
+  const p = d.player;
+  // 一覧の位置を合わせる前に、表示/非表示を切り替える（隠れたままではスクロールできない）
+  $('app').classList.toggle('bt', !!p.bt);
+  showLists(p);
   const playing = p.state == 'playing';
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
 
-  const name = p.url ? trackName(p.url) : '曲がありません';
+  const name = p.bt ? 'Bluetooth 入力' : p.url ? trackName(p.url) : '曲がありません';
   $('title').textContent = name;
-  $('sub').textContent = p.url ? '' : 'nas.txt か playlist.txt を設定してください';
-  document.title = p.url ? name + ' - Music Player' : 'Music Player T-Display S3 AMOLED (NAS)';
+  $('sub').textContent = p.url || p.bt ? '' : 'nas.txt か playlist.txt を設定してください';
+  document.title = p.url || p.bt ? name + ' - Music Player' : 'Music Player T-Display S3 AMOLED (NAS)';
 
   $('state').textContent = STATES[p.state] || p.state;
   $('track').textContent = p.index + ' / ' + p.count;
@@ -396,7 +412,8 @@ function show(d) {
   $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
 
   const nasName = p.type == 'dlna' ? 'DLNA' : 'NAS';
-  if (p.nas == 'ok') badge('ok', nasName);
+  if (p.bt) badge('ok', 'Bluetooth');
+  else if (p.nas == 'ok') badge('ok', nasName);
   else if (p.nas == 'error') badge('ng', nasName + '再試行 ' + p.nas_failures + '回');
   else if (p.nas == 'fallback') badge('warn', 'playlist.txt（代替）');
   else badge('ok', 'playlist.txt');

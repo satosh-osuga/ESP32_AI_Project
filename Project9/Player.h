@@ -504,6 +504,7 @@ String playerStatusJson() {
   s += ",\"count\":" + String(count);
   s += ",\"url\":\"" + jsonEscape(reqBt ? String("Bluetooth") : entryLabel(url)) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
+  s += ",\"bt\":" + String(reqBt ? 1 : 0);  // Bluetooth 入力モード中は 1
   s += ",\"type\":\"" + String(nasConfig.dlna ? "dlna" : "smb") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
   s += ",\"nas\":\"" + String(nasFallback ? "fallback" : !nasMode ? "off" : nasFailCount > 0 ? "error" : "ok") + "\"";
