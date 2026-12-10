@@ -102,6 +102,32 @@ static unsigned long lastPlaylistCheckMs = 0;
 
 const int PLAYLIST_MAX_ENTRIES = 100;                  // playlist.txt の最大行数
 
+// ========== Bluetooth 入力の曲の情報 ==========
+// スマートフォンで再生中の曲名とアーティスト名（UTF-8。不明なら空）。メインループ（BtVolume.h）が書き、
+// 描画タスクと Web の応答が読むので、排他する
+const size_t BT_TITLE_MAX = 120;  // 最大バイト数（受信係の META_TITLE_MAX と合わせる）
+const size_t BT_ARTIST_MAX = 80;  // 同上（META_ARTIST_MAX）
+static portMUX_TYPE btTrackMux = portMUX_INITIALIZER_UNLOCKED;
+static char btTrackTitle[BT_TITLE_MAX + 1] = "";
+static char btTrackArtist[BT_ARTIST_MAX + 1] = "";
+
+void playerSetBtTrack(const char* title, const char* artist) {
+  portENTER_CRITICAL(&btTrackMux);
+  strlcpy(btTrackTitle, title, sizeof(btTrackTitle));
+  strlcpy(btTrackArtist, artist, sizeof(btTrackArtist));
+  portEXIT_CRITICAL(&btTrackMux);
+}
+
+void playerGetBtTrack(String& title, String& artist) {
+  char t[BT_TITLE_MAX + 1], a[BT_ARTIST_MAX + 1];
+  portENTER_CRITICAL(&btTrackMux);
+  memcpy(t, btTrackTitle, sizeof(t));
+  memcpy(a, btTrackArtist, sizeof(a));
+  portEXIT_CRITICAL(&btTrackMux);
+  title = t;
+  artist = a;
+}
+
 // ========== スリープをまたぐ引き継ぎ ==========
 // 音量・再生モード・再生中の曲・Bluetooth 入力モードは、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
 // 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ
@@ -505,6 +531,10 @@ String playerStatusJson() {
   s += ",\"url\":\"" + jsonEscape(reqBt ? String("Bluetooth") : entryLabel(url)) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
   s += ",\"bt\":" + String(reqBt ? 1 : 0);  // Bluetooth 入力モード中は 1
+  String btTitle, btArtist;  // Bluetooth 入力の曲の情報（モード外や不明なときは空）
+  if (reqBt) playerGetBtTrack(btTitle, btArtist);
+  s += ",\"bt_title\":\"" + jsonEscape(btTitle) + "\"";
+  s += ",\"bt_artist\":\"" + jsonEscape(btArtist) + "\"";
   s += ",\"type\":\"" + String(nasConfig.dlna ? "dlna" : "smb") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
   s += ",\"nas\":\"" + String(nasFallback ? "fallback" : !nasMode ? "off" : nasFailCount > 0 ? "error" : "ok") + "\"";

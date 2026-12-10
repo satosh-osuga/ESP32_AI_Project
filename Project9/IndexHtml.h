@@ -394,9 +394,10 @@ function show(d) {
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
 
-  const name = p.bt ? 'Bluetooth 入力' : p.url ? trackName(p.url) : '曲がありません';
+  // Bluetooth 入力中の曲名とアーティスト名は、スマートフォンから届いた文字列なので、textContent で表示する
+  const name = p.bt ? p.bt_title || 'Bluetooth 入力' : p.url ? trackName(p.url) : '曲がありません';
   $('title').textContent = name;
-  $('sub').textContent = p.url || p.bt ? '' : 'nas.txt か playlist.txt を設定してください';
+  $('sub').textContent = p.bt ? (p.bt_title && p.bt_artist) || '' : p.url ? '' : 'nas.txt か playlist.txt を設定してください';
   document.title = p.url || p.bt ? name + ' - Music Player' : 'Music Player T-Display S3 AMOLED (NAS)';
 
   $('state').textContent = STATES[p.state] || p.state;

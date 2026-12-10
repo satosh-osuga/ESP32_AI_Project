@@ -8,6 +8,7 @@
 // 本体が Bluetooth 入力モードの間は、ここでは音声を減衰せず、本体だけで音量をかける。
 // 本体とつながっていなければ、これまでどおりここでスマートフォンの音量をかける。
 // 本体から曲送りの指示を受けたら、スマートフォンを前の曲/次の曲にする（AVRCP）。
+// スマートフォンで再生中の曲名とアーティスト名（AVRCP）を、本体に送る（切断されたら、消すように送る）。
 // 起動したら、前回の接続先に、つながるまで何回か接続し直す。
 // 本体が Bluetooth 入力モードを抜けたら（"IDLE"）、HOLD_MS の間はスマートフォンとの接続を維持する。
 // 再生中だったら一時停止を指示し、その間に本体がモードに戻れば（"WAKE"）、再生を指示する（AVRCP）。
@@ -47,6 +48,11 @@ const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
+
+const size_t META_TITLE_MAX = 120;      // 本体に送る曲名の最大バイト数（本体の BT_TITLE_MAX と合わせる）
+const size_t META_ARTIST_MAX = 80;      // 同じく、アーティスト名（本体の BT_ARTIST_MAX）
+const uint32_t META_SETTLE_MS = 300;    // 曲名とアーティスト名は別々に届くので、この時間続きが無ければそろったとみなす
+const uint32_t META_RESEND_MS = 5000;   // 曲の情報を本体に送り直す間隔（本体の起動や取りこぼしに備える）
 
 const int BOOT_RECONNECT_TRIES = 13;              // 起動時に、前回の接続先へ接続を試みる回数
 const uint32_t BOOT_RECONNECT_FIRST_MS = 500;     // A2DP の準備ができてから、最初に試みるまで
@@ -105,6 +111,18 @@ static bool holdPauseSeen = false;                 // 一時停止したこと�
 static uint32_t holdPauseMs = 0;                   // 最後に一時停止を指示した時刻
 static int holdPauseTries = 0;                     // 一時停止を指示した回数
 
+// 曲の情報。Bluetooth のタスクと loop の両方が使うので、metaMux で排他する
+struct TrackInfo {
+  char title[META_TITLE_MAX + 1];
+  char artist[META_ARTIST_MAX + 1];
+};
+static portMUX_TYPE metaMux = portMUX_INITIALIZER_UNLOCKED;
+static TrackInfo metaIncoming = {};      // スマートフォンから受け取っている途中の内容
+static TrackInfo metaCurrent = {};       // 本体に送る内容
+static bool metaPending = false;         // metaIncoming に、まだ反映していない内容がある
+static uint32_t metaPendingMs = 0;       // 最後に受け取った時刻
+static volatile bool metaChanged = false;  // metaCurrent が変わったので、すぐに送る
+
 // ライブラリの音量調整を差し替える：本体が音量をかけている間は、受信した音声を変えない
 class SwitchableVolumeControl : public A2DPDefaultVolumeControl {
  public:
@@ -141,6 +159,92 @@ SwitchableVolumeControl volumeControl;
 I2SClass i2s;
 ReconnectingSink a2dpSink(i2s);
 
+// 曲の情報の文字列を、dst（size バイト）に写す。制御文字、UTF-8 として不正なバイト、前後の空白を除き、
+// 入りきらない分は、文字の区切りで切り捨てる
+void copyMetaText(char* dst, size_t size, const uint8_t* src) {
+  size_t len = 0;
+  while (src && *src) {
+    const uint8_t c = *src;
+    const int n = c < 0x80 ? 1 : (c >= 0xC2 && c <= 0xDF) ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c >= 0xF0 && c <= 0xF4) ? 4 : 0;
+    int i = 1;
+    while (i < n && (src[i] & 0xC0) == 0x80) i++;
+    if (!n || i < n) {  // 不正なバイト
+      src++;
+      continue;
+    }
+    const bool control = c < 0x20 || c == 0x7F || (c == 0xC2 && src[1] < 0xA0);
+    if (!control && !(c == ' ' && !len)) {
+      if (len + n >= size) break;
+      memcpy(dst + len, src, n);
+      len += n;
+    }
+    src += n;
+  }
+  while (len && dst[len - 1] == ' ') len--;
+  dst[len] = '\0';
+}
+
+// 曲の情報を1項目受け取ったとき（Bluetooth のタスクから呼ばれる）
+void onMetadata(uint8_t id, const uint8_t* text) {
+  if (id != ESP_AVRC_MD_ATTR_TITLE && id != ESP_AVRC_MD_ATTR_ARTIST) return;
+  const bool title = id == ESP_AVRC_MD_ATTR_TITLE;
+  char value[META_TITLE_MAX + 1];
+  copyMetaText(value, title ? META_TITLE_MAX + 1 : META_ARTIST_MAX + 1, text);
+  portENTER_CRITICAL(&metaMux);
+  if (title) strlcpy(metaIncoming.title, value, sizeof(metaIncoming.title));
+  else strlcpy(metaIncoming.artist, value, sizeof(metaIncoming.artist));
+  metaPending = true;
+  metaPendingMs = millis();
+  portEXIT_CRITICAL(&metaMux);
+}
+
+// 曲が変わったとき（このあと、新しい曲の情報が届く）：前の曲の項目が残らないようにする
+void onTrackChange(uint8_t*) {
+  portENTER_CRITICAL(&metaMux);
+  metaIncoming = {};
+  metaPending = false;
+  portEXIT_CRITICAL(&metaMux);
+}
+
+// 曲の情報を消す
+void clearTrackInfo() {
+  portENTER_CRITICAL(&metaMux);
+  metaIncoming = {};
+  metaCurrent = {};
+  metaPending = false;
+  portEXIT_CRITICAL(&metaMux);
+  metaChanged = true;
+}
+
+// 曲の情報を本体に送る（待たない）。本体が Bluetooth 入力モードの間（"BT" が届いている間）に、
+// 内容が変わったとき、"BT" が届き始めたとき、一定の間隔で送る
+void pollTrackInfo(bool playerHeard) {
+  static bool wasHeard = false;
+  static uint32_t sentMs = 0;
+  TrackInfo info;
+  bool updated = false;
+  portENTER_CRITICAL(&metaMux);
+  if (metaPending && millis() - metaPendingMs >= META_SETTLE_MS) {
+    metaPending = false;
+    updated = strcmp(metaCurrent.title, metaIncoming.title) || strcmp(metaCurrent.artist, metaIncoming.artist);
+    metaCurrent = metaIncoming;
+  }
+  info = metaCurrent;
+  portEXIT_CRITICAL(&metaMux);
+  if (updated) {
+    metaChanged = true;
+    LOGT("Track: %s / %s", info.title, info.artist);
+  }
+
+  const bool started = playerHeard && !wasHeard;
+  wasHeard = playerHeard;
+  if (!playerHeard) return;
+  if (!started && !metaChanged && millis() - sentMs < META_RESEND_MS) return;
+  metaChanged = false;
+  sentMs = millis();
+  Serial2.printf("META %s\t%s\n", info.title, info.artist);
+}
+
 // 接続状態が変わったとき
 void onConnectionState(esp_a2d_connection_state_t state, void*) {
   LOGT("Connection: %s", a2dpSink.to_str(state));
@@ -157,6 +261,7 @@ void onConnectionState(esp_a2d_connection_state_t state, void*) {
     resendVolume = -1;
     playStatus = -1;
     audioStarted = false;
+    clearTrackInfo();
   }
   statusChanged = true;
 }
@@ -455,6 +560,7 @@ void pollPlayer() {
     statusMs = millis();
     Serial2.printf("LINK %d %d\n", phoneConnected ? 1 : 0, (int)phoneVolume);
   }
+  pollTrackInfo(playerHeard);  // 状態の後に送る
   if (registeredEvent) {
     registeredEvent = false;
     Serial2.print("REG\n");
@@ -574,6 +680,9 @@ void setup() {
   a2dpSink.set_avrc_rn_playstatus_callback(onPlayStatus);
   a2dpSink.set_avrc_rn_volumechange(onPhoneVolume);
   a2dpSink.set_avrc_rn_volumechange_completed(onVolumeNotifyRegistered);
+  a2dpSink.set_avrc_metadata_attribute_mask(ESP_AVRC_MD_ATTR_TITLE | ESP_AVRC_MD_ATTR_ARTIST);
+  a2dpSink.set_avrc_metadata_callback(onMetadata);
+  a2dpSink.set_avrc_rn_track_change_callback(onTrackChange);
   a2dpSink.set_reconnect_delay(0);  // start() 内の待ち（初期値 1 秒）は不要。接続は pollBootReconnect で要求する
   a2dpSink.start(BT_NAME, true);  // 電源を入れ直したときは、前の相手に接続し直す
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {

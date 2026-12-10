@@ -24,7 +24,7 @@
 
 ### Bluetooth 入力中の表示
 
-Bluetooth 入力モードの間は、右上のバッジが `Bluetooth` になる。前の曲 / 次の曲は、スマートフォンの曲送りになる。再生 / 一時停止、音量、ディスプレイモードは使える。シークバー、再生モード、フォルダー、曲名の一覧、「プレイリストを再読み込み」は表示しない（スマートフォン内の曲の一覧は取得できないため）。
+Bluetooth 入力モードの間は、右上のバッジが `Bluetooth` になる。中央には、スマートフォンで再生中の曲名とアーティスト名を表示する。前の曲 / 次の曲は、スマートフォンの曲送りになる。再生 / 一時停止、音量、ディスプレイモードは使える。シークバー、再生モード、フォルダー、曲名の一覧、「プレイリストを再読み込み」は表示しない（スマートフォン内の曲の一覧は取得できないため）。
 
 ### シーク
 
@@ -45,7 +45,7 @@ Bluetooth 入力モードの間は、右上のバッジが `Bluetooth` になる
 | `/api/seek?ms=N&t=ID` | 再生中の曲（`/api/status` の `track_id` が ID）の N ミリ秒の位置へ移る |
 | `/api/mode` | 再生モードを次へ切り替える。`/api/mode?v=0-3` で指定（0: 通常、1: フォルダーリピート、2: フォルダーランダム、3: 1曲リピート） |
 | `/api/display` | AMOLED 画面の表示モードを次へ切り替える。`/api/display?v=1-4` で指定（1: スペクトラム、2: VUメーター、3: 時刻、4: スクリーンセーバー） |
-| `/api/status` | `pos_ms`（再生位置）、`dur_ms`（曲の長さ。0 は不明）、`seekable`（移動できれば1）、`track_id`、`display_mode`（表示モード）、`mode`（再生モード）、`battery_mv`（電圧 mV）、`battery_pct`（残量 %）、`battery_blocks`（ブロック数 0〜4）、`bt`（Bluetooth 入力中は1）を追加 |
+| `/api/status` | `pos_ms`（再生位置）、`dur_ms`（曲の長さ。0 は不明）、`seekable`（移動できれば1）、`track_id`、`display_mode`（表示モード）、`mode`（再生モード）、`battery_mv`（電圧 mV）、`battery_pct`（残量 %）、`battery_blocks`（ブロック数 0〜4）、`bt`（Bluetooth 入力中は1）、`bt_title`・`bt_artist`（Bluetooth 入力中の曲名とアーティスト名）を追加 |
 | `/api/next` `/api/prev` | Bluetooth 入力中は、スマートフォンの次の曲 / 前の曲 |
 
 ## アクセスの制限

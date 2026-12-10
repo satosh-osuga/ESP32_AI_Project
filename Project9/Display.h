@@ -337,6 +337,17 @@ static String trackTitle(const String& track) {
   return titleFont.covers(s) ? s : String("---");
 }
 
+// Bluetooth 入力の1行目：「曲名 - アーティスト名」。曲名が分からなければモード名。
+// フォントに無い文字を含む場合、曲名は「---」にし、アーティスト名は省く
+static String btScreenTitle() {
+  String title, artist;
+  playerGetBtTrack(title, artist);
+  if (!title.length()) return "Bluetooth input";
+  String s = titleFont.covers(title) ? title : String("---");
+  if (artist.length() && titleFont.covers(artist)) s += " - " + artist;
+  return s;
+}
+
 // 自動表示にするかを決める。再生中に操作が無いまま DISPLAY_SAVER_MS たったら表示する。
 // 曲のつなぎ目（接続中・読み込み中）は、表示中ならそのまま続ける
 static bool updateAutoSaver(bool blocked) {
@@ -444,8 +455,8 @@ static void collectScreenData(ScreenData& d) {
   d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
   d.splash = !playerIsStarting() || net == NET_FATAL || playerBtMode() ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
-  if (playerBtMode()) {  // Bluetooth 入力：曲名の位置にモード名、取得元の位置に「Bluetooth」
-    if (d.mode != MODE_BATTERY) d.title = playerBtReceiving() ? "Bluetooth input" : "Bluetooth input - no signal";
+  if (playerBtMode()) {  // Bluetooth 入力：曲名の位置にスマートフォンの曲名（またはモード名）、取得元の位置に「Bluetooth」
+    if (d.mode != MODE_BATTERY) d.title = playerBtReceiving() ? btScreenTitle() : String("Bluetooth input - no signal");
     d.source = "Bluetooth";
     d.sourceColor = RGB565_SKYBLUE;
   }

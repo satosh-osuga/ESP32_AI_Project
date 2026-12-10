@@ -13,6 +13,10 @@
 //   受信係 → 本体  "LINK c v"  1秒ごとと変化時。c: スマートフォン接続中なら 1、v: スマートフォンの音量（0-127、不明は -1）
 //                  "REG"       スマートフォンが、音量の通知を受け付けるようになった
 //                  "VOL v"     スマートフォンで音量が変えられた
+//                  "META 曲名<TAB>アーティスト名"
+//                              スマートフォンで再生中の曲（UTF-8。制御文字は含まない。曲名は120バイト、
+//                              アーティスト名は80バイトまで。不明な項目は空）。本体が "BT" を送っている間、
+//                              変化時と、"BT" が届き始めたときと、5秒ごと
 //                  "PONG"      "PING" への返事（待機中も返す）
 //   本体 → 受信係  "PING"      受信係があるかの確認。起動してから最長10秒と、Bluetooth 入力モードに入る前の確認中に、
 //                              0.5秒ごと。待機中の受信係は、返事をして待機を続ける
@@ -41,6 +45,8 @@
 // 受信係を後から起動した場合や、"IDLE" を取りこぼした場合も、"LINK" への返事で本体のモードに合う。
 // 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
 // 未配線なら何も受信しないので、音量の連動はしない（"WAKE"、モードを抜けるときの "IDLE"、スリープ前の "SLEEP" は、受信を待たずに送る）。
+// 受け取った曲の情報（Player.h に置き、本体の画面と Web 画面に出す）は、スマートフォンが切断されたとき、
+// 受信係から届かなくなったとき、モードを出入りしたときに消す。
 // メインループから呼ぶ（Display.h の後に include する）。
 
 #include <driver/gpio.h>
@@ -58,6 +64,8 @@
 #endif
 
 static const uint32_t BT_UART_BAUD = 115200;
+static const size_t BT_UART_RX_BUFFER = 1024;     // 受信バッファ。メインループが少し止まっても、"META" の行があふれないようにする
+static const size_t BT_LINE_SIZE = 256;           // 受信する1行の最大（一番長いのは "META"）
 static const uint32_t BT_PING_MS = 500;           // "PING" を送る間隔
 static const uint32_t BT_PROBE_BOOT_MS = 10000;   // 起動してから、受信係を確認する時間
 static const uint32_t BT_PROBE_RETRY_MS = 3000;   // 長押しされたときに、確認し直す時間
@@ -131,6 +139,16 @@ static void btVolFromPhone(int v) {
   Serial.printf("BT volume: phone %d/127 -> %d\n", v, body);
 }
 
+// "META " より後ろ（曲名<TAB>アーティスト名）を保存する。区切りが無ければ false
+static bool btMetaLine(const char* text) {
+  const char* tab = strchr(text, '\t');
+  if (!tab) return false;
+  char title[BT_TITLE_MAX + 1];
+  strlcpy(title, text, min(sizeof(title), (size_t)(tab - text) + 1));
+  playerSetBtTrack(title, tab + 1);
+  return true;
+}
+
 // 受信した1行を処理する
 static void btVolLine(const char* line) {
   if (!strcmp(line, "PONG")) {  // 待機中も返ってくるので、つながっている（起きている）とはみなさない
@@ -142,6 +160,9 @@ static void btVolLine(const char* line) {
     btVolPhone = c == 1;
     btVolPhoneValue = v;
     btVolLinkReceived = true;
+    if (!btVolPhone) playerSetBtTrack("", "");
+  } else if (!strncmp(line, "META ", 5) && btMetaLine(line + 5)) {
+    // 保存は btMetaLine で済んでいる
   } else if (end = -1, sscanf(line, "VOL %d%n", &v, &end) == 1 && end >= 0 && !line[end] && v >= 0 && v <= 127) {
     btVolPhoneValue = v;
     btVolFromPhone(v);
@@ -157,7 +178,7 @@ static void btVolLine(const char* line) {
 
 // 受信した分を読む（待たない）
 static void btVolReceive() {
-  static char line[24];
+  static char line[BT_LINE_SIZE];
   static size_t len = 0;
   static bool overflow = false;  // 長すぎる行は、改行まで捨てる
   for (int n = Serial1.available(); n > 0; n--) {
@@ -192,6 +213,7 @@ static void btCommandRepeat(const char* command) {
 
 // 復帰した状態（playerRestoreAfterSleep）が決まった後に呼ぶ
 void btVolumeInit() {
+  Serial1.setRxBufferSize(BT_UART_RX_BUFFER);  // begin より前に呼ぶ
   Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
   if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで復帰したら、すぐに起こす
@@ -291,6 +313,7 @@ void btPowerPoll() {
   const bool bt = playerBtMode() || playerBtActive();
   const bool changed = lastMode != (int)bt;
   lastMode = bt;
+  if (changed) playerSetBtTrack("", "");  // モードに入り直したら、受信係が送り直す
 
   if (bt) {
     if (changed) {
@@ -324,7 +347,10 @@ void btVolumePoll() {
   const int skip = btSkipRequest.exchange(0);  // 送れないときは捨てる（後から曲が飛ばないように）
 
   const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;
-  if (!linked) btVolHeard = false;
+  if (!linked) {
+    btVolHeard = false;
+    playerSetBtTrack("", "");
+  }
   if (!linked || !playerBtMode()) {
     btVolSynced = false;
     beating = false;
