@@ -64,7 +64,7 @@
 ## 起動とスリープ
 
 - **起動:** `setup()` が display と buttons を先に起動し、WiFi の接続を開始してから player を起動する。player が最初の曲一覧を作り終えるまで、display はスプラッシュ画面を表示する。
-- **スリープ:** `loop()` が順に実行する。player に停止を依頼して通信を閉じ、display に `Sleep` の表示と消灯を依頼する。player の停止を確認してから WiFi を切り、ディープスリープに入る。player と display は、依頼を処理した後に自分で停止する（`vTaskSuspend`）。
+- **スリープ:** `loop()` が順に実行する。最初に audio が音をフェードアウトして無音にする。次に player に停止を依頼して通信を閉じ、display に `Sleep` の表示と消灯を依頼する。player の停止を確認してから WiFi を切り、I2S を停止してディープスリープに入る。player と display は、依頼を処理した後に自分で停止する（`vTaskSuspend`）。
 
 ## 変更時の注意
 
