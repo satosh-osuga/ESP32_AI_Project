@@ -36,7 +36,7 @@
 #include "esp32-hal-alloc-bt-classic-mem.h"
 #endif
 
-const char* BT_NAME = "ESP32-Player";  // スマートフォンに表示される名前
+const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
 const int I2S_BCLK_PIN = 26;  // → 本体の GPIO15
 const int I2S_LRCK_PIN = 25;  // → 本体の GPIO16
