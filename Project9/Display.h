@@ -415,8 +415,13 @@ static void collectScreenData(ScreenData& d) {
     d.clock = elapsed;
   }
   d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
-  d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
+  d.splash = !playerIsStarting() || net == NET_FATAL || playerBtMode() ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
+  if (playerBtMode()) {  // Bluetooth 入力：曲名の位置にモード名、取得元の位置に「Bluetooth」
+    if (d.mode != MODE_BATTERY) d.title = playerBtReceiving() ? "Bluetooth input" : "Bluetooth input - no signal";
+    d.source = "Bluetooth";
+    d.sourceColor = RGB565_SKYBLUE;
+  }
   if (updateAutoSaver(diagPage != 0 || d.splash)) d.mode = MODE_SAVER;
   d.saverPaused = d.mode == MODE_SAVER && (playerPaused || d.state == PLAYER_IDLE);  // 曲のつなぎ目では出さない
 }

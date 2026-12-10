@@ -3,7 +3,7 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
-// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前/次フォルダー・
+// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止（長押しで Bluetooth 入力の切り替え）・前/次フォルダー・
 // 画面モード（長押しでスリープ）・画面輝度（画面モードとの同時押しで診断画面）
 // 自動表示のスクリーンセーバー中は、音量と画面輝度は閉じずに操作でき、ほかのボタンは解除だけを行う
 // （画面モードの長押しスリープと、画面輝度との同時押しは効く）
@@ -35,7 +35,7 @@ const unsigned long SW_LONG_PRESS_MS = 700;  // 長押しとみなす時間
 static Button buttons[] = {
   { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
   { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
-  { SW_PLAY_PIN, false, false, false, false, 0, 0 },
+  { SW_PLAY_PIN, false, false, false, false, 0, 0, true },  // 短押し:再生/一時停止、長押し:Bluetooth 入力の切り替え
   { SW_PREV_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_NEXT_FOLDER_PIN, false, false, false, false, 0, 0 },
   { SW_ONBOARD_PLAY_PIN, false, false, false, false, 0, 0 },
@@ -87,8 +87,14 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
-// 長押しされたときの処理（長押しを区別するのは画面モード切替スイッチだけ：スリープ）
+// 長押しされたときの処理（再生/一時停止：Bluetooth 入力の切り替え、画面モード切替：スリープ）
 static void onLongPress(uint8_t pin) {
+  if (pin == SW_PLAY_PIN) {
+    displayUserActivity();
+    playerToggleBt();
+    Serial.println(playerBtMode() ? "SW: Bluetooth input on" : "SW: Bluetooth input off");
+    return;
+  }
   buttonSleepRequested = true;
   Serial.println("SW: sleep");
 }
@@ -132,13 +138,18 @@ static void updateButton(Button& b, unsigned long now) {
       }
       if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
-        if (displaySaverShowing() && !keepsSaver(b.pin)) {  // 解除だけ
+        b.pressStartMs = now;
+        b.longFired = false;
+        b.wakeOnly = displaySaverShowing() && !keepsSaver(b.pin);
+        if (b.wakeOnly) {  // 解除だけ（長押しは効く）
           displayUserActivity();
           Serial.println("SW: screen saver off");
-        } else {
+        } else if (!b.longPress) {
           onButton(b.pin);
         }
       } else {
+        // 長押しを区別するボタンの短押しは、離したときに処理する
+        if (b.longPress && !b.longFired && !b.wakeOnly) onButton(b.pin);
         b.repeat = b.canRepeat;
       }
       return;

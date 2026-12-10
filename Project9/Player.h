@@ -7,6 +7,7 @@
 // NAS_CONFIG_FILE にNASが設定されていればフォルダ内の曲を自動でプレイリストにし、
 // 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
+// Bluetooth 入力モード（BtInput.h）では、曲の再生を止めて、受信係のESP32から I2S で受けた音を出力する。
 
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -92,6 +93,7 @@ static unsigned long lastScanMs = 0;
 static volatile bool playerStarting = true;            // 起動して最初の一覧を作り終えるまで（スプラッシュ画面を出す）
 static volatile bool reqStop = false;                  // スリープ前の停止の依頼
 static volatile bool playerStopped = false;            // 通信を閉じて、再生タスクが止まった
+static volatile bool reqBt = false;                    // Bluetooth 入力モード
 
 // 設定・プレイリスト更新の監視（サイズ+内容のハッシュ。2回連続で同じ値になったら読み込む＝アップロード途中を避ける）
 static String lastLoadedSig = "";
@@ -396,8 +398,22 @@ static void playerResume() {
   playerPaused = false;
   portEXIT_CRITICAL(&pauseMux);
 }
+// 曲の再生中に Bluetooth 入力へ切り替えるときなど：音を下げて止めてから、たまっている音を捨てる
+static void playerFadeFlush() {
+  if (playerPaused) {  // 一時停止の時点でフェードアウトしている
+    audioOutFlush();
+    return;
+  }
+  playerTogglePause();
+  delay(PCM_FADE_MS + 40);
+  audioOutFlush();
+  playerResume();
+}
+// Bluetooth 入力モードの切り替え。モード中は、曲やフォルダーの操作を受け付けない
+void playerToggleBt() { reqBt = !reqBt; }
+bool playerBtMode() { return reqBt; }
 void playerSelectFolder(int index) {
-  if (index < 0) return;
+  if (index < 0 || reqBt) return;
   portENTER_CRITICAL(&folderMux);
   reqFolder = index;
   reqFolderStep = 0;
@@ -405,13 +421,14 @@ void playerSelectFolder(int index) {
   playerResume();
 }
 void playerSelectTrack(int index) {  // プレイリスト内の位置（0始まり）の曲を再生する
-  if (index < 0) return;
+  if (index < 0 || reqBt) return;
   portENTER_CRITICAL(&folderMux);
   reqTrack = index;
   portEXIT_CRITICAL(&folderMux);
   playerResume();
 }
 void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフォルダー
+  if (reqBt) return;
   portENTER_CRITICAL(&folderMux);
   reqFolderStep = reqFolderStep + step;
   portEXIT_CRITICAL(&folderMux);
@@ -486,7 +503,7 @@ String playerStatusJson() {
   String s = "\"player\":{\"state\":\"" + String(stateName(playerState)) + "\"";
   s += ",\"index\":" + String(idx + 1);
   s += ",\"count\":" + String(count);
-  s += ",\"url\":\"" + jsonEscape(entryLabel(url)) + "\"";
+  s += ",\"url\":\"" + jsonEscape(reqBt ? String("Bluetooth") : entryLabel(url)) + "\"";
   s += ",\"source\":\"" + String(nasMode ? "nas" : "list") + "\"";
   s += ",\"type\":\"" + String(nasConfig.dlna ? "dlna" : "smb") + "\"";
   s += ",\"error\":\"" + jsonEscape(error) + "\"";
@@ -640,7 +657,7 @@ private:
 
 // ========== 再生 ==========
 static bool abortRequested() {
-  return reqStop || reqReload || reqListReload|| reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
+  return reqStop || reqBt || reqReload || reqListReload|| reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
 }
 
 // 平均ビットレートなど、再生中の曲の情報を更新する
@@ -1281,7 +1298,10 @@ static bool decodeStream(AudioSource& src) {
   heap_caps_free(m4aInfo.table);
   heap_caps_free((void*)flacInfo.seekTable);
   // 曲の終わりまで来たときは、出し終えてからここに来る。中断・失敗のときは、たまっている音を捨てる
-  if (!audioOutDrained()) audioOutFlush();
+  if (!audioOutDrained()) {
+    if (reqBt && !reqStop) playerFadeFlush();
+    else audioOutFlush();
+  }
   if (decodeError.length()) Serial.println(decodeError);
   return ok;
 }
@@ -1318,6 +1338,8 @@ static bool playTrack(const String& track, bool fromNas) {
   return decodeStream(src);
 }
 
+#include "BtInput.h"
+
 // 再生タスク：プレイリストを順に再生し、末尾まで来たら先頭に戻る
 static void playerTask(void*) {
   int cur = -1;
@@ -1327,6 +1349,10 @@ static void playerTask(void*) {
       nasDisconnect();
       playerStopped = true;
       vTaskSuspend(nullptr);
+    }
+    if (reqBt) {  // Bluetooth 入力はWiFiが無くても使える
+      btRun();
+      continue;
     }
     if (WiFi.status() != WL_CONNECTED) {
       nasDisconnect();

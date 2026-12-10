@@ -11,6 +11,7 @@ build/
 !Test/Project6/src/libsmb2/config.h
 !Project7/src/libsmb2/config.h
 !Project9/src/libsmb2/config.h
+!libraries/ESP32-A2DP/src/config.h
 
 # Large sample files kept locally only (originals and video)
 _Doc/T-DisplayS3-AMOLED/sampleImage/original/

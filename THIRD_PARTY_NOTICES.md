@@ -24,6 +24,14 @@
 - 著作権: Espressif Systems (Shanghai) CO., LTD
 - 全文: `libraries/esp_audio_codec/LICENSE`
 
+## ESP32-A2DP（Bluetooth A2DP ライブラリ）
+
+- 場所: `libraries/ESP32-A2DP/`（バージョン 1.8.12。`src`、`library.properties`、`LICENSE` を無改変で同梱）
+- 出典: https://github.com/pschatzmann/ESP32-A2DP
+- ライセンス: Apache License 2.0
+- 著作権: Phil Schatzmann ほか
+- 全文: `libraries/ESP32-A2DP/LICENSE`
+
 ## Noto フォント（ビットマップ変換したフォント配列）
 
 - 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）
