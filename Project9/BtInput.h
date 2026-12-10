@@ -40,7 +40,7 @@ static volatile bool btSignal = false;  // 受信係から音声が届いてい�
 bool playerBtReceiving() { return btSignal; }
 
 static bool btAborted() { return reqStop || !reqBt; }
-static bool btRateAborted() { return btAborted() || playerPaused; }
+static bool btRateAborted() { return btAborted() || audioOutPauseDone(); }
 
 // I2S をスレーブの受信で開く。失敗したら nullptr
 static i2s_chan_handle_t btOpenI2s() {
@@ -114,6 +114,9 @@ static void btRun() {
   uint32_t dropped = 0, added = 0;
 
   while (rx && !btAborted()) {
+    // 一時停止でフェードアウトし終えたら、残りを捨てる（再開したときに古い音を出さない）
+    if (audioOutPauseDone() && !audioOutDrained()) audioOutFlush(true);
+
     size_t got = 0;
     i2s_channel_read(rx, buf, BT_BLOCK_FRAMES * 2 * sizeof(int16_t), &got, 100);  // クロックが無ければ時間切れで戻る
     int frames = got / (2 * sizeof(int16_t));
@@ -162,11 +165,11 @@ static void btRun() {
       }
     }
 
-    if (playerPaused) {  // 一時停止中は、受けた音を捨てる
+    if (audioOutPauseDone()) {  // 一時停止中は、受けた音を捨てる（フェードアウトし終えるまでは出力する）
       playerState = PLAYER_PAUSED;
       continue;
     }
-    playerState = PLAYER_PLAYING;
+    playerState = playerPaused ? PLAYER_PAUSED : PLAYER_PLAYING;
     if (!audioOutSetRate(rate, btRateAborted)) continue;
     setTrackFormat(rate, 16, 2);
 

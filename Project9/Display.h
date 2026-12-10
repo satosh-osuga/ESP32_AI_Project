@@ -1569,6 +1569,7 @@ static void displayTask(void*) {
       // 変更した設定（表示モード・明るさ）の保存。フラッシュ書き込み中は描画と音声がとぎれるので、
       // 再生中は曲のつなぎ目（displayTrackGap）まで待つ。停止・一時停止中は、操作が落ち着いてから保存する
       if (displayConfigDirty && millis() - displayConfigChangedMs >= DISPLAY_CONFIG_SAVE_DELAY_MS &&
+          (!playerPaused || audioOutPauseDone()) &&  // 一時停止のフェードアウト中は、音がとぎれないように待つ
           (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR)) {
         displaySaveIfDirty();
       }

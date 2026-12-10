@@ -401,14 +401,11 @@ static void playerResume() {
 }
 // 曲の再生中に Bluetooth 入力へ切り替えるときなど：音を下げて止めてから、たまっている音を捨てる
 static void playerFadeFlush() {
-  if (playerPaused) {  // 一時停止の時点でフェードアウトしている
-    audioOutFlush();
-    return;
+  if (!audioOutPauseDone()) {  // 一時停止のフェードアウトが終わっていれば、すぐに捨てる
+    audioOutQuickFade();
+    delay(PCM_FADE_MS + 40);
   }
-  playerTogglePause();
-  delay(PCM_FADE_MS + 40);
   audioOutFlush();
-  playerResume();
 }
 // Bluetooth 入力モードの切り替え。モード中は、曲やフォルダーの操作を受け付けない
 void playerToggleBt() { reqBt = !reqBt; }
@@ -929,14 +926,16 @@ static bool decodeStream(AudioSource& src) {
     if (WiFi.status() != WL_CONNECTED) { ok = false; break; }
     if (pcmOutputFailed) { ok = false; break; }
 
-    if (playerPaused) {
+    // 一時停止しても、フェードアウトし終えるまではデコードを続ける
+    if (audioOutPauseDone()) {
       playerState = PLAYER_PAUSED;
       lastDataMs = progressMs = millis();
       src.idle();
       delay(50);
       continue;
     }
-    if (playerState == PLAYER_PAUSED) playerState = playerRate ? PLAYER_PLAYING : PLAYER_BUFFERING;
+    if (playerPaused) playerState = PLAYER_PAUSED;
+    else if (playerState == PLAYER_PAUSED) playerState = playerRate ? PLAYER_PLAYING : PLAYER_BUFFERING;
 
     // 受信：空きが少なければ未処理分を先頭へ詰める（毎回詰めると遅いので、1/4以上処理してから）
     if (bufPos >= cap / 4 && cap - bufLen < 8192) {
@@ -1288,7 +1287,7 @@ static bool decodeStream(AudioSource& src) {
     bitrateSum += (uint64_t)info.bitrate_kbps * samples;
     bitrateSamples += samples;
     playerBitrate = (uint32_t)((bitrateSum + bitrateSamples / 2) / bitrateSamples);
-    playerState = PLAYER_PLAYING;
+    playerState = playerPaused ? PLAYER_PAUSED : PLAYER_PLAYING;
     if (bitrateSamples > (uint64_t)info.hz) minUsed = min(minUsed, audioOutUsed());  // 再生開始の1秒は含めない
     const uint32_t convertStart = micros();
     if (!audioOutPush((const uint8_t*)pcmBuf, samples, 16, info.channels, abortRequested)) break;
