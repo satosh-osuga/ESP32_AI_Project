@@ -4,7 +4,8 @@
 #define BT_VOLUME_H
 
 // Bluetooth 入力モードの音量を、スマートフォンと連動させる。受信係のESP32（Project10）と UART でやり取りする。
-// 本体のスリープと復帰も、受信係に知らせる（受信係は、本体のスリープ中は Bluetooth を止めて待機する）。
+// 受信係を使うのは Bluetooth 入力モードの間だけで、それ以外（通常の再生と、本体のスリープ中）は
+// 受信係を待機させる（受信係は Bluetooth を止める。スマートフォンは切断される）。
 // 音量を実際にかけるのは本体だけ（受信係は、本体が "BT" を送っている間は音声を減衰しない）。
 // 1行1件のテキストで、形式の合わない行は無視する（GPIO43 には、起動時に ROM のメッセージが出る）。
 //   受信係 → 本体  "LINK c v"  1秒ごとと変化時。c: スマートフォン接続中なら 1、v: スマートフォンの音量（0-127、不明は -1）
@@ -13,10 +14,14 @@
 //   本体 → 受信係  "BT"        Bluetooth 入力モード中、1秒ごと
 //                  "VOL v"     本体の音量（スマートフォンを合わせる）
 //                  "PREV" "NEXT"  Bluetooth 入力モード中の前/次フォルダースイッチ（スマートフォンを前の曲/次の曲にする）
-//                  "WAKE"      起動直後と、動作中は1秒ごと（待機中の受信係を起こす。取りこぼしても次で起きる）
-//                  "SLEEP"     スリープに入る直前（3回続けて送る）
+//                  "WAKE"      Bluetooth 入力モードに入ったときと、モード中は1秒ごと（待機中の受信係を起こす。
+//                              取りこぼしても次で起きる）
+//                  "SLEEP"     受信係を待機させる（3回続けて送る）。スリープに入る直前と、モードを抜けたとき（起動時を含む）。
+//                              モード外で "LINK" が届いたら（受信係が起きている）、もう一度送る
+// 待機中の受信係は何も送らず、本体から何か届くたびに起きて "WAKE" を待つので、モード外では "LINK" が届かなければ何も送らない。
+// 受信係を後から起動した場合や、"SLEEP" を取りこぼした場合も、"LINK" への返事で本体のモードに合う。
 // 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
-// 未配線なら何も受信しないので、音量の連動はしない（"WAKE" と "SLEEP" は、受信を待たずに送る）。
+// 未配線なら何も受信しないので、音量の連動はしない（"WAKE" と、モードを抜けるときやスリープ前の "SLEEP" は、受信を待たずに送る）。
 // メインループから呼ぶ（Display.h の後に include する）。
 
 #include <driver/gpio.h>
@@ -37,7 +42,8 @@ static const uint32_t BT_UART_BAUD = 115200;
 static const uint32_t BT_LINK_TIMEOUT_MS = 3500;  // この時間受信が無ければ、受信係はつながっていない
 static const uint32_t BT_BEAT_MS = 1000;          // "BT" を送る間隔
 static const uint32_t BT_WAKE_MS = 1000;          // "WAKE" を送る間隔（受信係が待つ時間 2.5 秒より短くする）
-static const int BT_SLEEP_REPEAT = 3;             // "SLEEP" を送る回数
+static const int BT_SLEEP_REPEAT = 3;             // "SLEEP" を続けて送る回数
+static const uint32_t BT_SLEEP_RETRY_MS = 500;    // モード外で "LINK" が届いたときに、"SLEEP" を送り直す最短の間隔
 static const uint32_t BT_VOL_SEND_MS = 100;       // 音量を送る最短の間隔（Web のスライダーなど、続けて変わるとき）
 static const uint32_t BT_SETTLE_MS = 5000;        // 合わせた直後は、スマートフォンから大きい音量が届いても採用しない
 static const uint32_t BT_ECHO_MS = 1000;          // 送ってからこの時間内に届く近い値は、送った値の折り返しとみなす
@@ -45,6 +51,7 @@ static const int BT_ECHO_RANGE = 5;               // 折り返しとみなす差
 
 static bool btVolHeard = false;           // 受信係から一度でも受信した
 static unsigned long btVolHeardMs = 0;
+static bool btVolLinkReceived = false;    // "LINK" を受信した（受信係が起きている）。btPowerPoll が下ろす
 static bool btVolPhone = false;           // スマートフォンが接続している
 static int btVolPhoneValue = -1;          // スマートフォンの音量（0-127、不明は -1）
 static bool btVolSynced = false;          // 音量を合わせた後（連動している）
@@ -92,6 +99,7 @@ static void btVolLine(const char* line) {
   if (sscanf(line, "LINK %d %d%n", &c, &v, &end) == 2 && end >= 0 && !line[end] && (c == 0 || c == 1) && v >= -1 && v <= 127) {
     btVolPhone = c == 1;
     btVolPhoneValue = v;
+    btVolLinkReceived = true;
   } else if (end = -1, sscanf(line, "VOL %d%n", &v, &end) == 1 && end >= 0 && !line[end] && v >= 0 && v <= 127) {
     btVolPhoneValue = v;
     btVolFromPhone(v);
@@ -130,24 +138,51 @@ static void btWakeSend() {
   Serial1.print("\nWAKE\n");  // 先頭の改行は、受信係が起きた直後の読み残しと区切るため
 }
 
-void btVolumeInit() {
-  Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
-  gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
-  btWakeSend();
-}
-
-// メインループから呼ぶ：受信係が待機していれば起こす（受信の有無やモードに関係なく送る）
-void btWakePoll() {
-  if (millis() - btWakeMs >= BT_WAKE_MS) btWakeSend();
-}
-
-// スリープの直前に呼ぶ：受信係を待機させる。この後は何も送らないこと
-void btNotifySleep() {
+static void btSleepSend() {
   for (int i = 0; i < BT_SLEEP_REPEAT; i++) {
     Serial1.print("\nSLEEP\n");
     Serial1.flush();
     delay(10);
   }
+}
+
+// 復帰した状態（playerRestoreAfterSleep）が決まった後に呼ぶ
+void btVolumeInit() {
+  Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
+  gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
+  if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで復帰したら、すぐに起こす
+}
+
+// メインループから呼ぶ（btVolumePoll より前）：受信し、受信係の起動/待機を本体のモードに合わせる。
+// モードはボタンのタスクで変わるので、ここで調べて送る
+void btPowerPoll() {
+  static int lastMode = -1;  // 前回のモード（-1: 起動直後）
+  static unsigned long sleepMs = 0;
+  btVolReceive();
+  const bool awake = btVolLinkReceived;
+  btVolLinkReceived = false;
+  const bool bt = playerBtMode();
+  const bool changed = lastMode != (int)bt;
+  lastMode = bt;
+
+  if (bt) {
+    if (changed) {
+      btVolHeard = false;  // モードに入る前の受信内容は使わない（次の "LINK" を待つ）
+      btVolPhone = false;
+      btVolPhoneValue = -1;
+      Serial.println("BT: receiver wake");
+    }
+    if (changed || millis() - btWakeMs >= BT_WAKE_MS) btWakeSend();
+  } else if (changed || (awake && millis() - sleepMs >= BT_SLEEP_RETRY_MS)) {
+    btSleepSend();
+    sleepMs = millis();
+    Serial.println(changed ? "BT: receiver sleep" : "BT: receiver sleep (resend)");
+  }
+}
+
+// スリープの直前に呼ぶ：受信係を待機させる。この後は何も送らないこと
+void btNotifySleep() {
+  btSleepSend();
   Serial.println("BT: sleep notified");
 }
 
@@ -155,7 +190,6 @@ void btNotifySleep() {
 void btVolumePoll() {
   static unsigned long beatMs = 0;
   static bool beating = false;  // "BT" を送っている
-  btVolReceive();
   const int skip = btSkipRequest.exchange(0);  // 送れないときは捨てる（後から曲が飛ばないように）
 
   const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;

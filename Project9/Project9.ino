@@ -409,7 +409,7 @@ void setup() {
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
   playerRestoreAfterSleep();  // 画面の起動前に戻す（起動直後に音量バーが出ないように）
-  btVolumeInit();  // 受信係のESP32との通信。待機していれば起こすので、初期化に失敗しても通るように最初に行う
+  btVolumeInit();  // 受信係のESP32との通信。Bluetooth 入力モードなら起こすので、初期化に失敗しても通るように最初に行う
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
   if (!displayInit()) Serial.println("Display initialization failed");
@@ -464,7 +464,7 @@ void loop() {
     enterSleep();
   }
   updateStatus();
-  btWakePoll();  // 受信係のESP32を起こしておく
+  btPowerPoll();  // 受信係のESP32を、Bluetooth 入力モードなら起こし、それ以外は待機させる
   if (fatalError) {
     delay(10);
     return;

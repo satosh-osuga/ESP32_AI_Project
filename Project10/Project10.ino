@@ -9,9 +9,12 @@
 // 本体とつながっていなければ、これまでどおりここでスマートフォンの音量をかける。
 // 本体から曲送りの指示を受けたら、スマートフォンを前の曲/次の曲にする（AVRCP）。
 // 起動したら、前回の接続先に、つながるまで何回か接続し直す。
-// 本体がスリープする通知を受けたら、スマートフォンを切断して再起動し、Bluetooth を起動せずにライトスリープで待つ。
-// 本体からの "WAKE" を受信したら、もう一度再起動して通常の動作に戻る（起動時の再接続でスマートフォンにつながる）。
-// スリープの通知を受けたときに再生中だったら、復帰して接続した後、スマートフォンに再生を指示する（AVRCP）。
+// 本体から待機の指示（"SLEEP"。本体が Bluetooth 入力モードでないときと、スリープするとき）を受けたら、
+// スマートフォンを切断して再起動し、Bluetooth を起動せずにライトスリープで待つ。
+// 本体からの "WAKE"（本体が Bluetooth 入力モードの間）を受信したら、もう一度再起動して通常の動作に戻る
+// （起動時の再接続でスマートフォンにつながる）。
+// 待機の指示を受けたときに再生中だったら、復帰して接続した後、スマートフォンに再生を指示する（AVRCP）。
+// 本体から何も届かなければ、待機せずに通常の動作を続ける。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -55,7 +58,7 @@ const uint32_t RESUME_RETRY_MS = 3000;      // 再生が始まらないときに
 const int RESUME_TRIES = 3;                 // 再生を指示する最大の回数
 
 static RTC_NOINIT_ATTR uint32_t standbyMagic;  // 再起動をまたいで残る（電源を入れた直後は不定）
-static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。スリープするときに再生中だった
+static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。待機に入るときに再生中だった
 
 static volatile bool playerAppliesVolume = false;  // 本体が音量をかけている（ここでは減衰しない）
 static volatile bool phoneAbsVolume = false;       // スマートフォンから音量の指定があった（絶対音量に対応）
@@ -196,12 +199,14 @@ void sendVolumeToPhone(int volume) {
   a2dpSink.set_volume(volume);
 }
 
-// 本体がスリープする：スマートフォンを切断して再起動し、待機する（戻らない）。
+// 本体の指示で待機する：スマートフォンを切断して再起動し、待機する（戻らない）。
 // ライブラリの end() は前回の接続先を消すので使わず、再起動で Bluetooth を止める
 void sleepWithPlayer() {
   const bool playing = isPhonePlaying();  // 切断すると iOS は一時停止するので、先に調べる
-  resumeMagic = playing ? RESUME_MAGIC : 0;
-  Serial.printf("Player: sleep (%s)\n", playing ? "playing" : "not playing");
+  // 前の復帰の再開がまだ終わっていなければ（接続する前にまた待機する場合）、次の復帰に持ち越す
+  const bool resume = playing || resumePlay;
+  resumeMagic = resume ? RESUME_MAGIC : 0;
+  Serial.printf("Player: sleep (%s)\n", playing ? "playing" : resume ? "resume pending" : "not playing");
   bootReconnect = true;  // ライブラリからの再接続を止める
   if (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
     a2dpSink.disconnect();
@@ -259,7 +264,7 @@ void sleepUntilReceive() {
   }
 }
 
-// 本体がスリープしている間の待機。Bluetooth は起動しない。"WAKE" を受信したら再起動する（戻らない）
+// 本体が受信係を使わない間の待機。Bluetooth は起動しない。"WAKE" を受信したら再起動する（戻らない）
 void standbyUntilWake() {
   Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, -1);  // 送信はしない
   gpio_set_pull_mode((gpio_num_t)UART_RX_PIN, GPIO_PULLUP_ONLY);
@@ -416,7 +421,8 @@ void setup() {
   Serial.println();
   Serial.println("=== Bluetooth A2DP receiver ===");
 
-  // 本体のスリープで再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
+  // 本体の指示で再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
+  // （本体が Bluetooth 入力モードでなければ、状態を送った返事の "SLEEP" で待機する）
   const bool swReset = esp_reset_reason() == ESP_RST_SW;
   const bool standby = swReset && standbyMagic == STANDBY_MAGIC;
   standbyMagic = 0;
