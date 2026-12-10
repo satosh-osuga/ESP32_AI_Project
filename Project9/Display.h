@@ -516,7 +516,7 @@ static void drawOverlay(const ScreenData& d) {
 // （重なりは明るいほうを残すので、重ねて描き直しても変わらない）
 
 // 星の数と大きさ（帯域ごと。低音から順）
-static const int SAVER_BAND_STARS[SPECTRUM_ARC_BANDS] = { 4, 5, 8, 10, 12, 14, 18, 19 };  // 星の数（合計90）
+static const int SAVER_BAND_STARS[SPECTRUM_ARC_BANDS] = { 3, 3, 5, 7, 8, 10, 12, 12 };    // 星の数（合計60）
 static const uint8_t SAVER_BAND_SIZE[SPECTRUM_ARC_BANDS] = { 0, 1, 2, 2, 3, 3, 4, 4 };    // SAVER_SIZES の番号
 const int SAVER_MAX_STARS = 200;                                                         // 星の数の合計の上限
 struct SaverStarSize {
@@ -551,8 +551,8 @@ const int SAVER_HALO_STRENGTH = 150;           // にじみの濃さ（0〜255�
 const int SAVER_SPIKE_STRENGTH = 230;          // 光芒の濃さ（0〜255）
 
 // 流れ星
-const int SAVER_METEOR_WAIT_MIN_MS = 5000;     // 消えてから次が流れるまでの時間（この範囲で毎回決める）
-const int SAVER_METEOR_WAIT_MAX_MS = 15000;
+const int SAVER_METEOR_WAIT_MIN_MS = 30000;    // 消えてから次が流れるまでの時間（この範囲で毎回決める）
+const int SAVER_METEOR_WAIT_MAX_MS = 180000;
 const unsigned long SAVER_METEOR_MS = 800;     // 流れている時間
 const float SAVER_METEOR_SPEED = 450.0f;       // 速さ（1秒あたりの画素数）
 const float SAVER_METEOR_TAIL = 100.0f;        // 尾の長さ（画素）
@@ -720,7 +720,6 @@ static void saverPickStars() {
     }
   }
   saverUpdateStars();
-  saverScheduleMeteor();
 }
 
 // 色の表と、星の形の表を作って、星を配置する
@@ -1585,6 +1584,7 @@ static void displayTask(void*) {
       first = false;
       const bool saverStarts = d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash);
       if (saverStarts || d.trackSerial != shown.trackSerial) saverPickStars();
+      if (saverStarts) saverScheduleMeteor();  // 曲が変わっただけなら、流れ星の待ち時間は続ける
       shown = d;
       drawScreen(shown);
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
