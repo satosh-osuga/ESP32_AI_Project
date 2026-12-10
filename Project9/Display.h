@@ -511,14 +511,14 @@ static void drawOverlay(const ScreenData& d) {
 // ---------- スクリーンセーバー ----------
 // 星空。黒い背景の全画面に星を散らし、星ごとに割り当てた周波数帯のピーク値で輝きの強さを変える。
 // 低音の星は大きくて少なく、高音の星は小さくて多い。大きい星は、強く輝くときに周りのにじみと十字の光芒を出す。
-// 無音・停止中も、星ごとに位相をずらしてほんのり瞬く。
+// 無音・停止中も、星ごとに位相をずらしてほんのり瞬く。ときどき流れ星が斜め下へ流れる。
 // 星の形は大きさごとに起動時に表（PSRAM）にしておく。描くときは、明るさが変わった星の画素だけを消してから、全部の星を描く
 // （重なりは明るいほうを残すので、重ねて描き直しても変わらない）
 
 // 星の数と大きさ（帯域ごと。低音から順）
-static const int SAVER_BAND_STARS[SPECTRUM_ARC_BANDS] = { 6, 8, 14, 18, 22, 26, 32, 34 };  // 星の数（合計160）
-static const uint8_t SAVER_BAND_SIZE[SPECTRUM_ARC_BANDS] = { 0, 1, 2, 2, 3, 3, 4, 4 };     // SAVER_SIZES の番号
-const int SAVER_MAX_STARS = 200;                                                          // 星の数の合計の上限
+static const int SAVER_BAND_STARS[SPECTRUM_ARC_BANDS] = { 4, 5, 8, 10, 12, 14, 18, 19 };  // 星の数（合計90）
+static const uint8_t SAVER_BAND_SIZE[SPECTRUM_ARC_BANDS] = { 0, 1, 2, 2, 3, 3, 4, 4 };    // SAVER_SIZES の番号
+const int SAVER_MAX_STARS = 200;                                                         // 星の数の合計の上限
 struct SaverStarSize {
   float core;  // 星の本体の半径
   float halo;  // にじみの半径
@@ -550,6 +550,16 @@ const float SAVER_SPIKE_FROM = 0.55f;          // 同、光芒
 const int SAVER_HALO_STRENGTH = 150;           // にじみの濃さ（0〜255）
 const int SAVER_SPIKE_STRENGTH = 230;          // 光芒の濃さ（0〜255）
 
+// 流れ星
+const int SAVER_METEOR_WAIT_MIN_MS = 5000;     // 消えてから次が流れるまでの時間（この範囲で毎回決める）
+const int SAVER_METEOR_WAIT_MAX_MS = 15000;
+const unsigned long SAVER_METEOR_MS = 800;     // 流れている時間
+const float SAVER_METEOR_SPEED = 450.0f;       // 速さ（1秒あたりの画素数）
+const float SAVER_METEOR_TAIL = 100.0f;        // 尾の長さ（画素）
+const int SAVER_METEOR_ANGLE_MIN = 20;         // 向き（水平から下向きの角度。左右はどちらか）
+const int SAVER_METEOR_ANGLE_MAX = 45;
+const float SAVER_METEOR_HEAD_RADIUS = 1.6f;   // 先頭の丸の半径
+
 // 星の色（白、青み、黄み）と、選ばれる割合（%）
 static const uint8_t SAVER_TINTS[][3] = { { 255, 255, 255 }, { 165, 198, 255 }, { 255, 222, 155 } };
 static const uint8_t SAVER_TINT_PERCENT[] = { 60, 22, 18 };
@@ -579,6 +589,51 @@ static int saverStarCount = 0;
 static float saverPeak[SPECTRUM_ARC_BANDS];  // 帯域ごとのピーク値（0〜1）
 static unsigned long saverPeakMs[SPECTRUM_ARC_BANDS];
 static uint16_t saverColors[SAVER_TINT_COUNT][SAVER_LEVELS];  // 色と明るさごとの画素値（RGB565）
+
+// 流れ星の動き
+struct SaverMeteor {
+  bool active;
+  unsigned long startMs, nextMs;  // 流れ始めた時刻と、次に流す時刻
+  float x, y;                     // 始まりの位置
+  float ux, uy;                   // 向き（長さ1）
+};
+static SaverMeteor saverMeteor;
+// 画面に描いてある流れ星の形（同じ形をなぞって消す）
+struct SaverMeteorShape {
+  float x, y;      // 先頭の位置
+  float ux, uy;    // 向き
+  float length;    // 尾の長さ
+  float strength;  // 明るさ（0〜1）
+};
+static SaverMeteorShape saverMeteorShape;
+static bool saverMeteorDrawn = false;
+
+// 次の流れ星を流す時刻を決める
+static void saverScheduleMeteor() {
+  saverMeteor.active = false;
+  saverMeteor.nextMs = millis() + SAVER_METEOR_WAIT_MIN_MS +
+                       esp_random() % (SAVER_METEOR_WAIT_MAX_MS - SAVER_METEOR_WAIT_MIN_MS + 1);
+}
+
+// 時刻に合わせて、流れ星を始めるか終える。始まりは画面の上のほうで、進む向きの側に余裕がある位置にする
+static void saverUpdateMeteor() {
+  const unsigned long now = millis();
+  if (saverMeteor.active) {
+    if (now - saverMeteor.startMs >= SAVER_METEOR_MS) saverScheduleMeteor();
+    return;
+  }
+  if ((long)(now - saverMeteor.nextMs) < 0) return;
+  const bool leftward = esp_random() & 1;
+  const float angle = (SAVER_METEOR_ANGLE_MIN + (int)(esp_random() % (SAVER_METEOR_ANGLE_MAX - SAVER_METEOR_ANGLE_MIN + 1))) *
+                      (float)M_PI / 180.0f;
+  const int x = esp_random() % (DISPLAY_WIDTH * 6 / 10);
+  saverMeteor.x = leftward ? DISPLAY_WIDTH - 1 - x : x;
+  saverMeteor.y = esp_random() % (DISPLAY_HEIGHT * 4 / 10);
+  saverMeteor.ux = leftward ? -cosf(angle) : cosf(angle);
+  saverMeteor.uy = sinf(angle);
+  saverMeteor.startMs = now;
+  saverMeteor.active = true;
+}
 
 // 大きさ size の星の画素を table に入れて（nullptr なら数えるだけ）、画素数を返す
 static int saverStampPixels(const SaverStarSize& size, SaverPixel* table) {
@@ -665,6 +720,7 @@ static void saverPickStars() {
     }
   }
   saverUpdateStars();
+  saverScheduleMeteor();
 }
 
 // 色の表と、星の形の表を作って、星を配置する
@@ -686,7 +742,7 @@ static bool saverInit() {
   return true;
 }
 
-// 新しい波形に合わせて帯域のピーク値と星の明るさを更新する。明るさが変わった星があれば true
+// 新しい波形に合わせて帯域のピーク値と星の明るさを更新し、流れ星を進める。描き直しが必要なら true
 static bool updateSaver() {
   static float levels[SPECTRUM_ARC_BANDS];
   static unsigned long lastFreshMs = 0, lastMs = 0;
@@ -706,6 +762,8 @@ static bool updateSaver() {
     }
   }
   saverUpdateStars();
+  saverUpdateMeteor();
+  if (saverMeteor.active || saverMeteorDrawn) return true;  // 流れている間と、消すときは毎回描く
   for (int i = 0; i < saverStarCount; i++) {
     if (saverStars[i].level != saverStars[i].drawn) return true;
   }
@@ -723,9 +781,18 @@ static void saverEraseStar(const SaverStar& s, int cx, int cy) {
   }
 }
 
-// 星を描く。下の画素とは、色ごとに明るいほうを残す。画面の外は書かない
+// 画面の (x, y) に color を重ねる。下の画素とは、色ごとに明るいほうを残す。画面の外は書かない
+static void saverBlendPixel(int x, int y, uint16_t color) {
+  if ((unsigned)x >= (unsigned)DISPLAY_WIDTH || (unsigned)y >= (unsigned)DISPLAY_HEIGHT) return;
+  uint16_t& pixel = canvasPixels()[y * DISPLAY_WIDTH + x];
+  const uint16_t under = __builtin_bswap16(pixel);  // スプライトの画素はバイト順が逆
+  const uint16_t merged = max(under & 0xF800, color & 0xF800) | max(under & 0x07E0, color & 0x07E0) |
+                          max(under & 0x001F, color & 0x001F);
+  pixel = __builtin_bswap16(merged);
+}
+
+// 星を描く
 static void saverDrawStar(const SaverStar& s, int cx, int cy) {
-  uint16_t* pixels = canvasPixels();
   const float light = (float)s.level / (SAVER_LEVELS - 1);
   // 本体・にじみ・光芒の強さ（0〜256）
   const int core = (int)(light * 256);
@@ -735,15 +802,57 @@ static void saverDrawStar(const SaverStar& s, int cx, int cy) {
   for (const SaverPixel* p = saverStamps + saverStampStart[s.size]; p < end; p++) {
     const int value = min((p->core * core + p->halo * halo + p->spike * spike) >> 8, 255);
     const uint16_t color = saverColors[s.tint][value >> 2];
-    if (!color) continue;
-    const int x = cx + p->dx, y = cy + p->dy;
-    if ((unsigned)x >= (unsigned)DISPLAY_WIDTH || (unsigned)y >= (unsigned)DISPLAY_HEIGHT) continue;
-    uint16_t& pixel = pixels[y * DISPLAY_WIDTH + x];
-    const uint16_t under = __builtin_bswap16(pixel);  // スプライトの画素はバイト順が逆
-    const uint16_t merged = max(under & 0xF800, color & 0xF800) | max(under & 0x07E0, color & 0x07E0) |
-                            max(under & 0x001F, color & 0x001F);
-    pixel = __builtin_bswap16(merged);
+    if (color) saverBlendPixel(cx + p->dx, cy + p->dy, color);
   }
+}
+
+// 流れ星の1画素を描くか、消す（erase）。書いた行が top より上なら top を更新する
+static void saverMeteorPixel(int x, int y, float value, int tint, bool erase, int& top) {
+  if ((unsigned)x >= (unsigned)DISPLAY_WIDTH || (unsigned)y >= (unsigned)DISPLAY_HEIGHT) return;
+  if (erase) canvasPixels()[y * DISPLAY_WIDTH + x] = 0;
+  else saverBlendPixel(x, y, saverColors[tint][(int)(constrain(value, 0.0f, 1.0f) * (SAVER_LEVELS - 1))]);
+  top = min(top, y);
+}
+
+// 流れ星を描くか、消す。先頭は白い丸で、後ろへ青みのある尾が薄れていく。触れた一番上の行を返す（無ければ DISPLAY_HEIGHT）
+static int saverTraceMeteor(const SaverMeteorShape& m, bool erase) {
+  int top = DISPLAY_HEIGHT;
+  const int steps = (int)m.length;
+  for (int i = 0; i <= steps; i++) {  // 尾は1画素ずつたどり、周りの4画素に位置に応じて配分する（縁をなめらかにする）
+    const float fade = 1.0f - i / (m.length + 1.0f);
+    const float px = m.x - m.ux * i, py = m.y - m.uy * i;
+    const int x = (int)floorf(px), y = (int)floorf(py);
+    const float fx = px - x, fy = py - y;
+    const float value = m.strength * fade * sqrtf(fade) * 1.5f;
+    saverMeteorPixel(x, y, value * (1 - fx) * (1 - fy), 1, erase, top);
+    saverMeteorPixel(x + 1, y, value * fx * (1 - fy), 1, erase, top);
+    saverMeteorPixel(x, y + 1, value * (1 - fx) * fy, 1, erase, top);
+    saverMeteorPixel(x + 1, y + 1, value * fx * fy, 1, erase, top);
+  }
+  const int hx = (int)floorf(m.x), hy = (int)floorf(m.y);
+  for (int y = hy - 2; y <= hy + 3; y++) {
+    for (int x = hx - 2; x <= hx + 3; x++) {
+      const float distance = sqrtf((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
+      const float cover = SAVER_METEOR_HEAD_RADIUS + 0.5f - distance;
+      if (cover > 0.0f) saverMeteorPixel(x, y, m.strength * cover, 0, erase, top);
+    }
+  }
+  return top;
+}
+
+// 今の時刻の流れ星の形。出始めはすぐに明るくなり、終わりに向けて消えていく
+static SaverMeteorShape saverMeteorNow(int shiftX, int shiftY) {
+  const unsigned long elapsed = min(millis() - saverMeteor.startMs, SAVER_METEOR_MS);
+  const float progress = (float)elapsed / SAVER_METEOR_MS;
+  const float travel = SAVER_METEOR_SPEED * elapsed / 1000.0f;
+  SaverMeteorShape m;
+  m.x = saverMeteor.x + saverMeteor.ux * travel + shiftX;
+  m.y = saverMeteor.y + saverMeteor.uy * travel + shiftY;
+  m.ux = saverMeteor.ux;
+  m.uy = saverMeteor.uy;
+  m.length = min(travel, SAVER_METEOR_TAIL);
+  m.strength = constrain(min(progress / 0.1f, (1.0f - progress) / 0.35f), 0.0f, 1.0f);
+  return m;
 }
 
 // 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさ。どちらも星の上に黒い帯を塗ってから描く。
@@ -763,14 +872,18 @@ static void drawSaverText(const ScreenData& d) {
   }
 }
 
-// 描いて、パネルへ転送が必要な最初の行を返す（明るさが変わった星の一番上の行。偶数）。
-// 変わった星が無ければ DISPLAY_HEIGHT
+// 描いて、パネルへ転送が必要な最初の行を返す（明るさが変わった星と、流れ星の一番上の行。偶数）。
+// 変わったところが無ければ DISPLAY_HEIGHT
 static int drawSaver(const ScreenData& d) {
   if (!saverStamps) {
     drawSaverText(d);
     return DISPLAY_HEIGHT;
   }
   int top = DISPLAY_HEIGHT;
+  if (saverMeteorDrawn) {  // 前の流れ星を消す。重なっていた星と文字は、この後で描き直す
+    top = saverTraceMeteor(saverMeteorShape, true);
+    saverMeteorDrawn = false;
+  }
   for (int i = 0; i < saverStarCount; i++) {
     const SaverStar& s = saverStars[i];
     if (s.level == s.drawn) continue;
@@ -783,6 +896,11 @@ static int drawSaver(const ScreenData& d) {
     SaverStar& s = saverStars[i];
     saverDrawStar(s, s.x + d.shiftX, s.y + d.shiftY);
     s.drawn = s.level;
+  }
+  if (saverMeteor.active) {
+    saverMeteorShape = saverMeteorNow(d.shiftX, d.shiftY);
+    top = min(top, saverTraceMeteor(saverMeteorShape, false));
+    saverMeteorDrawn = true;
   }
   drawSaverText(d);
   return top >= DISPLAY_HEIGHT ? DISPLAY_HEIGHT : max(0, top) & ~1;
