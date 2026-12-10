@@ -455,6 +455,7 @@ void setup() {
 void loop() {
   const bool lowBattery = batteryNeedsSleep();
   if (buttonSleepRequested || lowBattery) {
+    audioOutMute();  // 以降の処理で音が途切れないように、最初に音をフェードアウトする
     displayLowBattery = lowBattery;
     closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
     bootLogSleep(lowBattery);  // 寝た理由を記録する

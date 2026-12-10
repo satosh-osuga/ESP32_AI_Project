@@ -9,6 +9,7 @@
 // 書き込むのは再生タスク、読み出すのは出力タスクだけ。Player.h の中（playerPaused、playerVolume の定義より後）で読み込む。
 
 #include <atomic>
+#include <driver/gpio.h>
 
 static const uint32_t PCM_RING_FRAMES = 65536;  // 左右1組を1フレームとする（512KB。96kHzで約0.7秒分）。2のべき乗にすること
 static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレーム数（DMAバッファ1個分）
@@ -20,6 +21,11 @@ static const uint32_t PCM_START_WAIT_MS = 100;   // たまらなくても、こ�
 static const uint32_t PCM_PRIME_MS = 300;        // ためる音声の長さ（リングの半分まで）
 static const uint32_t PCM_PRIME_WAIT_MS = 800;   // たまらなくても、この時間が過ぎたら出す
 
+// スリープの前は、音量を下げながら出し終えて（フェードアウト）無音を送り続け、最後にI2Sを止める
+static const uint32_t PCM_FADE_MS = 60;           // フェードアウトの長さ
+static const int PCM_SILENCE_BLOCKS = 8;          // DMAの中身（240フレーム×6個）がすべて無音になるまで送る回数
+static const uint32_t PCM_SHUTDOWN_WAIT_MS = 500; // 出力タスクの処理を待つ上限
+
 static int32_t* pcmRing = nullptr;
 static std::atomic<uint32_t> pcmHead{0};        // 書き込んだフレーム数
 static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
@@ -28,6 +34,12 @@ static std::atomic<bool> pcmPrime{false};       // 次の出し始めは、多�
 static volatile uint32_t pcmRate = 44100;       // リングの中身のサンプリング周波数（空のときだけ変更する）
 static volatile bool pcmOutputFailed = false;
 static volatile uint32_t pcmUnderruns = 0;      // 出力する音声が足りなくなった回数（途切れの目安）
+static std::atomic<bool> pcmMuteRequest{false};  // スリープの前の消音の依頼（元には戻らない）
+static std::atomic<bool> pcmMuted{false};        // フェードアウトして、無音になった
+static std::atomic<bool> pcmStopRequest{false};  // I2Sの停止の依頼
+static std::atomic<bool> pcmStopped{false};      // I2Sを止めた
+static bool pcmTaskRunning = false;              // 出力タスクを起動した
+static bool pcmI2sStarted = false;               // I2Sを開始した（出力タスクだけが使う）
 
 static uint32_t audioOutUsed() { return pcmHead.load() - pcmTail.load(); }
 static uint32_t audioOutFree() { return PCM_RING_FRAMES - audioOutUsed(); }
@@ -88,13 +100,29 @@ static bool audioOutPush(const uint8_t* pcm, uint32_t frames, int bits, int chan
   return true;
 }
 
+// スリープの前に呼ぶ：フェードアウトして、無音になるまで待つ。この後は音を出さない
+static void audioOutMute() {
+  if (!pcmTaskRunning) return;
+  pcmMuteRequest = true;
+  const unsigned long startMs = millis();
+  while (!pcmMuted && millis() - startMs < PCM_SHUTDOWN_WAIT_MS) delay(2);
+}
+
+// ディープスリープの直前に呼ぶ：I2Sを止めて、信号線を Low に固定する
+static void audioOutStop() {
+  if (!pcmTaskRunning) return;
+  pcmStopRequest = true;
+  pcmMuteRequest = true;
+  const unsigned long startMs = millis();
+  while (!pcmStopped && millis() - startMs < PCM_SHUTDOWN_WAIT_MS) delay(2);
+}
+
 // I2Sを（再）設定する（出力タスクから呼ぶ）
 static bool audioOutStartI2s(uint32_t rate) {
-  static bool started = false;
   static uint32_t current = 0;
-  if (started && rate == current) return true;
+  if (pcmI2sStarted && rate == current) return true;
   bool ok;
-  if (!started) {
+  if (!pcmI2sStarted) {
     i2s.setPins(I2S_BCLK_PIN, I2S_LRCK_PIN, I2S_DOUT_PIN);
     ok = i2s.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH);
   } else {
@@ -102,12 +130,70 @@ static bool audioOutStartI2s(uint32_t rate) {
     ok = i2s.configureTX(rate, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
   }
   if (ok) {
-    started = true;
+    pcmI2sStarted = true;
     current = rate;
   } else {
     Serial.printf("I2S setup failed (rate %u)\n", (unsigned)rate);
   }
   return ok;
+}
+
+// 音量（2乗カーブ）を、256を等倍とする倍率にする
+static int32_t audioOutGain() {
+  const int vol = playerVolume;
+  return (vol * vol * 256) / 10000;
+}
+
+// フェードアウト（出力タスクから呼ぶ）：続きの音声を、音量を直線で 0 まで下げながら出す。
+// 出した分は消費するので、再開するとその続きから再生する。out は PCM_OUT_FRAMES フレーム分の作業領域
+static void audioOutFadeOut(int32_t* out) {
+  const uint32_t rate = pcmRate;
+  const uint32_t total = min(audioOutUsed(), (uint32_t)(rate * PCM_FADE_MS / 1000));
+  if (total == 0 || !audioOutStartI2s(rate)) return;
+  const int32_t gain = audioOutGain();
+  uint32_t tail = pcmTail.load();
+  for (uint32_t done = 0; done < total;) {
+    const int n = (int)min(total - done, (uint32_t)PCM_OUT_FRAMES);
+    for (int i = 0; i < n; i++, done++, tail++) {
+      const int32_t* src = pcmRing + (tail & (PCM_RING_FRAMES - 1)) * 2;
+      for (int ch = 0; ch < 2; ch++) {
+        const int64_t v = ((int64_t)src[ch] * gain) >> 8;
+        out[2 * i + ch] = (int32_t)(v * (int64_t)(total - 1 - done) / (int64_t)total);
+      }
+    }
+    i2s.write((const uint8_t*)out, n * 2 * sizeof(int32_t));
+  }
+  pcmTail.store(tail);
+}
+
+// スリープの前の処理（出力タスクから呼ぶ。戻らない）。fading は、直前まで音声を出していたとき true。
+// out は PCM_OUT_FRAMES フレーム分の作業領域
+static void audioOutShutdown(bool fading, int32_t* out) {
+  const size_t blockBytes = PCM_OUT_FRAMES * 2 * sizeof(int32_t);
+  if (fading) audioOutFadeOut(out);
+
+  // 停止を依頼されるまで、無音を送り続ける
+  memset(out, 0, blockBytes);
+  int blocks = 0;
+  while (!pcmMuted || !pcmStopRequest) {
+    if (pcmFlushRequest) {  // 再生タスクが止まるときに完了を待つので、応じる
+      pcmTail.store(pcmHead.load());
+      pcmFlushRequest = false;
+    }
+    if (pcmI2sStarted) i2s.write((const uint8_t*)out, blockBytes);  // DMAが空くまで待つ
+    else delay(2);
+    if (!pcmMuted && (!pcmI2sStarted || ++blocks >= PCM_SILENCE_BLOCKS)) pcmMuted = true;
+  }
+
+  // I2Sを止めて、信号線を Low にする。ディープスリープ中も Low のままになるように固定する
+  if (pcmI2sStarted) i2s.end();
+  for (int pin : { I2S_DOUT_PIN, I2S_BCLK_PIN, I2S_LRCK_PIN }) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    gpio_hold_en((gpio_num_t)pin);
+  }
+  pcmStopped = true;
+  vTaskSuspend(nullptr);
 }
 
 // 出力タスク
@@ -122,9 +208,12 @@ static void audioOutTask(void*) {
       pcmFlushRequest = false;
       feeding = false;  // 捨てた後は、途切れと数えずに、少したまってから出す
     }
+    if (pcmMuteRequest) audioOutShutdown(feeding, out);  // スリープの前（戻らない）
     const uint32_t used = audioOutUsed();
-    if (used == 0 || playerPaused) {  // 何も送らなければ、DMAは無音になる
-      if (feeding && used == 0 && !playerPaused) pcmUnderruns = pcmUnderruns + 1;
+    const bool paused = playerPaused;
+    if (used == 0 || paused) {  // 何も送らなければ、DMAは無音になる
+      if (feeding && paused) audioOutFadeOut(out);  // 一時停止は、フェードアウトしてから止める
+      if (feeding && !paused) pcmUnderruns = pcmUnderruns + 1;
       feeding = false;
       waitStart = 0;
       delay(2);
@@ -167,9 +256,7 @@ static void audioOutTask(void*) {
     }
     spectrumFeed(wave, count, 2, rate / skip);
 
-    // 音量（2乗カーブ）
-    const int vol = playerVolume;
-    const int32_t gain = (vol * vol * 256) / 10000;
+    const int32_t gain = audioOutGain();
     for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> 8);
     i2s.write((const uint8_t*)out, n * 2 * sizeof(int32_t));
     pcmTail.store(tail + n);
@@ -180,8 +267,15 @@ static void audioOutTask(void*) {
 static bool audioOutInit() {
   pcmRing = (int32_t*)heap_caps_malloc(PCM_RING_FRAMES * 2 * sizeof(int32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!pcmRing) return false;
+  // スリープ中に固定した信号線を解除する（解除の瞬間も Low のままになるように、先に出力を設定する）
+  for (int pin : { I2S_DOUT_PIN, I2S_BCLK_PIN, I2S_LRCK_PIN }) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    gpio_hold_dis((gpio_num_t)pin);
+  }
   // 再生タスク（優先度5）より高くして、出力が途切れないようにする
-  return xTaskCreatePinnedToCore(audioOutTask, "audio", 4096, nullptr, 6, nullptr, 1) == pdPASS;
+  pcmTaskRunning = xTaskCreatePinnedToCore(audioOutTask, "audio", 4096, nullptr, 6, nullptr, 1) == pdPASS;
+  return pcmTaskRunning;
 }
 
 #endif  // AUDIO_OUT_H

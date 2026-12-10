@@ -44,10 +44,10 @@ static bool batteryNeedsSleep() {
   return true;
 }
 
-// メインループから呼ぶ。戻らない
+// メインループから、audioOutMute() で音を消した後に呼ぶ。戻らない
 void enterSleep() {
   Serial.println("Entering sleep");
-  if (!playerPaused) playerTogglePause();  // 音を止める
+  if (!playerPaused) playerTogglePause();  // 再生を一時停止する
   playerRequestStop();                     // 曲の通信を閉じて、再生タスクを止める
   displaySleep();
   digitalWrite(WIFI_LED_PIN, LOW);
@@ -68,6 +68,7 @@ void enterSleep() {
   rtc_gpio_pullup_en(wakePin);
   rtc_gpio_pulldown_dis(wakePin);
   esp_sleep_enable_ext0_wakeup(wakePin, 0);
+  audioOutStop();  // I2Sを止めてからスリープする
   Serial.flush();
   esp_deep_sleep_start();
 }
