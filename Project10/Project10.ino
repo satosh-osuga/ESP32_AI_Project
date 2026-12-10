@@ -8,6 +8,7 @@
 // 本体が Bluetooth 入力モードの間は、ここでは音声を減衰せず、本体だけで音量をかける。
 // 本体とつながっていなければ、これまでどおりここでスマートフォンの音量をかける。
 // 本体から曲送りの指示を受けたら、スマートフォンを前の曲/次の曲にする（AVRCP）。
+// 起動したら、前回の接続先に、つながるまで何回か接続し直す。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -33,6 +34,10 @@ const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
 
+const int BOOT_RECONNECT_TRIES = 10;              // 起動時に、前回の接続先へ接続を試みる回数
+const uint32_t BOOT_RECONNECT_FIRST_MS = 3000;    // A2DP の準備ができてから、最初に試みるまで
+const uint32_t BOOT_RECONNECT_INTERVAL_MS = 7000; // 失敗（または無応答）から、次に試みるまで
+
 static volatile bool playerAppliesVolume = false;  // 本体が音量をかけている（ここでは減衰しない）
 static volatile bool phoneAbsVolume = false;       // スマートフォンから音量の指定があった（絶対音量に対応）
 static volatile bool phoneConnected = false;
@@ -43,6 +48,9 @@ static volatile bool notifyReady = false;          // スマートフォンが�
 static volatile bool notifyStarted = false;        // この接続で、通知の登録があった
 static volatile bool registeredEvent = false;      // 最初の登録があったので、本体に知らせる
 static volatile int resendVolume = -1;             // 通知を受け付けていない間に指定された音量（登録されたら送り直す）
+static volatile bool bootReconnect = true;         // 起動時の再接続中（一度つながるか、回数を使い切ると終わり）
+static volatile bool a2dpReady = false;            // A2DP の準備ができた（これより前の接続要求は失われる）
+static volatile uint32_t linkEventMs = 0;          // 最後に接続状態が変わった（または接続を要求した）時刻
 
 // ライブラリの音量調整を差し替える：本体が音量をかけている間は、受信した音声を変えない
 class SwitchableVolumeControl : public A2DPDefaultVolumeControl {
@@ -52,14 +60,42 @@ class SwitchableVolumeControl : public A2DPDefaultVolumeControl {
   }
 };
 
+// ライブラリは、A2DP の初期化（非同期）が終わる前に前回の接続先へ接続を要求するため、その要求は失われる。
+// 起動時の再接続の間はライブラリからの再接続を止めて、準備ができてから loop で要求する
+class ReconnectingSink : public BluetoothA2DPSink {
+ public:
+  using BluetoothA2DPSink::BluetoothA2DPSink;
+
+  // ライブラリが呼ぶ再接続。起動時の再接続が終わったあとは、これまでどおり（通信が途切れたときの再接続）
+  bool reconnect() override { return bootReconnect ? false : BluetoothA2DPSink::reconnect(); }
+
+  bool requestReconnect() { return BluetoothA2DPSink::reconnect(); }
+  bool hasLastDevice() { return has_last_connection(); }
+
+ protected:
+  void av_hdl_a2d_evt(uint16_t event, void* param) override {
+    BluetoothA2DPSink::av_hdl_a2d_evt(event, param);
+    if (event == ESP_A2D_PROF_STATE_EVT &&
+        static_cast<esp_a2d_cb_param_t*>(param)->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
+      linkEventMs = millis();
+      a2dpReady = true;
+    }
+  }
+};
+
 SwitchableVolumeControl volumeControl;
 I2SClass i2s;
-BluetoothA2DPSink a2dpSink(i2s);
+ReconnectingSink a2dpSink(i2s);
 
 // 接続状態が変わったとき
 void onConnectionState(esp_a2d_connection_state_t state, void*) {
   Serial.printf("Connection: %s\n", a2dpSink.to_str(state));
+  linkEventMs = millis();
   phoneConnected = state == ESP_A2D_CONNECTION_STATE_CONNECTED;
+  if (phoneConnected && bootReconnect) {
+    bootReconnect = false;
+    Serial.println("Reconnect: finished (connected)");
+  }
   if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
     phoneVolume = -1;
     notifyReady = false;
@@ -71,6 +107,9 @@ void onConnectionState(esp_a2d_connection_state_t state, void*) {
 
 // 再生の状態が変わったとき
 void onAudioState(esp_a2d_audio_state_t state, void*) {
+  static int lastState = -1;
+  if (state == lastState) return;  // 同じ状態が続けて通知されることがある
+  lastState = state;
   Serial.printf("Audio: %s\n", a2dpSink.to_str(state));
 }
 
@@ -175,6 +214,25 @@ void pollPlayer() {
   if (resend >= 0 && notifyReady) sendVolumeToPhone(resend);
 }
 
+// 起動時の再接続（待たない）。接続中や、スマートフォンから接続してきている間は要求しない
+void pollBootReconnect() {
+  static int tries = 0;
+  if (!bootReconnect || !a2dpReady) return;
+  if (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED) return;
+  const uint32_t since = linkEventMs;
+  if (millis() - since < (tries ? BOOT_RECONNECT_INTERVAL_MS : BOOT_RECONNECT_FIRST_MS)) return;
+
+  if (tries >= BOOT_RECONNECT_TRIES) {
+    bootReconnect = false;
+    Serial.println("Reconnect: gave up");
+    return;
+  }
+  tries++;
+  linkEventMs = millis();
+  Serial.printf("Reconnect: try %d/%d\n", tries, BOOT_RECONNECT_TRIES);
+  if (!a2dpSink.requestReconnect()) Serial.println("Reconnect: request failed");
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.println();
@@ -201,10 +259,14 @@ void setup() {
     Serial.println("Bluetooth start failed");
     while (true) delay(1000);
   }
+  const bool hasLast = a2dpSink.hasLastDevice();
+  if (!hasLast) bootReconnect = false;
+  Serial.printf("Last device: %s\n", hasLast ? "saved" : "none");
   Serial.printf("Waiting for connection: %s\n", BT_NAME);
 }
 
 void loop() {
+  pollBootReconnect();
   pollPlayer();
   delay(10);
 }
