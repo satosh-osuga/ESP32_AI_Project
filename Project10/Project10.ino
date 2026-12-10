@@ -20,6 +20,7 @@
 // （起動時の再接続でスマートフォンにつながる）。
 // 再生中（または、こちらが一時停止させたまま）で待機した場合は、復帰して接続した後、スマートフォンに再生を指示する。
 // 本体から何も届かなければ、待機せずに通常の動作を続ける。
+// 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -58,7 +59,7 @@ const uint32_t HOLD_SETTLE_MS = 3000;       // 一時停止を指示してから
 const int HOLD_PAUSE_TRIES = 3;             // 一時停止しないときに、指示する最大の回数
 
 const uint32_t DISCONNECT_WAIT_MS = 2000;  // 待機に入る前に、スマートフォンの切断を待つ最長の時間
-const uint32_t WAKE_LISTEN_MS = 2500;      // 待機中に起きたら、この時間 "WAKE" を待つ（本体は1秒以内の間隔で送る）
+const uint32_t WAKE_LISTEN_MS = 2500;      // 待機中に起きたら、この時間 "WAKE" と "PING" を待つ（本体は1秒以内の間隔で送る）
 const uint64_t LINE_LOW_CHECK_US = 1000000; // 受信の線が LOW のままのときに、調べ直す間隔
 const uint32_t STANDBY_MAGIC = 0x534C4550;  // 再起動後に待機することを表す値
 const uint32_t RESUME_MAGIC = 0x504C4159;   // 復帰したら再生を再開することを表す値
@@ -251,10 +252,17 @@ void enterStandby() {
   esp_restart();
 }
 
-// 待機中：本体の "WAKE" を timeoutMs まで待つ。受信したら true。ほかの行やノイズは無視する
+// 本体の存在確認に返事をする（先頭の改行は、待機中の線の乱れと区切るため）
+void sendPong() {
+  Serial2.print("\nPONG\n");
+}
+
+// 待機中：本体の "WAKE" を timeoutMs まで待つ。受信したら true。"PING" には返事をして、待ち続ける。
+// ほかの行やノイズは無視する
 bool waitForWake(uint32_t timeoutMs) {
   char line[8];
   size_t len = 0;
+  bool ponged = false;  // ログは1回だけ出す
   const uint32_t startMs = millis();
   while (millis() - startMs < timeoutMs) {
     while (Serial2.available() > 0) {
@@ -262,6 +270,11 @@ bool waitForWake(uint32_t timeoutMs) {
       if (ch == '\n') {
         line[len < sizeof(line) ? len : 0] = '\0';
         if (!strcmp(line, "WAKE")) return true;
+        if (!strcmp(line, "PING")) {
+          sendPong();
+          if (!ponged) LOGT("Standby: pong");
+          ponged = true;
+        }
         len = 0;
       } else if (ch != '\r') {
         if (len < sizeof(line) - 1) line[len++] = (char)ch;
@@ -277,6 +290,7 @@ bool waitForWake(uint32_t timeoutMs) {
 void sleepUntilReceive() {
   const gpio_num_t rx = (gpio_num_t)UART_RX_PIN;
   Serial.flush();
+  Serial2.flush();  // 返事を送り終えてから寝る
   while (true) {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     if (gpio_get_level(rx)) {  // 受信の始まり（LOW）で起きる
@@ -293,11 +307,13 @@ void sleepUntilReceive() {
   }
 }
 
-// 本体が受信係を使わない間の待機。Bluetooth は起動しない。"WAKE" を受信したら再起動する（戻らない）
+// 本体が受信係を使わない間の待機。Bluetooth は起動しない。"WAKE" を受信したら再起動する（戻らない）。
+// 送るのは、"PING" への返事だけ
 void standbyUntilWake() {
-  Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, -1);  // 送信はしない
+  Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)UART_RX_PIN, GPIO_PULLUP_ONLY);
   gpio_sleep_sel_dis((gpio_num_t)UART_RX_PIN);  // ライトスリープ中も、プルアップを効かせたままにする
+  gpio_sleep_sel_dis((gpio_num_t)UART_TX_PIN);  // ライトスリープ中も、送信の線を HIGH のままにする
   Serial.println("Standby: waiting for player");
   while (!waitForWake(WAKE_LISTEN_MS)) sleepUntilReceive();
   LOGT("Standby: wake, restarting");
@@ -380,7 +396,9 @@ void pollHold() {
 // 本体から受信した1行を処理する。形式の合わない行は無視する
 void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHeard) {
   int volume, end = -1;
-  if (!strcmp(line, "SLEEP")) {
+  if (!strcmp(line, "PING")) {
+    sendPong();
+  } else if (!strcmp(line, "SLEEP")) {
     enterStandby();
   } else if (!strcmp(line, "IDLE")) {
     playerHeard = false;  // 本体は音量をかけていない

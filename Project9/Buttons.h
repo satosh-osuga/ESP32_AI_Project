@@ -110,8 +110,7 @@ static void onLongPress(uint8_t pin) {
     toggled = true;
     toggledMs = millis();
     displayUserActivity();
-    playerToggleBt();
-    Serial.println(playerBtMode() ? "SW: Bluetooth input on" : "SW: Bluetooth input off");
+    btToggleInput();  // 受信係をまだ確認できていなければ、確認してから切り替える
     return;
   }
   buttonSleepRequested = true;

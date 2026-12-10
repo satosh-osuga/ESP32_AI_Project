@@ -206,6 +206,28 @@ void displaySetStatus(NetState net) {
   displayNet = net;
 }
 
+// Bluetooth の受信機の確認の表示（最終行に重ねる）。メインループから呼ぶ
+const unsigned long DISPLAY_BT_MISSING_MS = 3000;          // 「No BT receiver」を表示する時間
+static volatile bool displayBtChecking = false;            // 確認中
+static volatile bool displayBtMissing = false;             // 見つからなかった
+static volatile unsigned long displayBtMissingMs = 0;
+
+void displaySetBtChecking(bool checking) {
+  if (checking && !displayBtChecking) displayBtMissing = false;
+  displayBtChecking = checking;
+}
+
+void displayShowBtMissing() {
+  displayBtMissingMs = millis();
+  displayBtMissing = true;
+  displayUserActivity();
+}
+
+void displayClearBtNotice() {
+  displayBtChecking = false;
+  displayBtMissing = false;
+}
+
 static volatile bool displaySleepRequested = false;
 static volatile bool displayAsleep = false;
 
@@ -257,7 +279,7 @@ struct ScreenData {
   String title, source, ip, clock;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
-  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ）
+  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし）
   int value = 0;    // その値（音量は0-100、明るさは段階1-6）
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
@@ -488,14 +510,18 @@ static void drawSpectrum(const ScreenData& d) {
   }
 }
 
-// ---------- 最終行の音量・明るさの表示 ----------
+// ---------- 最終行の音量・明るさ・BT受信機の確認の表示 ----------
 static void drawOverlay(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
   const int barX = left + 100;
   const int barW = right - barX;
-  if (d.overlay == 1) {
+  if (d.overlay >= 3) {
+    const bool checking = d.overlay == 3;
+    statusFont.draw(canvas, checking ? "Checking BT receiver..." : "No BT receiver", left, top + STATUS_Y,
+                    checking ? RGB565_YELLOW : RGB565_ORANGE);
+  } else if (d.overlay == 1) {
     statusFont.draw(canvas, "VOL " + String(d.value), left, top + STATUS_Y, RGB565_WHITE);
     canvas->drawRect(barX, top + STATUS_Y + 1, barW, 12, RGB565_DARKGREY);
     canvas->fillRect(barX + 2, top + STATUS_Y + 3, (barW - 4) * d.value / 100, 8, RGB565_CYAN);
@@ -859,7 +885,7 @@ static SaverMeteorShape saverMeteorNow(int shiftX, int shiftY) {
   return m;
 }
 
-// 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさ。どちらも星の上に黒い帯を塗ってから描く。
+// 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさなど。どちらも星の上に黒い帯を塗ってから描く。
 // 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
 static void drawSaverText(const ScreenData& d) {
   if (d.saverPaused) {  // このフォントの大文字は、中心が上端から15px
@@ -1491,6 +1517,7 @@ static void displayTask(void*) {
   int lastLevel = displayLevel;
   int overlay = 0;                 // 最後に変更されたもの（1:音量、2:明るさ）
   unsigned long overlayStartMs = 0;
+  int lastBtNotice = 0;
   bool lastPaused = false;
   String lastSource;
   unsigned long lastPollMs = 0;
@@ -1531,9 +1558,16 @@ static void displayTask(void*) {
         overlayStartMs = millis();
       }
       if (overlay && millis() - overlayStartMs >= VOLUME_SHOW_MS) overlay = 0;
-      d.overlay = overlay;
+      // BT受信機の確認の表示。出し始めは音量などの表示より優先し、表示中に音量などを変えたら、そちらを出す
+      if (displayBtMissing && millis() - displayBtMissingMs >= DISPLAY_BT_MISSING_MS) displayBtMissing = false;
+      const int btNotice = displayBtChecking ? 3 : displayBtMissing ? 4 : 0;
+      if (btNotice != lastBtNotice) {
+        lastBtNotice = btNotice;
+        if (btNotice) overlay = 0;
+      }
+      d.overlay = overlay ? overlay : btNotice;
       d.value = overlay == 1 ? volume : overlay == 2 ? level : 0;
-      if (overlay || paused != lastPaused || d.source != lastSource) {
+      if (d.overlay || paused != lastPaused || d.source != lastSource) {
         lastPaused = paused;
         lastSource = d.source;
         displayWake();

@@ -13,7 +13,10 @@
 //   受信係 → 本体  "LINK c v"  1秒ごとと変化時。c: スマートフォン接続中なら 1、v: スマートフォンの音量（0-127、不明は -1）
 //                  "REG"       スマートフォンが、音量の通知を受け付けるようになった
 //                  "VOL v"     スマートフォンで音量が変えられた
-//   本体 → 受信係  "BT"        Bluetooth 入力モード中、1秒ごと
+//                  "PONG"      "PING" への返事（待機中も返す）
+//   本体 → 受信係  "PING"      受信係があるかの確認。起動してから最長10秒と、Bluetooth 入力モードに入る前の確認中に、
+//                              0.5秒ごと。待機中の受信係は、返事をして待機を続ける
+//                  "BT"        Bluetooth 入力モード中、1秒ごと
 //                  "VOL v"     本体の音量（スマートフォンを合わせる）
 //                  "PREV" "NEXT"  Bluetooth 入力モード中の前/次フォルダースイッチ（スマートフォンを前の曲/次の曲にする）
 //                  "WAKE"      Bluetooth 入力モードに入ったときと、モード中は1秒ごと（受信係から届くまでは
@@ -23,7 +26,14 @@
 //                              （受信係が起きている）、もう一度送る（1回）。受信係は、スマートフォンが接続していれば
 //                              接続を維持し（何度届いても、維持の時間は延びない）、接続していなければ待機する
 //                  "SLEEP"     受信係をすぐに待機させる（3回続けて送る）。本体がスリープに入る直前
-// 待機中の受信係は何も送らず、本体から何か届くたびに起きて "WAKE" を待つので、モード外では "LINK" が届かなければ何も送らない。
+// 待機中の受信係は "PONG" のほかは何も送らず、本体から何か届くたびに起きて "WAKE" を待つので、
+// 受信係の確認が終われば、モード外では "LINK" が届かない限り何も送らない。
+//
+// 受信係の確認：受信係から一度も届いていなければ、Bluetooth 入力モードに入らない。
+//   ・起動してから最長10秒、"PING" を送る。形式の合う行が一度でも届けば「受信係あり」と覚える（電源を切るかスリープするまで）
+//   ・まだ届いていないときに再生/一時停止スイッチを長押しすると、もう一度確認し（最長3秒。起動の確認中なら、その終わりまで）、
+//     届けばモードに入る。届かなければ、画面に "No BT receiver" を出す
+//   ・Bluetooth 入力モードでスリープから復帰して、起動の確認の間に届かなければ、通常のモードに戻して同じ表示をする
 // 受信係を後から起動した場合や、"IDLE" を取りこぼした場合も、"LINK" への返事で本体のモードに合う。
 // 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
 // 未配線なら何も受信しないので、音量の連動はしない（"WAKE"、モードを抜けるときの "IDLE"、スリープ前の "SLEEP" は、受信を待たずに送る）。
@@ -44,6 +54,9 @@
 #endif
 
 static const uint32_t BT_UART_BAUD = 115200;
+static const uint32_t BT_PING_MS = 500;           // "PING" を送る間隔
+static const uint32_t BT_PROBE_BOOT_MS = 10000;   // 起動してから、受信係を確認する時間
+static const uint32_t BT_PROBE_RETRY_MS = 3000;   // 長押しされたときに、確認し直す時間
 static const uint32_t BT_LINK_TIMEOUT_MS = 3500;  // この時間受信が無ければ、受信係はつながっていない
 static const uint32_t BT_BEAT_MS = 1000;          // "BT" を送る間隔
 static const uint32_t BT_WAKE_MS = 1000;          // "WAKE" を送る間隔（受信係が待つ時間 2.5 秒より短くする）
@@ -66,9 +79,23 @@ static int btVolSent = -1;                // 最後に送った値（0-127）
 static unsigned long btVolSentMs = 0;
 static unsigned long btVolSettleMs = 0;
 static std::atomic<int> btSkipRequest{0};  // 曲送りの依頼（-1: 前の曲、+1: 次の曲、0: なし）
+static std::atomic<bool> btReceiverFound{false};  // 受信係から一度でも届いた（受信係あり）
+static std::atomic<bool> btEnterRequest{false};   // 受信係を確認できたら、Bluetooth 入力モードに入る
 
 // 曲送りを依頼する。ボタンのタスクから呼べる（Serial1 への送信は、メインループの btVolumePoll が行う）
 void btRequestSkip(int step) { btSkipRequest = step; }
+
+// Bluetooth 入力モードの切り替え。ボタンのタスクから呼ぶ。受信係をまだ確認できていなければ、
+// 確認を依頼する（確認とモードの切り替えは、メインループの btProbePoll が行う）
+void btToggleInput() {
+  if (playerBtMode() || btReceiverFound) {
+    playerToggleBt();
+    Serial.println(playerBtMode() ? "SW: Bluetooth input on" : "SW: Bluetooth input off");
+  } else {
+    btEnterRequest = true;
+    Serial.println("SW: Bluetooth input (check receiver)");
+  }
+}
 
 // 音量の変換（本体 0-100、スマートフォン 0-127）。四捨五入なので、本体 → スマートフォン → 本体で値は変わらない
 static int btVolToPhone(int v) { return (v * 127 + 50) / 100; }
@@ -101,6 +128,10 @@ static void btVolFromPhone(int v) {
 
 // 受信した1行を処理する
 static void btVolLine(const char* line) {
+  if (!strcmp(line, "PONG")) {  // 待機中も返ってくるので、つながっている（起きている）とはみなさない
+    btReceiverFound = true;
+    return;
+  }
   int c, v, end = -1;
   if (sscanf(line, "LINK %d %d%n", &c, &v, &end) == 2 && end >= 0 && !line[end] && (c == 0 || c == 1) && v >= -1 && v <= 127) {
     btVolPhone = c == 1;
@@ -114,6 +145,7 @@ static void btVolLine(const char* line) {
   } else {
     return;
   }
+  btReceiverFound = true;
   btVolHeard = true;
   btVolHeardMs = millis();
 }
@@ -160,12 +192,72 @@ void btVolumeInit() {
   if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで復帰したら、すぐに起こす
 }
 
+// 受信係があるかを確認する（待たない）。btPowerPoll から、受信した後に呼ぶ
+static void btProbePoll() {
+  static bool started = false;
+  static bool booting = true;    // 起動の確認中
+  static bool waiting = false;   // 長押しを受けて、確認中
+  static bool reported = false;  // 受信係があったことを、画面とログに反映した
+  static unsigned long bootMs = 0, waitMs = 0, pingMs = 0;
+
+  if (btReceiverFound) {
+    if (!reported) {
+      reported = true;
+      displayClearBtNotice();
+      Serial.println("BT: receiver found");
+    }
+    if (btEnterRequest.exchange(false) && !playerBtMode()) {
+      playerToggleBt();
+      Serial.println("BT: input on");
+    }
+    return;
+  }
+
+  const unsigned long now = millis();
+  if (!started) {  // 確認の時間は、メインループが動き始めてから数える
+    started = true;
+    bootMs = now;
+    pingMs = now - BT_PING_MS;
+  }
+  if (btEnterRequest && !waiting) {
+    waiting = true;
+    waitMs = now;
+    pingMs = now - BT_PING_MS;  // すぐに送る
+  }
+
+  bool missing = false;
+  if (booting && now - bootMs >= BT_PROBE_BOOT_MS) {
+    booting = false;
+    Serial.println("BT: no response from receiver");
+    if (playerBtMode()) {  // Bluetooth 入力モードで復帰したが、受信係が無い
+      playerToggleBt();
+      missing = true;
+    }
+  }
+  if (waiting && !booting && now - waitMs >= BT_PROBE_RETRY_MS) {
+    waiting = false;
+    btEnterRequest = false;
+    missing = true;
+  }
+  displaySetBtChecking(waiting || (booting && playerBtMode()));
+  if (missing) {
+    displayShowBtMissing();
+    Serial.println("BT: no receiver");
+  }
+
+  if ((booting || waiting) && now - pingMs >= BT_PING_MS) {
+    pingMs = now;
+    Serial1.print("\nPING\n");  // 先頭の改行は、受信係が起きた直後の読み残しと区切るため
+  }
+}
+
 // メインループから呼ぶ（btVolumePoll より前）：受信し、受信係の状態を本体のモードに合わせる。
 // モードはボタンのタスクで変わるので、ここで調べて送る
 void btPowerPoll() {
   static int lastMode = -1;  // 前回のモード（-1: 起動直後）
   static unsigned long idleMs = 0;
   btVolReceive();
+  btProbePoll();  // モードが変わることがあるので、下の判定より先に行う
   const bool awake = btVolLinkReceived;
   btVolLinkReceived = false;
   // モードを抜けるときは、音を下げ終わってから "IDLE" を送る（先に送ると、スマートフォンが一時停止して音が切れる）
