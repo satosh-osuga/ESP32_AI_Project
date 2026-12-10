@@ -399,13 +399,12 @@ static void playerResume() {
   playerPaused = false;
   portEXIT_CRITICAL(&pauseMux);
 }
-// 曲の再生中に Bluetooth 入力へ切り替えるときなど：音を下げて止めてから、たまっている音を捨てる
+// Bluetooth 入力の切り替え：一時停止と同じように音を下げて止めてから、たまっている音を捨てる。次の音はフェードインする。
+// 一時停止のフェードアウトが終わっていれば、すぐに捨てる
 static void playerFadeFlush() {
-  if (!audioOutPauseDone()) {  // 一時停止のフェードアウトが終わっていれば、すぐに捨てる
-    audioOutQuickFade();
-    delay(PCM_FADE_MS + 40);
-  }
-  audioOutFlush();
+  audioOutSwitchFade();
+  while (!audioOutSwitchFadeDone() && !reqStop) delay(5);
+  audioOutFlush(false, true);
 }
 // Bluetooth 入力モードの切り替え。モード中は、曲やフォルダーの操作を受け付けない
 void playerToggleBt() { reqBt = !reqBt; }

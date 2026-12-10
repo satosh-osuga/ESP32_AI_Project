@@ -36,8 +36,10 @@ static const uint32_t BT_FILL_HIGH = 6144;         // これより多ければ�
 static const uint32_t BT_FILL_MAX = 16384;         // これより多ければ、ブロックごと捨てる（遅れが大きくならないように）
 
 static volatile bool btSignal = false;  // 受信係から音声が届いている
+static volatile bool btActive = false;  // Bluetooth 入力の処理中（モードを抜けるときは、音を下げ終わるまで）
 
 bool playerBtReceiving() { return btSignal; }
+bool playerBtActive() { return btActive; }
 
 static bool btAborted() { return reqStop || !reqBt; }
 static bool btRateAborted() { return btAborted() || audioOutPauseDone(); }
@@ -78,6 +80,7 @@ static i2s_chan_handle_t btOpenI2s() {
 // Bluetooth 入力モード（再生タスクから呼ぶ）。モードを抜けるか、スリープの指示があるまで戻らない
 static void btRun() {
   Serial.println("BT input: start");
+  btActive = true;
   nasDisconnect();
   xSemaphoreTake(playerMutex, portMAX_DELAY);
   if (!resumeTrack.length()) resumeTrack = currentUrl;  // モードを抜けたら、この曲から再生する
@@ -93,7 +96,7 @@ static void btRun() {
   playerBits = 0;
   playerChannels = 0;
   playerState = PLAYER_IDLE;
-  audioOutFlush();
+  audioOutFlush(false, true);  // 受けた音は、音が出始めたところからフェードインする
   playerResume();
 
   static int16_t buf[(BT_BLOCK_FRAMES + 1) * 2];  // 1フレーム足せるように、1つ余分に取る
@@ -113,7 +116,16 @@ static void btRun() {
   unsigned long statMs = millis();
   uint32_t dropped = 0, added = 0;
 
-  while (rx && !btAborted()) {
+  bool leaving = false;  // モードを抜けるために、音を下げている
+
+  while (rx && !reqStop) {
+    // モードを抜けるときは、受信を続けながら音を下げる（出力のバッファには、下げ終わるまでの分がたまっていない）
+    if (!leaving && !reqBt) {
+      leaving = true;
+      audioOutSwitchFade();
+    }
+    if (leaving && audioOutSwitchFadeDone()) break;
+
     // 一時停止でフェードアウトし終えたら、残りを捨てる（再開したときに古い音を出さない）
     if (audioOutPauseDone() && !audioOutDrained()) audioOutFlush(true);
 
@@ -197,7 +209,8 @@ static void btRun() {
     }
   }
 
-  if (!reqStop) playerFadeFlush();  // 通常の再生に戻る前に、音を下げて止める（スリープの前は出力タスクが行う）
+  if (!reqStop) playerFadeFlush();  // 通常の再生に戻る前に、残りを捨てる（スリープの前は出力タスクが音を下げる）
+  btActive = false;
   if (rx) {
     i2s_channel_disable(rx);
     i2s_del_channel(rx);

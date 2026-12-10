@@ -168,7 +168,8 @@ void btPowerPoll() {
   btVolReceive();
   const bool awake = btVolLinkReceived;
   btVolLinkReceived = false;
-  const bool bt = playerBtMode();
+  // モードを抜けるときは、音を下げ終わってから "IDLE" を送る（先に送ると、スマートフォンが一時停止して音が切れる）
+  const bool bt = playerBtMode() || playerBtActive();
   const bool changed = lastMode != (int)bt;
   lastMode = bt;
 

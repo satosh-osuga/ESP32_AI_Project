@@ -22,14 +22,17 @@ static const uint32_t PCM_PRIME_MS = 300;        // ためる音声の長さ（�
 static const uint32_t PCM_PRIME_WAIT_MS = 800;   // たまらなくても、この時間が過ぎたら出す
 
 // 一時停止は音量を下げながら止め（フェードアウト）、再開は上げながら出す（フェードイン）。
-// 長さは時間で指定するので、サンプリング周波数が違っても同じになる
+// 長さは時間で指定するので、サンプリング周波数が違っても同じになる。
+// Bluetooth 入力の切り替えも同じ長さで下げ、切り替え後は、音が出始めたところから上げる
 static const uint32_t PCM_PAUSE_FADE_OUT_MS = 500;  // 一時停止のフェードアウトの長さ
 static const uint32_t PCM_RESUME_FADE_IN_MS = 500;  // 再開のフェードインの長さ
 static const uint32_t PCM_FADE_EMPTY_WAIT_MS = 50;  // フェードアウト中に音声が足りなくなったとき、続きを待つ上限
 static const uint32_t PCM_FADE_FULL = 1u << 30;     // フェードの位置の最大（等倍）。0 が無音
+static const uint32_t PCM_SWITCH_FADE_WAIT_MS = PCM_PAUSE_FADE_OUT_MS + 200;  // 切り替えのフェードアウトを待つ上限
+static const int32_t PCM_SOUND_LEVEL = 8 << 16;     // 切り替え後は、これを超える音（16bit で ±8）が来てからフェードインする
 
 // スリープの前は、音量を下げながら出し終えて（フェードアウト）無音を送り続け、最後にI2Sを止める
-static const uint32_t PCM_FADE_MS = 60;           // 短いフェードアウトの長さ（スリープの前、Bluetooth 入力の切り替え）
+static const uint32_t PCM_FADE_MS = 60;           // 短いフェードアウトの長さ（スリープの前）
 static const int PCM_SILENCE_BLOCKS = 8;          // DMAの中身（240フレーム×6個）がすべて無音になるまで送る回数
 static const uint32_t PCM_SHUTDOWN_WAIT_MS = 500; // 出力タスクの処理を待つ上限
 
@@ -38,7 +41,10 @@ static std::atomic<uint32_t> pcmHead{0};        // 書き込んだフレーム�
 static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
 static std::atomic<bool> pcmFlushRequest{false};
 static std::atomic<bool> pcmFlushKeepFade{false};  // 捨てるときに、フェードの状態を変えない
-static std::atomic<bool> pcmQuickFade{false};   // 短いフェードアウトの依頼（音声を捨てると取り消す）
+static std::atomic<bool> pcmFlushFadeIn{false};    // 捨てた後は、音が出始めたところからフェードインする
+static std::atomic<bool> pcmSwitchFade{false};  // 切り替えのフェードアウトの依頼（音声を捨てると取り消す）
+static unsigned long pcmSwitchFadeMs = 0;       // その依頼をした時刻（再生タスクだけが使う）
+static bool pcmFadeInWait = false;              // 音が来るのを待ってからフェードインする（出力タスクだけが使う）
 static std::atomic<bool> pcmFadedOut{false};    // フェードアウトし終えて、出力を止めている
 static uint32_t pcmFadePos = PCM_FADE_FULL;     // フェードの位置（出力タスクだけが使う）
 static std::atomic<bool> pcmPrime{false};       // 次の出し始めは、多めにためる
@@ -60,15 +66,22 @@ static bool audioOutDrained() { return audioOutUsed() == 0; }
 static bool audioOutPauseDone() { return playerPaused && pcmFadedOut; }
 
 // たまっている音声を捨てる（曲の切り替えなど）。次の音声は、再生中ならそのままの音量で、一時停止中なら再開時にフェードインする。
-// keepFade が true なら、フェードの状態は変えない
-static void audioOutFlush(bool keepFade = false) {
+// keepFade が true なら、フェードの状態は変えない。
+// fadeIn が true なら、再生中でも次の音声はフェードインする（無音が続く間は始めない。始める前にもう一度捨てても、取り消さない）
+static void audioOutFlush(bool keepFade = false, bool fadeIn = false) {
   pcmFlushKeepFade = keepFade;
+  pcmFlushFadeIn = fadeIn;
   pcmFlushRequest = true;
   while (pcmFlushRequest) delay(1);
 }
 
-// 短いフェードアウトを始める。続けて audioOutFlush() を呼ぶこと
-static void audioOutQuickFade() { pcmQuickFade = true; }
+// 切り替えのフェードアウトを始める。audioOutSwitchFadeDone() が true になったら、audioOutFlush() を呼ぶこと
+// （下げ終わるまでは、出力する音声を書き込み続ける）
+static void audioOutSwitchFade() {
+  pcmSwitchFadeMs = millis();
+  pcmSwitchFade = true;
+}
+static bool audioOutSwitchFadeDone() { return pcmFadedOut || millis() - pcmSwitchFadeMs >= PCM_SWITCH_FADE_WAIT_MS; }
 
 // 次の出し始めは、多めにためる（バッファが空のときに呼ぶ。1回出し始めると元に戻る）
 static void audioOutPrime() { pcmPrime = true; }
@@ -170,6 +183,14 @@ static int64_t audioOutFadeGain(uint32_t pos) {
   return p * p;
 }
 
+// フレーム（左右1組）に、無音とみなせない大きさの音がある
+static bool audioOutHasSound(const int32_t* frame) {
+  for (int ch = 0; ch < 2; ch++) {
+    if (frame[ch] > PCM_SOUND_LEVEL || frame[ch] < -PCM_SOUND_LEVEL) return true;
+  }
+  return false;
+}
+
 // スリープの前のフェードアウト（出力タスクから呼ぶ）：続きの音声を、いまの音量から直線で 0 まで下げながら出す。
 // out は PCM_OUT_FRAMES フレーム分の作業領域
 static void audioOutFadeOut(int32_t* out) {
@@ -233,10 +254,11 @@ static void audioOutTask(void*) {
   for (;;) {
     if (pcmFlushRequest) {
       pcmTail.store(pcmHead.load());
-      pcmQuickFade = false;
+      pcmSwitchFade = false;
       if (!pcmFlushKeepFade) {  // 一時停止中なら、再開するときにフェードインする。再生中なら、次の曲はすぐ元の音量
+        if (pcmFlushFadeIn) pcmFadeInWait = true;  // 入力の切り替えは、再生中でもフェードインする
         const bool paused = playerPaused;
-        pcmFadePos = paused ? 0 : PCM_FADE_FULL;
+        pcmFadePos = paused || pcmFadeInWait ? 0 : PCM_FADE_FULL;
         pcmFadedOut = paused;
       }
       pcmFlushRequest = false;
@@ -244,8 +266,7 @@ static void audioOutTask(void*) {
     }
     if (pcmMuteRequest) audioOutShutdown(feeding, out);  // スリープの前（戻らない）
     const uint32_t used = audioOutUsed();
-    const bool quick = pcmQuickFade;
-    const bool stopping = playerPaused || quick;  // フェードアウトして止める
+    const bool stopping = playerPaused || pcmSwitchFade;  // フェードアウトして止める
     if (stopping && !feeding) pcmFadePos = 0;     // 音を出していなければ、下げる必要は無い
     pcmFadedOut = stopping && pcmFadePos == 0;
     if (pcmFadedOut) {  // 何も送らなければ、DMAは無音になる
@@ -286,7 +307,7 @@ static void audioOutTask(void*) {
     int n = (int)min(min(used, (uint32_t)PCM_OUT_FRAMES), PCM_RING_FRAMES - pos);
     const uint32_t rate = pcmRate;
     // 1フレームあたりのフェードの変化量。途中で操作が変わると、いまの位置から折り返す
-    const uint32_t fadeMs = quick ? PCM_FADE_MS : stopping ? PCM_PAUSE_FADE_OUT_MS : PCM_RESUME_FADE_IN_MS;
+    const uint32_t fadeMs = stopping ? PCM_PAUSE_FADE_OUT_MS : PCM_RESUME_FADE_IN_MS;
     const uint32_t fadeStep = PCM_FADE_FULL / (rate * fadeMs / 1000);
     // 下げ終わる位置より後は消費しない（再開するときは、その続きから）
     if (stopping) n = (int)min((uint32_t)n, (pcmFadePos + fadeStep - 1) / fadeStep);
@@ -314,8 +335,12 @@ static void audioOutTask(void*) {
     for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> 8);
     if (stopping || pcmFadePos < PCM_FADE_FULL) {
       for (int i = 0; i < n; i++) {
-        if (stopping) pcmFadePos -= min(pcmFadePos, fadeStep);
-        else pcmFadePos += min(PCM_FADE_FULL - pcmFadePos, fadeStep);
+        if (stopping) {
+          pcmFadePos -= min(pcmFadePos, fadeStep);
+        } else {
+          if (pcmFadeInWait && audioOutHasSound(pcmRing + (pos + i) * 2)) pcmFadeInWait = false;
+          if (!pcmFadeInWait) pcmFadePos += min(PCM_FADE_FULL - pcmFadePos, fadeStep);
+        }
         const int64_t fade = audioOutFadeGain(pcmFadePos);
         out[2 * i] = (int32_t)((out[2 * i] * fade) >> 30);
         out[2 * i + 1] = (int32_t)((out[2 * i + 1] * fade) >> 30);
