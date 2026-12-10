@@ -5,7 +5,7 @@
 
 // T-Display-S3 AMOLED（RM67162、QSPI）に表示する。ライブラリは GFX Library for Arduino。
 // 画面は上から、曲名・スペクトラム・状態（再生状態、取得元、IPアドレス）。
-// スクリーンセーバーは、全画面を使った楕円の弧のスペクトラムを表示する（一時停止・停止中は弧の内側に PAUSED）。
+// スクリーンセーバーは、全画面の星空で、星の輝きが周波数帯ごとの音の大きさで変わる（一時停止・停止中は中央に PAUSED）。
 // 描画は低優先度の専用タスク（core 0）で行い、再生タスク（core 1）を妨げない。
 // 文字はVLWフォントで描く。曲名は英数字とひらがなを表示でき、それ以外の文字
 // （カタカナ・漢字など）を含む名前は「---」にする（Web画面にはそのまま表示される）。
@@ -509,247 +509,283 @@ static void drawOverlay(const ScreenData& d) {
 }
 
 // ---------- スクリーンセーバー ----------
-// 全画面の、同心の楕円の弧（外側が低音、内側が高音）。音の大きさに応じて、左下から時計回りに伸びる（最大270度、下側は開く）。
-// 色は、弧の根元から先へ向かう虹色で、根元の色相は弧ごとに乱数で決め、さらに時間とともに回す。
-// 焼き付きを避けるため、背景の線は置かない（再生中の無音の間は真っ黒）。
-// 弧に含まれる画素は起動時に表（PSRAM）にしておき、描くときは表の順に、点灯する色か黒を書き込む
-const int SAVER_CX = DISPLAY_WIDTH / 2;
-const int SAVER_CY = 138;                   // 中心の高さ（下側が開くので、画面の中央より下げる）
-const int SAVER_A = 257;                    // 一番外の弧の横の半径
-const int SAVER_B = 130;                    // 同、縦の半径
-const int SAVER_PITCH_X = 19;               // 弧の間隔（横の半径の差）
-const int SAVER_PITCH_Y = 13;               // 同（縦の半径の差）
-const float SAVER_RADIUS = 1.75f;           // 弧の太さの半分（両端の丸の半径）
-const float SAVER_PEAK_RADIUS = 2.5f;       // 最高点の丸の半径（線より少し大きくして目立たせる）
-const float SAVER_ERASE_REACH = SAVER_PEAK_RADIUS + 1.0f;  // 表に入れる範囲（中心線からの距離。丸を消し残さない幅）
-const float SAVER_START_DEG = 45.0f;        // 弧の始まり（真下から時計回りの角度）
-const float SAVER_SWEEP_DEG = 270.0f;       // 最大の長さ
-const int SAVER_STEPS = 2000;               // 最大の長さを分ける数
-const int SAVER_OUTSIDE = 2047;             // 表の角度：弧の範囲外（両端の丸だけが描かれる画素）
-const unsigned long SAVER_PEAK_HOLD_MS = 600;    // 最高点を残す時間
-const unsigned long SAVER_HUE_CYCLE_MS = 60000;  // 色相が1周する時間
-const int SAVER_HUE_STEPS = 180;                 // 1周を分ける数（色を描き替える回数）
+// 星空。黒い背景の全画面に星を散らし、星ごとに割り当てた周波数帯のピーク値で輝きの強さを変える。
+// 低音の星は大きくて少なく、高音の星は小さくて多い。大きい星は、強く輝くときに周りのにじみと十字の光芒を出す。
+// 無音・停止中も、星ごとに位相をずらしてほんのり瞬く。
+// 星の形は大きさごとに起動時に表（PSRAM）にしておく。描くときは、明るさが変わった星の画素だけを消してから、全部の星を描く
+// （重なりは明るいほうを残すので、重ねて描き直しても変わらない）
+
+// 星の数と大きさ（帯域ごと。低音から順）
+static const int SAVER_BAND_STARS[SPECTRUM_ARC_BANDS] = { 6, 8, 14, 18, 22, 26, 32, 34 };  // 星の数（合計160）
+static const uint8_t SAVER_BAND_SIZE[SPECTRUM_ARC_BANDS] = { 0, 1, 2, 2, 3, 3, 4, 4 };     // SAVER_SIZES の番号
+const int SAVER_MAX_STARS = 200;                                                          // 星の数の合計の上限
+struct SaverStarSize {
+  float core;  // 星の本体の半径
+  float halo;  // にじみの半径
+  int spike;   // 十字の光芒の長さ（0 なら出さない）
+  int space;   // 配置するときに、周りに空ける目安の半径
+};
+static const SaverStarSize SAVER_SIZES[] = {
+  { 2.8f, 12.0f, 22, 18 },
+  { 2.2f, 9.0f, 16, 14 },
+  { 1.6f, 6.0f, 8, 9 },
+  { 1.1f, 3.5f, 0, 5 },
+  { 0.7f, 2.0f, 0, 3 },
+};
+const int SAVER_SIZE_COUNT = sizeof(SAVER_SIZES) / sizeof(SAVER_SIZES[0]);
+
+// 輝きの強さ
+const unsigned long SAVER_PEAK_HOLD_MS = 150;  // 帯域のピーク値を保持する時間
+const float SAVER_DECAY_MS = 350.0f;           // 保持した後の減衰の速さ（約37%になるまでの時間）
+const float SAVER_INPUT_LOW = 0.30f;           // ピーク値（0〜1）がこれ以下なら輝かない
+const float SAVER_INPUT_HIGH = 0.85f;          // ピーク値がこれ以上なら最大の輝き
+const float SAVER_GAMMA = 2.0f;                // 大きいほど、強い音と弱い音の差がはっきりする
+const float SAVER_GAIN_MIN = 0.7f;             // 星ごとの輝きやすさのばらつき（この値〜1.0倍）
+const float SAVER_IDLE_MIN = 0.12f;            // 無音のときの瞬きの暗いほうの明るさ（0〜1）
+const float SAVER_IDLE_MAX = 0.38f;            // 同、明るいほう
+const int SAVER_TWINKLE_MIN_MS = 2000;         // 瞬きの周期（星ごとに、この範囲で決める）
+const int SAVER_TWINKLE_MAX_MS = 6000;
+const float SAVER_HALO_FROM = 0.40f;           // 明るさがこれを超えると、にじみが出る
+const float SAVER_SPIKE_FROM = 0.55f;          // 同、光芒
+const int SAVER_HALO_STRENGTH = 150;           // にじみの濃さ（0〜255）
+const int SAVER_SPIKE_STRENGTH = 230;          // 光芒の濃さ（0〜255）
+
+// 星の色（白、青み、黄み）と、選ばれる割合（%）
+static const uint8_t SAVER_TINTS[][3] = { { 255, 255, 255 }, { 165, 198, 255 }, { 255, 222, 155 } };
+static const uint8_t SAVER_TINT_PERCENT[] = { 60, 22, 18 };
+const int SAVER_TINT_COUNT = sizeof(SAVER_TINTS) / sizeof(SAVER_TINTS[0]);
+const int SAVER_LEVELS = 64;  // 明るさの段階
 static const uint16_t SAVER_PAUSED_COLOR = RGB565(112, 112, 112);  // 「PAUSED」の色（濃いめのグレー）
 
-// 表の1画素。下位17ビット：画面上の位置（y * 幅 + x）、次の4ビット：濃さ（1〜15）、上位11ビット：角度（0〜SAVER_STEPS）
-static uint32_t* saverTable = nullptr;
-static int saverTableStart[SPECTRUM_ARC_BANDS + 1];  // 弧ごとの表の開始位置
+// 星の形の1画素：中心からの位置と、本体・にじみ・光芒の濃さ
+struct SaverPixel {
+  int8_t dx, dy;
+  uint8_t core, halo, spike;
+};
+static SaverPixel* saverStamps = nullptr;
+static int saverStampStart[SAVER_SIZE_COUNT + 1];  // 大きさごとの表の開始位置
 
-static float saverLevel[SPECTRUM_ARC_BANDS];  // 弧の長さ（0〜1）
-static float saverPeak[SPECTRUM_ARC_BANDS];   // 最高点（0〜1）
+struct SaverStar {
+  int16_t x, y;
+  uint8_t band, size, tint;
+  uint8_t level;                // 今の明るさ（0〜SAVER_LEVELS-1）
+  uint8_t drawn;                // 描いてある明るさ
+  float gain;                   // 輝きやすさ
+  uint16_t period, offset;      // 瞬きの周期と、ずれ（ミリ秒）
+};
+static SaverStar saverStars[SAVER_MAX_STARS];
+static int saverStarCount = 0;
+
+static float saverPeak[SPECTRUM_ARC_BANDS];  // 帯域ごとのピーク値（0〜1）
 static unsigned long saverPeakMs[SPECTRUM_ARC_BANDS];
-static int saverShown[SPECTRUM_ARC_BANDS];      // 表示する長さ（0〜SAVER_STEPS）
-static int saverShownPeak[SPECTRUM_ARC_BANDS];  // 表示する最高点
-static int saverHue = 0;                        // 時間とともに回す色相（度）
-static int saverBase[SPECTRUM_ARC_BANDS];       // 弧ごとの根元の色相（色の表の番号）
-static uint16_t saverWheel[SAVER_HUE_STEPS][16];  // 色相と濃さごとの色（スプライトの画素に合わせてバイト順は逆）
+static uint16_t saverColors[SAVER_TINT_COUNT][SAVER_LEVELS];  // 色と明るさごとの画素値（RGB565）
 
-// 弧 ring の中心線上で、長さ step（0〜SAVER_STEPS）の位置
-static void saverPoint(int ring, int step, float& x, float& y) {
-  const float t = (SAVER_START_DEG + SAVER_SWEEP_DEG * step / SAVER_STEPS) * (float)M_PI / 180.0f;
-  x = SAVER_CX - (SAVER_A - ring * SAVER_PITCH_X) * sinf(t);
-  y = SAVER_CY + (SAVER_B - ring * SAVER_PITCH_Y) * cosf(t);
-}
-
-// 弧 ring の画素を table に入れて（nullptr なら数えるだけ）、画素数を返す
-static int saverRingPixels(int ring, uint32_t* table) {
-  const float a = SAVER_A - ring * SAVER_PITCH_X, b = SAVER_B - ring * SAVER_PITCH_Y;
-  const float reach = SAVER_ERASE_REACH;
-  const float inner = 1.0f - (reach + 1) / b, outer = 1.0f + (reach + 1) / b;
-  float startX, startY, endX, endY;
-  saverPoint(ring, 0, startX, startY);
-  saverPoint(ring, SAVER_STEPS, endX, endY);
+// 大きさ size の星の画素を table に入れて（nullptr なら数えるだけ）、画素数を返す
+static int saverStampPixels(const SaverStarSize& size, SaverPixel* table) {
+  const int reach = max((int)ceilf(size.halo), size.spike);
   int count = 0;
-  // 弧を囲む範囲のうち、表示位置をずらしても画面からはみ出さないところを調べる
-  const int margin = (int)reach + 2;
-  const int xFirst = max(4, SAVER_CX - (int)a - margin), xEnd = min(DISPLAY_WIDTH - 4, SAVER_CX + (int)a + margin);
-  const int yFirst = max(2, SAVER_CY - (int)b - margin), yEnd = min(DISPLAY_HEIGHT - 4, SAVER_CY + (int)b + margin);
-  for (int y = yFirst; y < yEnd; y++) {
-    for (int x = xFirst; x < xEnd; x++) {
-      const float nx = (x - SAVER_CX) / a, ny = (y - SAVER_CY) / b;
-      const float q2 = nx * nx + ny * ny;
-      if (q2 < inner * inner || q2 > outer * outer) continue;  // 弧から離れた画素は、ここで除く
-      const float q = sqrtf(q2);
-      const float gx = nx / a, gy = ny / b, g = sqrtf(gx * gx + gy * gy);
-      const float distance = (q - 1.0f) * q / g;  // 弧の中心線からの距離（外側が正）
-      if (fabsf(distance) >= reach) continue;
-      // 線の濃さ。線の外側の画素は 0 で、最高点の丸を消すために使う
-      const int cover = (int)(constrain(SAVER_RADIUS + 0.5f - fabsf(distance), 0.0f, 1.0f) * 15.0f + 0.5f);
-      // 角度は、中心線に下ろした足の位置で求める（弧の端が、線に直角に切れる）。真下が0度で、時計回り
-      const float footX = x - SAVER_CX - distance * gx / g, footY = y - SAVER_CY - distance * gy / g;
-      float deg = atan2f(-footX / a, footY / b) * 180.0f / (float)M_PI;
-      if (deg < 0) deg += 360.0f;
-      const float along = (deg - SAVER_START_DEG) / SAVER_SWEEP_DEG;
-      int step = SAVER_OUTSIDE;
-      if (along >= 0.0f && along <= 1.0f) step = (int)(along * SAVER_STEPS);
-      else if (hypotf(x - startX, y - startY) > reach && hypotf(x - endX, y - endY) > reach) continue;
-      if (table) table[count] = (uint32_t)(y * DISPLAY_WIDTH + x) | ((uint32_t)cover << 17) | ((uint32_t)step << 21);
+  for (int dy = -reach; dy <= reach; dy++) {
+    for (int dx = -reach; dx <= reach; dx++) {
+      const float distance = sqrtf((float)(dx * dx + dy * dy));
+      const float core = constrain(size.core + 0.5f - distance, 0.0f, 1.0f);
+      float halo = max(0.0f, 1.0f - distance / size.halo);
+      halo *= halo;
+      float spike = 0.0f;
+      const int along = max(abs(dx), abs(dy)), across = min(abs(dx), abs(dy));
+      // 光芒は縦横の線で、先へ行くほど薄くする。長いものは両脇にも薄い線を付けて太くする
+      if (along <= size.spike && (across == 0 || (across == 1 && size.spike >= 16))) {
+        const float t = 1.0f - (float)along / (size.spike + 1);
+        spike = t * sqrtf(t) * (across ? 0.3f : 1.0f);
+      }
+      const SaverPixel p = { (int8_t)dx, (int8_t)dy, (uint8_t)(core * 255), (uint8_t)(halo * SAVER_HALO_STRENGTH),
+                             (uint8_t)(spike * SAVER_SPIKE_STRENGTH) };
+      if (!p.core && !p.halo && !p.spike) continue;
+      if (table) table[count] = p;
       count++;
     }
   }
   return count;
 }
 
-// 弧の根元の色相を選び直す（セーバーの表示を始めるときと、曲が変わったときに呼ぶ）
-static void saverPickColors() {
-  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverBase[i] = esp_random() % SAVER_HUE_STEPS;
+// 帯域のピーク値と時刻から、各星の明るさを決める
+static void saverUpdateStars() {
+  float glow[SPECTRUM_ARC_BANDS];
+  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
+    const float x = constrain((saverPeak[i] - SAVER_INPUT_LOW) / (SAVER_INPUT_HIGH - SAVER_INPUT_LOW), 0.0f, 1.0f);
+    glow[i] = powf(x, SAVER_GAMMA);
+  }
+  const unsigned long now = millis();
+  for (int i = 0; i < saverStarCount; i++) {
+    SaverStar& s = saverStars[i];
+    const float wave = 0.5f + 0.5f * sinf((float)((now + s.offset) % s.period) / s.period * 2.0f * (float)M_PI);
+    const float idle = SAVER_IDLE_MIN + (SAVER_IDLE_MAX - SAVER_IDLE_MIN) * wave;
+    const float light = idle + (1.0f - idle) * glow[s.band] * s.gain;
+    s.level = (uint8_t)(constrain(light, 0.0f, 1.0f) * (SAVER_LEVELS - 1) + 0.5f);
+  }
 }
 
-static uint16_t saverColor(int hue, int white);
-
-// 色の表と、弧の画素の表を作る
-static bool saverInit() {
-  for (int h = 0; h < SAVER_HUE_STEPS; h++) {
-    const uint16_t color = saverColor(h * (360 / SAVER_HUE_STEPS), 0);
-    for (int c = 0; c < 16; c++) saverWheel[h][c] = __builtin_bswap16(canvas->alphaBlend(c * 17, color, RGB565_BLACK));
+// 星の配置・色・瞬き方を選び直す（セーバーの表示を始めるときと、曲が変わったときに呼ぶ。呼んだ後は全画面を描き直すこと）。
+// 偏りや重なりが目立たないように、大きい星から順に、いくつかの候補のうち周りから一番離れた位置に置く
+static void saverPickStars() {
+  const int margin = 6, tries = 12;
+  saverStarCount = 0;
+  for (int band = 0; band < SPECTRUM_ARC_BANDS; band++) {
+    const int size = SAVER_BAND_SIZE[band];
+    const int space = SAVER_SIZES[size].space;
+    for (int n = 0; n < SAVER_BAND_STARS[band] && saverStarCount < SAVER_MAX_STARS; n++) {
+      int bestX = margin, bestY = margin;
+      float bestGap = -1e9f;
+      for (int t = 0; t < tries; t++) {
+        const int x = margin + esp_random() % (DISPLAY_WIDTH - margin * 2);
+        const int y = margin + esp_random() % (DISPLAY_HEIGHT - margin * 2);
+        // 画面の端は、向こう側にも星があるものとして扱う（端に集まらないように）
+        float gap = 2.0f * min(min(x, DISPLAY_WIDTH - 1 - x), min(y, DISPLAY_HEIGHT - 1 - y)) - space;
+        for (int i = 0; i < saverStarCount && gap > bestGap; i++) {
+          const float dx = x - saverStars[i].x, dy = y - saverStars[i].y;
+          gap = min(gap, sqrtf(dx * dx + dy * dy) - space - SAVER_SIZES[saverStars[i].size].space);
+        }
+        if (gap > bestGap) {
+          bestGap = gap;
+          bestX = x;
+          bestY = y;
+        }
+      }
+      SaverStar& s = saverStars[saverStarCount++];
+      s.x = bestX;
+      s.y = bestY;
+      s.band = band;
+      s.size = size;
+      int pick = esp_random() % 100, tint = 0;
+      while (tint < SAVER_TINT_COUNT - 1 && pick >= SAVER_TINT_PERCENT[tint]) pick -= SAVER_TINT_PERCENT[tint++];
+      s.tint = tint;
+      s.gain = SAVER_GAIN_MIN + (1.0f - SAVER_GAIN_MIN) * (esp_random() % 1001) / 1000.0f;
+      s.period = SAVER_TWINKLE_MIN_MS + esp_random() % (SAVER_TWINKLE_MAX_MS - SAVER_TWINKLE_MIN_MS + 1);
+      s.offset = esp_random() % s.period;
+      s.drawn = 0;
+    }
   }
-  saverPickColors();
-  saverTableStart[0] = 0;
-  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverTableStart[i + 1] = saverTableStart[i] + saverRingPixels(i, nullptr);
-  saverTable = (uint32_t*)heap_caps_malloc(saverTableStart[SPECTRUM_ARC_BANDS] * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
-  if (!saverTable) return false;
-  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) saverRingPixels(i, saverTable + saverTableStart[i]);
+  saverUpdateStars();
+}
+
+// 色の表と、星の形の表を作って、星を配置する
+static bool saverInit() {
+  for (int t = 0; t < SAVER_TINT_COUNT; t++) {
+    for (int i = 0; i < SAVER_LEVELS; i++) {
+      // 緑も5ビットの精度にそろえる（暗い星が緑がからないように）
+      int c[3];
+      for (int k = 0; k < 3; k++) c[k] = (SAVER_TINTS[t][k] * i * 31 / (SAVER_LEVELS - 1) + 127) / 255;
+      saverColors[t][i] = (uint16_t)((c[0] << 11) | (((c[1] << 1) | (c[1] >> 4)) << 5) | c[2]);
+    }
+  }
+  saverPickStars();
+  saverStampStart[0] = 0;
+  for (int i = 0; i < SAVER_SIZE_COUNT; i++) saverStampStart[i + 1] = saverStampStart[i] + saverStampPixels(SAVER_SIZES[i], nullptr);
+  saverStamps = (SaverPixel*)heap_caps_malloc(saverStampStart[SAVER_SIZE_COUNT] * sizeof(SaverPixel), MALLOC_CAP_SPIRAM);
+  if (!saverStamps) return false;
+  for (int i = 0; i < SAVER_SIZE_COUNT; i++) saverStampPixels(SAVER_SIZES[i], saverStamps + saverStampStart[i]);
   return true;
 }
 
-// 新しい波形に合わせて弧と最高点を更新する。長さか色が変われば true
+// 新しい波形に合わせて帯域のピーク値と星の明るさを更新する。明るさが変わった星があれば true
 static bool updateSaver() {
   static float levels[SPECTRUM_ARC_BANDS];
-  static unsigned long lastFreshMs = 0;
+  static unsigned long lastFreshMs = 0, lastMs = 0;
   if (spectrumComputeArcs(levels)) lastFreshMs = millis();
   else if (millis() - lastFreshMs > 150) memset(levels, 0, sizeof(levels));  // 停止・一時停止
 
   const unsigned long now = millis();
-  const int hue = (int)((now % SAVER_HUE_CYCLE_MS) * SAVER_HUE_STEPS / SAVER_HUE_CYCLE_MS) * (360 / SAVER_HUE_STEPS);
-  bool changed = hue != saverHue;
-  saverHue = hue;
+  const float decay = expf(-(float)min(now - lastMs, 200UL) / SAVER_DECAY_MS);
+  lastMs = now;
   for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
-    // 上がるときは速く、下がるときはゆっくり
-    saverLevel[i] += (levels[i] - saverLevel[i]) * (levels[i] > saverLevel[i] ? 0.6f : 0.15f);
-    if (saverLevel[i] < 0.005f) saverLevel[i] = 0.0f;
-    if (saverLevel[i] >= saverPeak[i]) {
-      saverPeak[i] = saverLevel[i];
+    // 上がるときはすぐに追従し、少し保持してから、なめらかに下げる
+    if (levels[i] >= saverPeak[i]) {
+      saverPeak[i] = levels[i];
       saverPeakMs[i] = now;
     } else if (now - saverPeakMs[i] > SAVER_PEAK_HOLD_MS) {
-      saverPeak[i] = max(saverLevel[i], saverPeak[i] - 0.025f);
+      saverPeak[i] = max(levels[i], saverPeak[i] * decay);
     }
-    const int shown = (int)(saverLevel[i] * SAVER_STEPS);
-    const int peak = (int)(saverPeak[i] * SAVER_STEPS);
-    if (shown != saverShown[i] || peak != saverShownPeak[i]) changed = true;
-    saverShown[i] = shown;
-    saverShownPeak[i] = peak;
   }
-  return changed;
-}
-
-// 色相 hue（度）の鮮やかな色。white（0〜255）の分だけ白に寄せる
-static uint16_t saverColor(int hue, int white) {
-  hue %= 360;
-  const int up = (hue % 60) * 255 / 60, down = 255 - up;
-  int r, g, b;
-  switch (hue / 60) {
-    case 0: r = 255; g = up; b = 0; break;
-    case 1: r = down; g = 255; b = 0; break;
-    case 2: r = 0; g = 255; b = up; break;
-    case 3: r = 0; g = down; b = 255; break;
-    case 4: r = up; g = 0; b = 255; break;
-    default: r = 255; g = 0; b = down; break;
+  saverUpdateStars();
+  for (int i = 0; i < saverStarCount; i++) {
+    if (saverStars[i].level != saverStars[i].drawn) return true;
   }
-  r += (255 - r) * white / 255;
-  g += (255 - g) * white / 255;
-  b += (255 - b) * white / 255;
-  return RGB565(r, g, b);
+  return false;
 }
 
-// 弧 ring の長さ step の位置の色相（色の表の番号）。根元から最大の長さまでで1周する
-static int saverHueIndex(int ring, int step) {
-  return (saverBase[ring] + saverHue / (360 / SAVER_HUE_STEPS) + step * SAVER_HUE_STEPS / SAVER_STEPS) % SAVER_HUE_STEPS;
-}
-
-// 縁をなめらかにした丸（中心 cx, cy、半径 r）を、下の色に重ねて描く
-static void saverDot(float cx, float cy, float r, uint16_t color) {
+// 星の画素を消す（黒にする）。画面の外は書かない
+static void saverEraseStar(const SaverStar& s, int cx, int cy) {
   uint16_t* pixels = canvasPixels();
-  const float reach = r + 0.5f;
-  for (int y = (int)(cy - reach); y <= (int)(cy + reach) + 1; y++) {
-    for (int x = (int)(cx - reach); x <= (int)(cx + reach) + 1; x++) {
-      const float cover = reach - sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
-      if (cover <= 0.0f) continue;
-      uint16_t& p = pixels[y * DISPLAY_WIDTH + x];
-      p = __builtin_bswap16(cover >= 1.0f ? color : canvas->alphaBlend((uint8_t)(cover * 255), color, __builtin_bswap16(p)));
-    }
+  const SaverPixel* end = saverStamps + saverStampStart[s.size + 1];
+  for (const SaverPixel* p = saverStamps + saverStampStart[s.size]; p < end; p++) {
+    const int x = cx + p->dx, y = cy + p->dy;
+    if ((unsigned)x >= (unsigned)DISPLAY_WIDTH || (unsigned)y >= (unsigned)DISPLAY_HEIGHT) continue;
+    pixels[y * DISPLAY_WIDTH + x] = 0;
   }
 }
 
-// 文字の表示：弧の内側の「PAUSED」と、下端に重ねる音量・明るさ。
+// 星を描く。下の画素とは、色ごとに明るいほうを残す。画面の外は書かない
+static void saverDrawStar(const SaverStar& s, int cx, int cy) {
+  uint16_t* pixels = canvasPixels();
+  const float light = (float)s.level / (SAVER_LEVELS - 1);
+  // 本体・にじみ・光芒の強さ（0〜256）
+  const int core = (int)(light * 256);
+  const int halo = (int)(constrain((light - SAVER_HALO_FROM) / (1.0f - SAVER_HALO_FROM), 0.0f, 1.0f) * 256);
+  const int spike = (int)(constrain((light - SAVER_SPIKE_FROM) / (1.0f - SAVER_SPIKE_FROM), 0.0f, 1.0f) * 256);
+  const SaverPixel* end = saverStamps + saverStampStart[s.size + 1];
+  for (const SaverPixel* p = saverStamps + saverStampStart[s.size]; p < end; p++) {
+    const int value = min((p->core * core + p->halo * halo + p->spike * spike) >> 8, 255);
+    const uint16_t color = saverColors[s.tint][value >> 2];
+    if (!color) continue;
+    const int x = cx + p->dx, y = cy + p->dy;
+    if ((unsigned)x >= (unsigned)DISPLAY_WIDTH || (unsigned)y >= (unsigned)DISPLAY_HEIGHT) continue;
+    uint16_t& pixel = pixels[y * DISPLAY_WIDTH + x];
+    const uint16_t under = __builtin_bswap16(pixel);  // スプライトの画素はバイト順が逆
+    const uint16_t merged = max(under & 0xF800, color & 0xF800) | max(under & 0x07E0, color & 0x07E0) |
+                            max(under & 0x001F, color & 0x001F);
+    pixel = __builtin_bswap16(merged);
+  }
+}
+
+// 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさ。どちらも星の上に黒い帯を塗ってから描く。
 // 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
 static void drawSaverText(const ScreenData& d) {
-  if (d.saverPaused) {  // 楕円の中心（一番内側の弧の中）に置く。このフォントの大文字は、中心が上端から15px
+  if (d.saverPaused) {  // このフォントの大文字は、中心が上端から15px
     const String text = "PAUSED";
-    popupFont.draw(canvas, text, SAVER_CX - popupFont.width(text) / 2 + d.shiftX, SAVER_CY - 15 + d.shiftY,
-                   SAVER_PAUSED_COLOR);
+    const int w = popupFont.width(text);
+    const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX, y = DISPLAY_HEIGHT / 2 - 15 + d.shiftY;
+    canvas->fillRect(x - 12, y - 6, w + 24, 42, RGB565_BLACK);
+    popupFont.draw(canvas, text, x, y, SAVER_PAUSED_COLOR);
   }
-  if (d.overlay) {  // 弧の下のほうと重なるので、帯を黒く塗ってから描く
+  if (d.overlay) {
     const int stripTop = 6 + d.shiftY + STATUS_Y - 4;
     canvas->fillRect(0, stripTop, DISPLAY_WIDTH, DISPLAY_HEIGHT - stripTop, RGB565_BLACK);
     drawOverlay(d);
   }
 }
 
-// 描いて、パネルへ転送が必要な最初の行を返す（前回と今回の弧の上端の高いほう。偶数）。
-// その行より上は、前回も今回も黒のまま
+// 描いて、パネルへ転送が必要な最初の行を返す（明るさが変わった星の一番上の行。偶数）。
+// 変わった星が無ければ DISPLAY_HEIGHT
 static int drawSaver(const ScreenData& d) {
-  static int lastTop = 0;
-  if (!saverTable) {
+  if (!saverStamps) {
     drawSaverText(d);
     return DISPLAY_HEIGHT;
   }
-  uint16_t* pixels = canvasPixels() + d.shiftY * DISPLAY_WIDTH + d.shiftX;
-  const int degrees = 360 / SAVER_HUE_STEPS;  // 色の表の1つ分の色相
-  // 角度（0〜SAVER_STEPS）に掛けて10ビット右にずらすと、色相の番号の増分になる
-  const uint32_t ramp = SAVER_HUE_STEPS * 1024 / SAVER_STEPS;
   int top = DISPLAY_HEIGHT;
-
-  for (int i = 0; i < SPECTRUM_ARC_BANDS; i++) {
-    const int length = saverShown[i], peak = saverShownPeak[i];
-    const int base = saverHueIndex(i, 0);
-
-    const uint32_t* end = saverTable + saverTableStart[i + 1];
-    for (const uint32_t* p = saverTable + saverTableStart[i]; p < end; p++) {
-      const uint32_t v = *p;
-      const uint32_t step = v >> 21;
-      uint16_t color = 0;
-      if ((int)step < length) {
-        int hue = base + (int)((step * ramp) >> 10);
-        if (hue >= SAVER_HUE_STEPS) hue -= SAVER_HUE_STEPS;
-        color = saverWheel[hue][(v >> 17) & 15];
-      }
-      pixels[v & 0x1FFFF] = color;
-    }
-
-    float x, y;
-    if (length > 0) {  // 両端を丸くする
-      saverPoint(i, 0, x, y);
-      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(base * degrees, 0));
-      saverPoint(i, length, x, y);
-      saverDot(x + d.shiftX, y + d.shiftY, SAVER_RADIUS, saverColor(saverHueIndex(i, length) * degrees, 0));
-    }
-    if (peak > 0) {  // 最高点は、その位置の色を白に寄せた小さな丸
-      saverPoint(i, peak, x, y);
-      saverDot(x + d.shiftX, y + d.shiftY, SAVER_PEAK_RADIUS, saverColor(saverHueIndex(i, peak) * degrees, 160));
-    }
-
-    const int highest = max(length, peak);
-    if (highest > 0) {  // この弧の上端（半周を超えると、頂点が上端）
-      const int apex = (int)((180.0f - SAVER_START_DEG) / SAVER_SWEEP_DEG * SAVER_STEPS);
-      saverPoint(i, min(highest, apex), x, y);
-      top = min(top, (int)(y - SAVER_ERASE_REACH) - 1 + d.shiftY);
-    }
+  for (int i = 0; i < saverStarCount; i++) {
+    const SaverStar& s = saverStars[i];
+    if (s.level == s.drawn) continue;
+    saverEraseStar(s, s.x + d.shiftX, s.y + d.shiftY);
+    const SaverStarSize& size = SAVER_SIZES[s.size];
+    top = min(top, s.y + d.shiftY - max((int)ceilf(size.halo), size.spike));
   }
-
+  // 消した範囲に重なっていた星も戻るように、全部の星を描く
+  for (int i = 0; i < saverStarCount; i++) {
+    SaverStar& s = saverStars[i];
+    saverDrawStar(s, s.x + d.shiftX, s.y + d.shiftY);
+    s.drawn = s.level;
+  }
   drawSaverText(d);
-  const int first = max(0, min(top, lastTop)) & ~1;
-  lastTop = top;
-  return first;
+  return top >= DISPLAY_HEIGHT ? DISPLAY_HEIGHT : max(0, top) & ~1;
 }
 
 // ---------- VUメーター ----------
@@ -1430,7 +1466,7 @@ static void displayTask(void*) {
       }
       first = false;
       const bool saverStarts = d.mode == MODE_SAVER && !d.splash && (shown.mode != MODE_SAVER || shown.splash);
-      if (saverStarts || d.trackSerial != shown.trackSerial) saverPickColors();
+      if (saverStarts || d.trackSerial != shown.trackSerial) saverPickStars();
       shown = d;
       drawScreen(shown);
       displayPanel->draw16bitBeRGBBitmap(0, 0, canvasPixels(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
