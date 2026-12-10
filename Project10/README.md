@@ -4,6 +4,8 @@
 
 ESP32-S3 は A2DP に対応していないため、受信を別のマイコンで行います。
 
+<img src="../_Doc/ESP32_WROOM32/sampleImage/esp32_board.jpg" alt="受信係の ESP32 開発ボード" width="300">
+
 ## 配線
 
 | 受信係（ESP32） | 本体（ESP32-S3） | 信号 |

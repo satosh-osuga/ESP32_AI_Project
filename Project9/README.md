@@ -32,6 +32,8 @@ NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [
 
 スマートフォンの音を、追加した初代 ESP32（受信係、[Project10](../Project10/Project10.ino)）で受けて、本体で再生する。
 
+<img src="../_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" width="480">
+
 | 項目 | 内容 |
 |---|---|
 | 配線（受信係 → 本体） | GPIO26 → GPIO15、GPIO25 → GPIO16、GPIO22 → GPIO44、GND → GND |

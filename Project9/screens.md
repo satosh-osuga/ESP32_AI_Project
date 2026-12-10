@@ -31,6 +31,8 @@
 - 焼き付き対策として、操作（スイッチ、Web）や状態の変化が無いまま30秒（`DISPLAY_DIM_MS`）たつと、明るさを `DISPLAY_DIM_LEVEL`（初期値は4段階目）まで下げる。選んだ段階が4以下のときは減光しない（スペクトラム・メーターは動き続ける）。60秒ごとに表示位置を少し動かす
 - 画面の上下が逆になる場合は、`config.h` の `DISPLAY_ROTATION` を 1 にする（初期値は 3）
 
+<img src="../_Doc/ESP32_WROOM32/sampleImage/screensaver_stars.jpg" alt="星空のスクリーンセーバー" width="480">
+
 ## スクリーンセーバーの自動表示
 
 - 再生中にスイッチ・Web の操作が60秒無いと表示する（[DisplayConfig.txt](settings.md#displayconfigtxt) の `SaverSec` で秒数を変える。0 で自動表示なし。初期値は `config.h` の `DISPLAY_SAVER_MS`）。保存する表示モードは変えない。
