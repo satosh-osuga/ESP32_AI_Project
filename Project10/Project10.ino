@@ -8,6 +8,13 @@
 
 #include <ESP_I2S.h>
 #include <BluetoothA2DPSink.h>
+#include <esp_bt_main.h>
+
+// Classic BT を使う宣言。コア 4.0.0 は、これが無いと起動時に BT 用のメモリを解放し、Bluetooth が起動できない
+// （ESP32-A2DP は旧名のヘッダーを探すため、ここで読み込む）
+#if __has_include("esp32-hal-alloc-bt-classic-mem.h")
+#include "esp32-hal-alloc-bt-classic-mem.h"
+#endif
 
 const char* BT_NAME = "ESP32-Player";  // スマートフォンに表示される名前
 
@@ -52,6 +59,10 @@ void setup() {
   a2dpSink.set_on_audio_state_changed(onAudioState);
   a2dpSink.set_sample_rate_callback(onSampleRate);
   a2dpSink.start(BT_NAME, true);  // 電源を入れ直したときは、前の相手に接続し直す
+  if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
+    Serial.println("Bluetooth start failed");
+    while (true) delay(1000);
+  }
   Serial.printf("Waiting for connection: %s\n", BT_NAME);
 }
 
