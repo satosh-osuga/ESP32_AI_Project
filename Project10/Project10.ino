@@ -7,6 +7,7 @@
 // 音量は、UART で本体とやり取りしてスマートフォンと連動させる（形式は Project9/BtVolume.h）。
 // 本体が Bluetooth 入力モードの間は、ここでは音声を減衰せず、本体だけで音量をかける。
 // 本体とつながっていなければ、これまでどおりここでスマートフォンの音量をかける。
+// 本体から曲送りの指示を受けたら、スマートフォンを前の曲/次の曲にする（AVRCP）。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -114,6 +115,12 @@ void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHea
   if (!strcmp(line, "BT")) {
     playerHeard = true;
     playerMs = millis();
+  } else if (!strcmp(line, "NEXT") || !strcmp(line, "PREV")) {
+    if (!phoneConnected) return;
+    const bool next = line[0] == 'N';
+    Serial.println(next ? "Player: next track" : "Player: previous track");
+    if (next) a2dpSink.next();  // ボタンを押して離すまで、約 0.1 秒かかる
+    else a2dpSink.previous();
   } else if (sscanf(line, "VOL %d%n", &volume, &end) == 1 && end >= 0 && !line[end] && volume >= 0 && volume <= 127) {
     if (!phoneConnected) return;
     Serial.printf("Player volume: %d\n", volume);

@@ -11,10 +11,12 @@
 //                  "VOL v"     スマートフォンで音量が変えられた
 //   本体 → 受信係  "BT"        Bluetooth 入力モード中、1秒ごと
 //                  "VOL v"     本体の音量（スマートフォンを合わせる）
+//                  "PREV" "NEXT"  Bluetooth 入力モード中の前/次フォルダースイッチ（スマートフォンを前の曲/次の曲にする）
 // 接続したときとモードに入ったときは、本体とスマートフォンの小さいほうの音量に合わせる（急に大きな音が出ないように）。
 // 未配線なら何も受信しないので、何もしない。メインループから呼ぶ（Display.h の後に include する）。
 
 #include <driver/gpio.h>
+#include <atomic>
 #include "config.h"
 #include "Player.h"
 #include "Display.h"
@@ -44,6 +46,10 @@ static int btVolLast = 0;                 // 連動している本体の音量�
 static int btVolSent = -1;                // 最後に送った値（0-127）
 static unsigned long btVolSentMs = 0;
 static unsigned long btVolSettleMs = 0;
+static std::atomic<int> btSkipRequest{0};  // 曲送りの依頼（-1: 前の曲、+1: 次の曲、0: なし）
+
+// 曲送りを依頼する。ボタンのタスクから呼べる（Serial1 への送信は、メインループの btVolumePoll が行う）
+void btRequestSkip(int step) { btSkipRequest = step; }
 
 // 音量の変換（本体 0-100、スマートフォン 0-127）。四捨五入なので、本体 → スマートフォン → 本体で値は変わらない
 static int btVolToPhone(int v) { return (v * 127 + 50) / 100; }
@@ -121,6 +127,7 @@ void btVolumePoll() {
   static unsigned long beatMs = 0;
   static bool beating = false;  // "BT" を送っている
   btVolReceive();
+  const int skip = btSkipRequest.exchange(0);  // 送れないときは捨てる（後から曲が飛ばないように）
 
   const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;
   if (!linked) btVolHeard = false;
@@ -128,6 +135,11 @@ void btVolumePoll() {
     btVolSynced = false;
     beating = false;
     return;
+  }
+
+  if (skip && btVolPhone) {
+    Serial1.print(skip > 0 ? "NEXT\n" : "PREV\n");
+    Serial.println(skip > 0 ? "BT: next track" : "BT: previous track");
   }
 
   if (!btVolPhone) {

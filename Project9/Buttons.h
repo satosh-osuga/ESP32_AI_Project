@@ -5,6 +5,7 @@
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止（長押しで Bluetooth 入力の切り替え）・前/次フォルダー・
 // 画面モード（長押しでスリープ）・画面輝度（画面モードとの同時押しで診断画面）
+// Bluetooth 入力モード中の前/次フォルダーは、スマートフォンの前の曲/次の曲になる
 // 自動表示のスクリーンセーバー中は、音量と画面輝度は閉じずに操作でき、ほかのボタンは解除だけを行う
 // （画面モードの長押しスリープと、画面輝度との同時押しは効く）
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
@@ -15,6 +16,7 @@
 #include "config.h"
 #include "Player.h"
 #include "Display.h"
+#include "BtVolume.h"
 
 struct Button {
   uint8_t pin;
@@ -30,7 +32,9 @@ struct Button {
   bool wakeOnly;               // 今の押下はスクリーンセーバーの解除だけ（画面モードで使う）
 };
 
-const unsigned long SW_LONG_PRESS_MS = 700;  // 長押しとみなす時間
+const unsigned long SW_LONG_PRESS_MS = 700;    // 長押しとみなす時間
+const unsigned long SW_BT_LOCK_MS = 3000;      // Bluetooth 入力を切り替えた後、次の切り替えを受け付けない時間
+const unsigned long SW_FOLDER_LOCK_MS = 1000;  // 前/次フォルダーを受け付けた後、次の操作を受け付けない時間（前後で共通）
 
 static Button buttons[] = {
   { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
@@ -74,8 +78,18 @@ static void onButton(uint8_t pin) {
     return;
   }
   if (pin == SW_PREV_FOLDER_PIN || pin == SW_NEXT_FOLDER_PIN) {
-    playerStepFolder(pin == SW_NEXT_FOLDER_PIN ? 1 : -1);
-    Serial.println(pin == SW_NEXT_FOLDER_PIN ? "SW: next folder" : "SW: previous folder");
+    static bool accepted = false;
+    static unsigned long acceptedMs = 0;
+    if (accepted && millis() - acceptedMs < SW_FOLDER_LOCK_MS) return;
+    accepted = true;
+    acceptedMs = millis();
+    const int step = pin == SW_NEXT_FOLDER_PIN ? 1 : -1;
+    if (playerBtMode()) {
+      btRequestSkip(step);  // 送ったときのログは btVolumePoll が出す
+      return;
+    }
+    playerStepFolder(step);
+    Serial.println(step > 0 ? "SW: next folder" : "SW: previous folder");
     return;
   }
   if (pin == SW_PLAY_PIN || pin == SW_ONBOARD_PLAY_PIN) {
@@ -90,6 +104,11 @@ static void onButton(uint8_t pin) {
 // 長押しされたときの処理（再生/一時停止：Bluetooth 入力の切り替え、画面モード切替：スリープ）
 static void onLongPress(uint8_t pin) {
   if (pin == SW_PLAY_PIN) {
+    static bool toggled = false;
+    static unsigned long toggledMs = 0;
+    if (toggled && millis() - toggledMs < SW_BT_LOCK_MS) return;  // longFired 済みなので、離しても短押しにならない
+    toggled = true;
+    toggledMs = millis();
     displayUserActivity();
     playerToggleBt();
     Serial.println(playerBtMode() ? "SW: Bluetooth input on" : "SW: Bluetooth input off");
