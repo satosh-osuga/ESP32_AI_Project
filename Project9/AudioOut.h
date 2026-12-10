@@ -144,30 +144,33 @@ static int32_t audioOutGain() {
   return (vol * vol * 256) / 10000;
 }
 
+// フェードアウト（出力タスクから呼ぶ）：続きの音声を、音量を直線で 0 まで下げながら出す。
+// 出した分は消費するので、再開するとその続きから再生する。out は PCM_OUT_FRAMES フレーム分の作業領域
+static void audioOutFadeOut(int32_t* out) {
+  const uint32_t rate = pcmRate;
+  const uint32_t total = min(audioOutUsed(), (uint32_t)(rate * PCM_FADE_MS / 1000));
+  if (total == 0 || !audioOutStartI2s(rate)) return;
+  const int32_t gain = audioOutGain();
+  uint32_t tail = pcmTail.load();
+  for (uint32_t done = 0; done < total;) {
+    const int n = (int)min(total - done, (uint32_t)PCM_OUT_FRAMES);
+    for (int i = 0; i < n; i++, done++, tail++) {
+      const int32_t* src = pcmRing + (tail & (PCM_RING_FRAMES - 1)) * 2;
+      for (int ch = 0; ch < 2; ch++) {
+        const int64_t v = ((int64_t)src[ch] * gain) >> 8;
+        out[2 * i + ch] = (int32_t)(v * (int64_t)(total - 1 - done) / (int64_t)total);
+      }
+    }
+    i2s.write((const uint8_t*)out, n * 2 * sizeof(int32_t));
+  }
+  pcmTail.store(tail);
+}
+
 // スリープの前の処理（出力タスクから呼ぶ。戻らない）。fading は、直前まで音声を出していたとき true。
 // out は PCM_OUT_FRAMES フレーム分の作業領域
 static void audioOutShutdown(bool fading, int32_t* out) {
   const size_t blockBytes = PCM_OUT_FRAMES * 2 * sizeof(int32_t);
-
-  // フェードアウト：続きの音声を、音量を直線で 0 まで下げながら出す
-  const uint32_t rate = pcmRate;
-  if (fading && audioOutUsed() > 0 && audioOutStartI2s(rate)) {
-    const uint32_t total = min(audioOutUsed(), (uint32_t)(rate * PCM_FADE_MS / 1000));
-    const int32_t gain = audioOutGain();
-    uint32_t tail = pcmTail.load();
-    for (uint32_t done = 0; done < total;) {
-      const int n = (int)min(total - done, (uint32_t)PCM_OUT_FRAMES);
-      for (int i = 0; i < n; i++, done++, tail++) {
-        const int32_t* src = pcmRing + (tail & (PCM_RING_FRAMES - 1)) * 2;
-        for (int ch = 0; ch < 2; ch++) {
-          const int64_t v = ((int64_t)src[ch] * gain) >> 8;
-          out[2 * i + ch] = (int32_t)(v * (int64_t)(total - 1 - done) / (int64_t)total);
-        }
-      }
-      i2s.write((const uint8_t*)out, n * 2 * sizeof(int32_t));
-    }
-    pcmTail.store(tail);
-  }
+  if (fading) audioOutFadeOut(out);
 
   // 停止を依頼されるまで、無音を送り続ける
   memset(out, 0, blockBytes);
@@ -207,8 +210,10 @@ static void audioOutTask(void*) {
     }
     if (pcmMuteRequest) audioOutShutdown(feeding, out);  // スリープの前（戻らない）
     const uint32_t used = audioOutUsed();
-    if (used == 0 || playerPaused) {  // 何も送らなければ、DMAは無音になる
-      if (feeding && used == 0 && !playerPaused) pcmUnderruns = pcmUnderruns + 1;
+    const bool paused = playerPaused;
+    if (used == 0 || paused) {  // 何も送らなければ、DMAは無音になる
+      if (feeding && paused) audioOutFadeOut(out);  // 一時停止は、フェードアウトしてから止める
+      if (feeding && !paused) pcmUnderruns = pcmUnderruns + 1;
       feeding = false;
       waitStart = 0;
       delay(2);
