@@ -14,8 +14,8 @@
 //   本体 → 受信係  "BT"        Bluetooth 入力モード中、1秒ごと
 //                  "VOL v"     本体の音量（スマートフォンを合わせる）
 //                  "PREV" "NEXT"  Bluetooth 入力モード中の前/次フォルダースイッチ（スマートフォンを前の曲/次の曲にする）
-//                  "WAKE"      Bluetooth 入力モードに入ったときと、モード中は1秒ごと（待機中の受信係を起こす。
-//                              取りこぼしても次で起きる）
+//                  "WAKE"      Bluetooth 入力モードに入ったときと、モード中は1秒ごと（受信係から届くまでは
+//                              0.2秒ごと）。待機中の受信係を起こす（取りこぼしても次で起きる）
 //                  "SLEEP"     受信係を待機させる（3回続けて送る）。スリープに入る直前と、モードを抜けたとき（起動時を含む）。
 //                              モード外で "LINK" が届いたら（受信係が起きている）、もう一度送る
 // 待機中の受信係は何も送らず、本体から何か届くたびに起きて "WAKE" を待つので、モード外では "LINK" が届かなければ何も送らない。
@@ -42,6 +42,7 @@ static const uint32_t BT_UART_BAUD = 115200;
 static const uint32_t BT_LINK_TIMEOUT_MS = 3500;  // この時間受信が無ければ、受信係はつながっていない
 static const uint32_t BT_BEAT_MS = 1000;          // "BT" を送る間隔
 static const uint32_t BT_WAKE_MS = 1000;          // "WAKE" を送る間隔（受信係が待つ時間 2.5 秒より短くする）
+static const uint32_t BT_WAKE_FAST_MS = 200;      // 同上。受信係から届くまで（起きるきっかけの1回目は読めないので、すぐに次を送る）
 static const int BT_SLEEP_REPEAT = 3;             // "SLEEP" を続けて送る回数
 static const uint32_t BT_SLEEP_RETRY_MS = 500;    // モード外で "LINK" が届いたときに、"SLEEP" を送り直す最短の間隔
 static const uint32_t BT_VOL_SEND_MS = 100;       // 音量を送る最短の間隔（Web のスライダーなど、続けて変わるとき）
@@ -172,7 +173,7 @@ void btPowerPoll() {
       btVolPhoneValue = -1;
       Serial.println("BT: receiver wake");
     }
-    if (changed || millis() - btWakeMs >= BT_WAKE_MS) btWakeSend();
+    if (changed || millis() - btWakeMs >= (btVolHeard ? BT_WAKE_MS : BT_WAKE_FAST_MS)) btWakeSend();
   } else if (changed || (awake && millis() - sleepMs >= BT_SLEEP_RETRY_MS)) {
     btSleepSend();
     sleepMs = millis();

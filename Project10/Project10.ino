@@ -42,20 +42,25 @@ const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
 
-const int BOOT_RECONNECT_TRIES = 10;              // 起動時に、前回の接続先へ接続を試みる回数
-const uint32_t BOOT_RECONNECT_FIRST_MS = 3000;    // A2DP の準備ができてから、最初に試みるまで
-const uint32_t BOOT_RECONNECT_INTERVAL_MS = 7000; // 失敗（または無応答）から、次に試みるまで
+const int BOOT_RECONNECT_TRIES = 13;              // 起動時に、前回の接続先へ接続を試みる回数
+const uint32_t BOOT_RECONNECT_FIRST_MS = 500;     // A2DP の準備ができてから、最初に試みるまで
+const int BOOT_RECONNECT_QUICK_RETRIES = 3;       // 最初の何回かは、短い間隔で試み直す（最初が早すぎた場合の保険）
+const uint32_t BOOT_RECONNECT_QUICK_MS = 1500;    // 失敗（または無応答）から、次に試みるまで（短い間隔）
+const uint32_t BOOT_RECONNECT_INTERVAL_MS = 7000; // 同上（それ以降）
 
 const uint32_t DISCONNECT_WAIT_MS = 2000;  // 待機に入る前に、スマートフォンの切断を待つ最長の時間
-const uint32_t WAKE_LISTEN_MS = 2500;      // 待機中に起きたら、この時間 "WAKE" を待つ（本体は1秒ごとに送る）
+const uint32_t WAKE_LISTEN_MS = 2500;      // 待機中に起きたら、この時間 "WAKE" を待つ（本体は1秒以内の間隔で送る）
 const uint64_t LINE_LOW_CHECK_US = 1000000; // 受信の線が LOW のままのときに、調べ直す間隔
 const uint32_t STANDBY_MAGIC = 0x534C4550;  // 再起動後に待機することを表す値
 const uint32_t RESUME_MAGIC = 0x504C4159;   // 復帰したら再生を再開することを表す値
 
 const uint32_t RESUME_AVRC_WAIT_MS = 15000; // 接続してから、AVRCP の準備を待つ最長の時間
-const uint32_t RESUME_FIRST_MS = 2000;      // AVRCP の準備ができてから、最初に再生を指示するまで
-const uint32_t RESUME_RETRY_MS = 3000;      // 再生が始まらないときに、指示し直すまで
-const int RESUME_TRIES = 3;                 // 再生を指示する最大の回数
+const uint32_t RESUME_FIRST_MS = 500;       // AVRCP の準備ができてから、最初に再生を指示するまで
+const uint32_t RESUME_RETRY_MS = 1500;      // 再生が始まらないときに、指示し直すまで
+const int RESUME_TRIES = 5;                 // 再生を指示する最大の回数（PLAY は再生中に届いても何も変わらない）
+
+// 起動からの経過 ms を付けて、ログを1行出す（復帰にかかる時間を測るため）
+#define LOGT(fmt, ...) Serial.printf("[%6lu ms] " fmt "\n", (unsigned long)millis(), ##__VA_ARGS__)
 
 static RTC_NOINIT_ATTR uint32_t standbyMagic;  // 再起動をまたいで残る（電源を入れた直後は不定）
 static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。待機に入るときに再生中だった
@@ -105,6 +110,7 @@ class ReconnectingSink : public BluetoothA2DPSink {
         static_cast<esp_a2d_cb_param_t*>(param)->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
       linkEventMs = millis();
       a2dpReady = true;
+      LOGT("A2DP: ready");
     }
   }
 };
@@ -115,7 +121,7 @@ ReconnectingSink a2dpSink(i2s);
 
 // 接続状態が変わったとき
 void onConnectionState(esp_a2d_connection_state_t state, void*) {
-  Serial.printf("Connection: %s\n", a2dpSink.to_str(state));
+  LOGT("Connection: %s", a2dpSink.to_str(state));
   linkEventMs = millis();
   phoneConnected = state == ESP_A2D_CONNECTION_STATE_CONNECTED;
   if (phoneConnected && bootReconnect) {
@@ -139,19 +145,20 @@ void onAudioState(esp_a2d_audio_state_t state, void*) {
   audioStarted = state == ESP_A2D_AUDIO_STATE_STARTED;
   if (state == lastState) return;  // 同じ状態が続けて通知されることがある
   lastState = state;
-  Serial.printf("Audio: %s\n", a2dpSink.to_str(state));
+  LOGT("Audio: %s", a2dpSink.to_str(state));
 }
 
 // AVRCP の準備ができた、または切れたとき
 void onAvrcState(bool connected) {
   avrcReady = connected;
+  LOGT("AVRCP: %s", connected ? "ready" : "disconnected");
   if (!connected) playStatus = -1;
 }
 
 // スマートフォンの再生状態が通知されたとき
 void onPlayStatus(esp_avrc_playback_stat_t status) {
   playStatus = status;
-  Serial.printf("Play status: %d\n", (int)status);  // 0:停止 1:再生中 2:一時停止 3:早送り 4:巻き戻し
+  LOGT("Play status: %d", (int)status);  // 0:停止 1:再生中 2:一時停止 3:早送り 4:巻き戻し
 }
 
 // スマートフォンが再生中か。iOS は一時停止してもしばらく音声のストリームを流したままにするので、
@@ -271,7 +278,7 @@ void standbyUntilWake() {
   gpio_sleep_sel_dis((gpio_num_t)UART_RX_PIN);  // ライトスリープ中も、プルアップを効かせたままにする
   Serial.println("Standby: waiting for player");
   while (!waitForWake(WAKE_LISTEN_MS)) sleepUntilReceive();
-  Serial.println("Standby: wake, restarting");
+  LOGT("Standby: wake, restarting");
   Serial.flush();
   esp_restart();
 }
@@ -350,23 +357,26 @@ void pollBootReconnect() {
   if (!bootReconnect || !a2dpReady) return;
   if (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED) return;
   const uint32_t since = linkEventMs;
-  if (millis() - since < (tries ? BOOT_RECONNECT_INTERVAL_MS : BOOT_RECONNECT_FIRST_MS)) return;
+  const uint32_t waitMs = !tries ? BOOT_RECONNECT_FIRST_MS
+                          : tries <= BOOT_RECONNECT_QUICK_RETRIES ? BOOT_RECONNECT_QUICK_MS
+                                                                  : BOOT_RECONNECT_INTERVAL_MS;
+  if (millis() - since < waitMs) return;
 
   if (tries >= BOOT_RECONNECT_TRIES) {
     bootReconnect = false;
-    Serial.println("Reconnect: gave up");
+    LOGT("Reconnect: gave up");
     return;
   }
   tries++;
   linkEventMs = millis();
-  Serial.printf("Reconnect: try %d/%d\n", tries, BOOT_RECONNECT_TRIES);
-  if (!a2dpSink.requestReconnect()) Serial.println("Reconnect: request failed");
+  LOGT("Reconnect: try %d/%d", tries, BOOT_RECONNECT_TRIES);
+  if (!a2dpSink.requestReconnect()) LOGT("Reconnect: request failed");
 }
 
 // 復帰後の再生の再開を終える（再生が始まったときも、あきらめるときも）
 void endResumePlay(const char* reason) {
   resumePlay = false;
-  Serial.printf("Resume: %s\n", reason);
+  LOGT("Resume: %s", reason);
 }
 
 // 復帰後の再生の再開（待たない）。起動時の再接続でつながった1回だけ行い、
@@ -412,14 +422,14 @@ void pollResumePlay() {
   }
   tries++;
   stepMs = millis();
-  Serial.printf("Resume: play %d/%d\n", tries, RESUME_TRIES);
+  LOGT("Resume: play %d/%d", tries, RESUME_TRIES);
   a2dpSink.play();
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.println();
-  Serial.println("=== Bluetooth A2DP receiver ===");
+  LOGT("=== Bluetooth A2DP receiver ===");
 
   // 本体の指示で再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
   // （本体が Bluetooth 入力モードでなければ、状態を送った返事の "SLEEP" で待機する）
@@ -430,7 +440,7 @@ void setup() {
   // 待機から復帰する再起動でだけ、再開する（待機する起動では、ここまで来ないので resumeMagic は残る）
   resumePlay = swReset && resumeMagic == RESUME_MAGIC;
   resumeMagic = 0;
-  if (resumePlay) Serial.println("Resume: pending");
+  if (resumePlay) LOGT("Resume: pending");
 
   Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
@@ -450,6 +460,7 @@ void setup() {
   a2dpSink.set_avrc_rn_playstatus_callback(onPlayStatus);
   a2dpSink.set_avrc_rn_volumechange(onPhoneVolume);
   a2dpSink.set_avrc_rn_volumechange_completed(onVolumeNotifyRegistered);
+  a2dpSink.set_reconnect_delay(0);  // start() 内の待ち（初期値 1 秒）は不要。接続は pollBootReconnect で要求する
   a2dpSink.start(BT_NAME, true);  // 電源を入れ直したときは、前の相手に接続し直す
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
     Serial.println("Bluetooth start failed");
@@ -458,7 +469,7 @@ void setup() {
   const bool hasLast = a2dpSink.hasLastDevice();
   if (!hasLast) bootReconnect = false;
   Serial.printf("Last device: %s\n", hasLast ? "saved" : "none");
-  Serial.printf("Waiting for connection: %s\n", BT_NAME);
+  LOGT("Waiting for connection: %s", BT_NAME);
 }
 
 void loop() {

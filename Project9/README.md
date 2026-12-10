@@ -49,13 +49,13 @@ NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [
 
 | 項目 | 値 |
 |---|---|
-| 接続を試みる回数 | 最大10回 |
-| 最初の接続 | Bluetooth の準備ができてから3秒後 |
-| 次の接続まで | 失敗（または無応答）から7秒後 |
-| 打ち切り | 10回で打ち切る（合計およそ1〜2分）。その後も、スマートフォン側からは接続できる |
+| 接続を試みる回数 | 最大13回 |
+| 最初の接続 | Bluetooth の準備ができてから0.5秒後 |
+| 次の接続まで | 失敗（または無応答）から、最初の3回は1.5秒後、それ以降は7秒後 |
+| 打ち切り | 13回で打ち切る（合計およそ1〜2分）。その後も、スマートフォン側からは接続できる |
 | 1回の接続のタイムアウト | Bluetooth の内部処理に従う（プログラムでは指定していない） |
 
-値は [Project10.ino](../Project10/Project10.ino) の `BOOT_RECONNECT_TRIES`、`BOOT_RECONNECT_FIRST_MS`、`BOOT_RECONNECT_INTERVAL_MS` で変更する。使用中に通信が途切れた場合の再接続は、ライブラリ（ESP32-A2DP）の処理に従う（最大1000回）。
+値は [Project10.ino](../Project10/Project10.ino) の `BOOT_RECONNECT_TRIES`、`BOOT_RECONNECT_FIRST_MS`、`BOOT_RECONNECT_QUICK_RETRIES`、`BOOT_RECONNECT_QUICK_MS`、`BOOT_RECONNECT_INTERVAL_MS` で変更する。再生の再開は、操作の準備ができてから0.5秒後に指示し、始まらなければ1.5秒間隔で最大5回指示する。使用中に通信が途切れた場合の再接続は、ライブラリ（ESP32-A2DP）の処理に従う（最大1000回）。
 
 ## スイッチと LED の補足
 
