@@ -13,6 +13,7 @@
 #include <HTTPClient.h>
 #include <ESP_I2S.h>
 #include <FFat.h>
+#include <Preferences.h>
 #include <vector>
 #include <esp_heap_caps.h>
 #include <esp_audio_simple_dec.h>  // FLAC・AAC・M4A（libraries/esp_audio_codec）
@@ -130,7 +131,8 @@ void playerGetBtTrack(String& title, String& artist) {
 
 // ========== スリープをまたぐ引き継ぎ ==========
 // 音量・再生モード・再生中の曲・Bluetooth 入力モードは、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
-// 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ
+// 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ。
+// ただし Bluetooth 入力モードだけは NVS（フラッシュ）にも覚えて、電源の入れ直しやリセットの後も引き継ぐ
 struct SleepResume {
   bool valid;
   uint8_t volume;
@@ -140,6 +142,27 @@ struct SleepResume {
 };
 static RTC_DATA_ATTR SleepResume sleepResume;
 static String resumeTrack;  // 復帰後、一覧を読み込んだら再生する曲（起動後は再生タスクだけが書き換える）
+
+// ========== Bluetooth 入力モードの記憶（NVS） ==========
+static const char* const BT_PREF_NAMESPACE = "player";
+static const char* const BT_PREF_KEY = "bt";
+static volatile bool btRemember = false;  // 次の起動で Bluetooth 入力モードにする
+static bool btStored = false;             // NVS に書いてある値
+
+// 覚える内容が変わっていれば、NVS に書く。書き込み中は処理が一時的に止まるので、音が出ていないところ
+// （Bluetooth 入力モードの出入りで音を消した後と、スリープの前）で呼ぶ
+static void playerSaveBtMode() {
+  const bool bt = btRemember;
+  if (bt == btStored) return;
+  Preferences prefs;
+  if (prefs.begin(BT_PREF_NAMESPACE, false) && prefs.putBool(BT_PREF_KEY, bt)) {
+    btStored = bt;
+    Serial.printf("Bluetooth input saved: %d\n", (int)bt);
+  } else {
+    Serial.println("Failed to save the Bluetooth input mode");
+  }
+  prefs.end();
+}
 
 // ========== プレイリストファイル ==========
 // プレイリストの雛形（無いときだけ作成）
@@ -433,7 +456,12 @@ static void playerFadeFlush() {
   audioOutFlush(false, true);
 }
 // Bluetooth 入力モードの切り替え。モード中は、曲やフォルダーの操作を受け付けない
-void playerToggleBt() { reqBt = !reqBt; }
+void playerToggleBt() {
+  reqBt = !reqBt;
+  btRemember = reqBt;
+}
+// 受信係が見つからないので、通常の再生にする。覚えた内容は変えないので、次の起動ではまた Bluetooth 入力モードを試す
+void playerCancelBt() { reqBt = false; }
 bool playerBtMode() { return reqBt; }
 void playerSelectFolder(int index) {
   if (index < 0 || reqBt) return;
@@ -470,16 +498,29 @@ void playerSaveForSleep() {
   sleepResume.bt = reqBt;
   strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
   sleepResume.valid = true;
+  playerSaveBtMode();  // 切り替えた直後のスリープで、まだ書いていない場合
 }
 
-// 起動時に呼ぶ（画面と再生タスクの起動前）：スリープからの復帰なら、保存した内容に戻す
+// 起動時に呼ぶ（画面と再生タスクの起動前）：スリープからの復帰なら、保存した内容に戻す。
+// 電源の入れ直しやリセットなら、Bluetooth 入力モードだけを、覚えた内容に戻す
 void playerRestoreAfterSleep() {
-  if (!sleepResume.valid) return;
+  Preferences prefs;
+  if (prefs.begin(BT_PREF_NAMESPACE, true)) {  // 一度も書いていなければ、開けない
+    btStored = prefs.getBool(BT_PREF_KEY, false);
+    prefs.end();
+  }
+  btRemember = btStored;
+  if (!sleepResume.valid) {
+    reqBt = btStored;
+    if (reqBt) Serial.println("Bluetooth input restored");
+    return;
+  }
   sleepResume.valid = false;
   playerSetVolume(sleepResume.volume);
   playerSetMode(sleepResume.mode);
   resumeTrack = sleepResume.track;  // Bluetooth 入力モードなら、モードを抜けたときに再生する
   reqBt = sleepResume.bt;
+  if (reqBt) btRemember = true;
   Serial.printf("Resumed after sleep: volume %u, mode %u, bt %d, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
                 (int)reqBt, resumeTrack.c_str());
 }

@@ -8,7 +8,10 @@
 // （スリープからの復帰を含む）に受信係を確認できた後で1回、受信係のバージョンと比べて、ファイルのほうが新しい
 // （番号が大きい）ときだけ更新する（本体に残った古いファイルで戻らないように。戻すときは USB で書き込む）。
 // ファイルが複数あれば一番大きい番号を使う。名前の形が違うファイルは無視する。
-// ・Bluetooth 入力モードで起動した場合と、送り始める前にモードに入る操作があった場合は、その起動では更新しない
+// ・Bluetooth 入力モードで起動した場合は、更新の確認（と更新）を終えてから、受信係を使い始める（btFwHoldsBt）。
+//   更新が無くても、失敗しても、そのまま Bluetooth 入力モードになる
+// ・通常のモードで起動して、送り始める前に Bluetooth 入力モードに入る操作があった場合は、その起動では更新しない
+//   （Bluetooth 入力モードで起動して、いったん抜けてから入り直した場合も同じ）
 // ・"FW CHECK" に返事が無ければ（更新に対応していない受信係）、何もしない
 // ・送る前に、ファイルが受信係のファームで、中のバージョンがファイル名と同じことを確かめる
 // ・転送の速度は 460800 bps。失敗した後の再挑戦は 115200 bps
@@ -16,7 +19,7 @@
 //   update.state を消すと、また試す）。ファイルがおかしい場合や、更新後のバージョンが違う場合は、1回でそうする
 // ・結果は /BACKUP/esp32fw/update.log に追記する（大きくなったら update.log.old に移して、書き始める）
 // 更新はメインループで少しずつ進めるので、再生・ボタン・Web は動き続ける。送っている間は、Bluetooth 入力モードに
-// 切り替えられない。スリープする場合は、中止する（次の起動でやり直す。受信係は前のプログラムのまま）。
+// 切り替えられない（モードを抜けることはできる）。スリープする場合は、中止する（次の起動でやり直す。受信係は前のプログラムのまま）。
 // BtVolume.h から include する。
 
 #include <Arduino.h>
@@ -66,6 +69,7 @@ enum BtFwReplyType { BT_FW_NO_REPLY, BT_FW_NONE, BT_FW_NEED, BT_FW_UPDATING, BT_
 
 static BtFwStep btFwStep = BT_FW_OFF;
 static std::atomic<bool> btFwSending{false};  // UART を更新に使っている（BT_FW_BEGIN から BT_FW_VERIFY まで）
+static bool btFwBootBt = false;  // Bluetooth 入力モードで起動して、モードのまま（更新の確認を先に行う）
 static BtFwReplyType btFwReply = BT_FW_NO_REPLY;
 static long btFwReplyValue = 0;
 static char btFwReplyText[64];
@@ -95,6 +99,9 @@ static uint8_t btFwFrame[2 + 4 + BT_FW_BLOCK_SIZE + 4];  // A5 5A、番号、長
 
 // 送っている間は true。ボタンのタスクから呼べる
 bool btFwBusy() { return btFwSending; }
+
+// Bluetooth 入力モードで起動して、更新の確認や更新がまだ終わっていない。メインループから呼ぶ
+static bool btFwHoldsBt() { return btFwBootBt && btFwStep != BT_FW_OFF; }
 
 // ログを1行、シリアルと update.log に出す
 static void btFwLog(const char* format, ...) {
@@ -135,16 +142,6 @@ static String btFwVersionText(int v) {
   return String(text);
 }
 
-// FATFSをマウントした後に呼ぶ。フォルダが無ければ作る
-void btFwInit() {
-  if ((!FFat.exists(BT_FW_PARENT_DIR) && !FFat.mkdir(BT_FW_PARENT_DIR)) ||
-      (!FFat.exists(BT_FW_DIR) && !FFat.mkdir(BT_FW_DIR))) {
-    Serial.println("Failed to create " BT_FW_DIR);
-    return;
-  }
-  btFwStep = BT_FW_WAIT;
-}
-
 // "esp32fw_xxx.bin"（xxx は3桁の数字）ならバージョン、違えば -1
 static int btFwNameVersion(const char* name) {
   if (strlen(name) != 15 || strncasecmp(name, "esp32fw_", 8) || strcasecmp(name + 11, ".bin")) return -1;
@@ -172,6 +169,18 @@ static bool btFwFindFile() {
   dir.close();
   btFwVersion = best;
   return best >= 0;
+}
+
+// FATFSをマウントした後（Bluetooth 入力モードを復元した後）に呼ぶ。フォルダが無ければ作る
+void btFwInit() {
+  if ((!FFat.exists(BT_FW_PARENT_DIR) && !FFat.mkdir(BT_FW_PARENT_DIR)) ||
+      (!FFat.exists(BT_FW_DIR) && !FFat.mkdir(BT_FW_DIR))) {
+    Serial.println("Failed to create " BT_FW_DIR);
+    return;
+  }
+  if (!btFwFindFile()) return;  // 更新するファイルが無ければ、何もしない（Bluetooth 入力モードも待たせない）
+  btFwStep = BT_FW_WAIT;
+  btFwBootBt = playerBtMode();
 }
 
 static int btFwLoadFails() {
@@ -379,7 +388,8 @@ static void btFwDataPoll(BtFwReplyType reply) {
 // 戻り値が true の間は UART を更新に使っているので、ほかのコマンドを送らないこと
 static bool btFwPoll(bool receiverFound, bool btWanted) {
   if (btFwStep == BT_FW_OFF) return false;
-  if (btFwStep < BT_FW_BEGIN && btWanted) {  // 音を優先する
+  if (!btWanted) btFwBootBt = false;  // モードを抜けた（受信係が見つからない場合を含む）
+  if (btFwStep < BT_FW_BEGIN && btWanted && !btFwBootBt) {  // 後からモードに入ったときは、音を優先する
     Serial.println("BT FW: update check skipped (Bluetooth input)");
     btFwFinish();
     return false;

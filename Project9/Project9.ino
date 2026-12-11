@@ -409,7 +409,7 @@ void setup() {
   // スリープから復帰すると時刻は残っているがタイムゾーンは消えているので、NTPを始める前に設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
-  playerRestoreAfterSleep();  // 画面の起動前に戻す（起動直後に音量バーが出ないように）
+  playerRestoreAfterSleep();  // 画面の起動前に戻す（起動直後に音量バーが出ないように）。Bluetooth 入力モードは電源の入れ直しでも戻る
   btVolumeInit();  // 受信係のESP32との通信。Bluetooth 入力モードなら起こすので、初期化に失敗しても通るように最初に行う
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む

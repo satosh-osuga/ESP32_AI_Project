@@ -48,7 +48,10 @@
 //   ・起動してから最長10秒、"PING" を送る。形式の合う行が一度でも届けば「受信係あり」と覚える（電源を切るかスリープするまで）
 //   ・まだ届いていないときに再生/一時停止スイッチを長押しすると、もう一度確認し（最長3秒。起動の確認中なら、その終わりまで）、
 //     届けばモードに入る。届かなければ、画面に "No BT receiver" を出す
-//   ・Bluetooth 入力モードでスリープから復帰して、起動の確認の間に届かなければ、通常のモードに戻して同じ表示をする
+//   ・Bluetooth 入力モードで起動して（スリープからの復帰、または前回のモードを覚えていた電源の入れ直しやリセット）、
+//     起動の確認の間に届かなければ、通常のモードに戻して同じ表示をする。覚えた内容は変えない（次の起動でまた試す）
+// Bluetooth 入力モードで起動して、受信係のファームの置き場にファイルがあれば、受信係を確認した後、先に更新の確認
+// （と更新）を行う。終わるまでは "WAKE" や "BT" を送らず、終わったら結果に関係なく通常の Bluetooth 入力モードの動作をする。
 // スマートフォンの接続待ちの打ち切り：Bluetooth 入力モードで、スマートフォンが接続していない状態（"LINK" の c が 0、
 // または受信係から届かない）が60秒（BT_NO_PHONE_MS）続いたら、モードを抜けて、画面に "No phone connected" を出す。
 // モードに入ってからの接続待ちも、使用中に切断された後も同じ。接続したら、数え直す（接続中の再生停止では抜けない）。
@@ -238,7 +241,7 @@ void btVolumeInit() {
   Serial1.setTxBufferSize(BT_UART_TX_BUFFER);  // 同上
   Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
-  if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで復帰したら、すぐに起こす
+  if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで起動したら、すぐに起こす
 }
 
 // 受信係があるかを確認する（待たない）。btPowerPoll から、受信した後に呼ぶ
@@ -278,8 +281,8 @@ static void btProbePoll() {
   if (booting && now - bootMs >= BT_PROBE_BOOT_MS) {
     booting = false;
     Serial.println("BT: no response from receiver");
-    if (playerBtMode()) {  // Bluetooth 入力モードで復帰したが、受信係が無い
-      playerToggleBt();
+    if (playerBtMode()) {  // Bluetooth 入力モードで起動したが、受信係が無い
+      playerCancelBt();
       missing = true;
     }
   }
@@ -327,10 +330,11 @@ void btPowerPoll() {
   static int lastMode = -1;  // 前回のモード（-1: 起動直後）
   static unsigned long idleMs = 0;
   btVolReceive();
-  // 受信係のファーム更新。送っている間は、ほかのコマンドを送らない
-  if (btFwPoll(btReceiverFound, playerBtMode() || btEnterRequest)) return;
-  btProbePoll();    // モードが変わることがあるので、下の判定より先に行う
-  btNoPhonePoll();  // 同上
+  btProbePoll();  // モードが変わることがあるので、下の判定より先に行う
+  // 受信係のファーム更新。更新が UART を使っている間と、Bluetooth 入力モードで起動して更新の確認が
+  // 終わるまでは、ほかのコマンドを送らない
+  if (btFwPoll(btReceiverFound, playerBtMode() || btEnterRequest) || btFwHoldsBt()) return;
+  btNoPhonePoll();  // モードが変わることがあるので、下の判定より先に行う
   const bool awake = btVolLinkReceived;
   btVolLinkReceived = false;
   // モードを抜けるときは、音を下げ終わってから "IDLE" を送る（先に送ると、スマートフォンが一時停止して音が切れる）
@@ -370,7 +374,7 @@ void btVolumePoll() {
   static unsigned long beatMs = 0;
   static bool beating = false;  // "BT" を送っている
   const int skip = btSkipRequest.exchange(0);  // 送れないときは捨てる（後から曲が飛ばないように）
-  if (btFwBusy()) return;
+  if (btFwBusy() || btFwHoldsBt()) return;
 
   const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;
   if (!linked) {

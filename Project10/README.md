@@ -50,7 +50,7 @@ USB シリアルが CP2102 のボードは、Windows にドライバー（Silico
 2. コンパイルします。`--build-path <出力先>` を付けると、出力先に `Project10.ino.bin` ができます。
 3. `Project10.ino.bin` を `esp32fw_101.bin`（番号は手順1と同じ）という名前にします。`merged.bin` や `bootloader.bin` は使えません。
 4. SFTP（WinSCP）で、本体の `/BACKUP/esp32fw/` にコピーします。
-5. 本体を再起動します（Bluetooth 入力モードではない状態で）。
+5. 本体を再起動します。Bluetooth 入力モードで起動した場合は、更新を終えてから Bluetooth 入力が使えるようになります。
 
 | 項目 | 内容 |
 |---|---|
@@ -58,7 +58,7 @@ USB シリアルが CP2102 のボードは、Windows にドライバー（Silico
 | 複数のファイル | 一番大きい番号を使う |
 | 所要時間 | 約1分（再挑戦は約2分） |
 | 本体の画面 | 更新中は `Updating BT receiver... N%`、終わると `BT receiver updated` または `BT receiver update failed` |
-| 更新中の操作 | 音楽の再生は続けられる。Bluetooth 入力には切り替えられない |
+| 更新中の操作 | 通常の再生では音楽の再生を続けられる。Bluetooth 入力には切り替えられない |
 | 失敗したとき | 受信係は前のプログラムで起動する。本体の `/BACKUP/esp32fw/update.log` に理由を記録する |
 | くり返しの防止 | 同じファイルで3回失敗すると、以後は試さない（ファイルを差し替えるか、`update.state` を削除すると再び試す） |
 
