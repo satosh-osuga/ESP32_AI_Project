@@ -22,6 +22,7 @@
 // 再生中（または、こちらが一時停止させたまま）で待機した場合は、復帰して接続した後、スマートフォンに再生を指示する。
 // 本体から何も届かなければ、待機せずに通常の動作を続ける。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
+// このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -36,6 +37,9 @@
 #if __has_include("esp32-hal-alloc-bt-classic-mem.h")
 #include "esp32-hal-alloc-bt-classic-mem.h"
 #endif
+
+// ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
+#define FW_VERSION 100
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -80,6 +84,15 @@ const int RESUME_TRIES = 5;                 // 再生を指示する最大の回
 
 static RTC_NOINIT_ATTR uint32_t standbyMagic;  // 再起動をまたいで残る（電源を入れた直後は不定）
 static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。復帰したら再生を再開する
+
+// 再起動して、待機する（戻らない）
+void restartToStandby() {
+  standbyMagic = STANDBY_MAGIC;
+  Serial.flush();
+  esp_restart();
+}
+
+#include "FwUpdate.h"
 
 static volatile bool playerAppliesVolume = false;  // 本体が音量をかけている（ここでは減衰しない）
 static volatile bool phoneAbsVolume = false;       // スマートフォンから音量の指定があった（絶対音量に対応）
@@ -352,9 +365,7 @@ void enterStandby() {
     }
     delay(200);  // 切断の通信が終わるのを待つ
   }
-  standbyMagic = STANDBY_MAGIC;
-  Serial.flush();
-  esp_restart();
+  restartToStandby();
 }
 
 // 本体の存在確認に返事をする（先頭の改行は、待機中の線の乱れと区切るため）
@@ -362,10 +373,10 @@ void sendPong() {
   Serial2.print("\nPONG\n");
 }
 
-// 待機中：本体の "WAKE" を timeoutMs まで待つ。受信したら true。"PING" には返事をして、待ち続ける。
-// ほかの行やノイズは無視する
+// 待機中：本体の "WAKE" を timeoutMs まで待つ。受信したら true。"PING" と "FW CHECK" には返事をして、待ち続ける。
+// "FW BEGIN" なら、ファームを更新する（再起動するので、戻らない）。ほかの行やノイズは無視する
 bool waitForWake(uint32_t timeoutMs) {
-  char line[8];
+  char line[FW_LINE_SIZE];
   size_t len = 0;
   bool ponged = false;  // ログは1回だけ出す
   const uint32_t startMs = millis();
@@ -380,6 +391,8 @@ bool waitForWake(uint32_t timeoutMs) {
           if (!ponged) LOGT("Standby: pong");
           ponged = true;
         }
+        if (!strncmp(line, "FW CHECK ", 9)) fwReplyCheck(line + 9);
+        if (!strncmp(line, "FW BEGIN ", 9)) fwRunUpdate(line + 9);
         len = 0;
       } else if (ch != '\r') {
         if (len < sizeof(line) - 1) line[len++] = (char)ch;
@@ -413,13 +426,15 @@ void sleepUntilReceive() {
 }
 
 // 本体が受信係を使わない間の待機。Bluetooth は起動しない。"WAKE" を受信したら再起動する（戻らない）。
-// 送るのは、"PING" への返事だけ
+// 送るのは、"PING" への返事と、ファーム更新の返事だけ
 void standbyUntilWake() {
-  Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
+  Serial2.setRxBufferSize(FW_RX_BUFFER);  // ファーム更新のブロックを受けるため。begin より前に呼ぶ
+  Serial2.begin(FW_BASE_BAUD, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)UART_RX_PIN, GPIO_PULLUP_ONLY);
   gpio_sleep_sel_dis((gpio_num_t)UART_RX_PIN);  // ライトスリープ中も、プルアップを効かせたままにする
   gpio_sleep_sel_dis((gpio_num_t)UART_TX_PIN);  // ライトスリープ中も、送信の線を HIGH のままにする
   Serial.println("Standby: waiting for player");
+  fwConfirmRunning();
   while (!waitForWake(WAKE_LISTEN_MS)) sleepUntilReceive();
   LOGT("Standby: wake, restarting");
   Serial.flush();
@@ -503,6 +518,14 @@ void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHea
   int volume, end = -1;
   if (!strcmp(line, "PING")) {
     sendPong();
+  } else if (!strncmp(line, "FW CHECK ", 9)) {
+    fwReplyCheck(line + 9);
+  } else if (!strncmp(line, "FW BEGIN ", 9)) {
+    // 更新は Bluetooth を止めて行うので、待機に入る。本体が送り直す "FW BEGIN" を、待機中に受ける
+    FwRequest request;
+    if (!fwParseBegin(line + 9, request) || request.version == FW_VERSION) return;
+    LOGT("FW: update requested");
+    enterStandby();
   } else if (!strcmp(line, "SLEEP")) {
     enterStandby();
   } else if (!strcmp(line, "IDLE")) {
@@ -528,7 +551,7 @@ void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHea
 
 // 本体との通信（待たない）
 void pollPlayer() {
-  static char line[24];
+  static char line[FW_LINE_SIZE];
   static size_t len = 0;
   static bool overflow = false;  // 長すぎる行は、改行まで捨てる（本体の起動時のメッセージなど）
   static unsigned long playerMs = 0;
@@ -650,6 +673,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println();
   LOGT("=== Bluetooth A2DP receiver ===");
+  LOGT("Firmware: %d.%02d (%s)", FW_VERSION / 100, FW_VERSION % 100, FW_MARKER);
 
   // 本体の指示などで再起動したときは、待機する。電源を入れたときやリセットしたときは、通常どおり起動する
   // （本体が Bluetooth 入力モードでなければ、状態を送った返事の "IDLE" で、接続前なら待機する）
@@ -689,6 +713,7 @@ void setup() {
     Serial.println("Bluetooth start failed");
     while (true) delay(1000);
   }
+  fwConfirmRunning();
   const bool hasLast = a2dpSink.hasLastDevice();
   if (!hasLast) bootReconnect = false;
   Serial.printf("Last device: %s\n", hasLast ? "saved" : "none");

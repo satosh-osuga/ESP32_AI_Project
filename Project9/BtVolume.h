@@ -18,6 +18,12 @@
 //                              アーティスト名は80バイトまで。不明な項目は空）。本体が "BT" を送っている間、
 //                              変化時と、"BT" が届き始めたときと、5秒ごと
 //                  "PONG"      "PING" への返事（待機中も返す）
+//                  "FW NONE v" "FW NEED v"
+//                              "FW CHECK" への返事。更新なし/更新が必要（v は受信係のファームのバージョン。100 が 1.00）
+//                  "FW UPDATING b"  更新中。このあと通信速度を b にする
+//                  "FW ACK n" "FW NAK n"  次に欲しいブロックの番号 / 壊れていたので n を送り直してほしい
+//                  "FW OK v"   更新に成功した（再起動する）
+//                  "FW FAIL 理由"  更新に失敗した（前のプログラムのまま再起動する）
 //   本体 → 受信係  "PING"      受信係があるかの確認。起動してから最長10秒と、Bluetooth 入力モードに入る前の確認中に、
 //                              0.5秒ごと。待機中の受信係は、返事をして待機を続ける
 //                  "BT"        Bluetooth 入力モード中、1秒ごと
@@ -30,6 +36,10 @@
 //                              （受信係が起きている）、もう一度送る（1回）。受信係は、スマートフォンが接続していれば
 //                              接続を維持し（何度届いても、維持の時間は延びない）、接続していなければ待機する
 //                  "SLEEP"     受信係をすぐに待機させる（3回続けて送る）。本体がスリープに入る直前
+//                  "FW CHECK v"  本体にあるファームのバージョン。起動時、受信係を確認した後で（返事があるまで0.5秒ごと）
+//                  "FW BEGIN size md5 v baud"  更新を始める（返事があるまで0.5秒ごと）
+// 受信係のファーム更新（BtFirmware.h、Project10/FwUpdate.h）："FW UPDATING" の後は、ファームの内容をバイナリのブロックで
+// 送る（1ブロックごとに "FW ACK" を待つ）。更新で UART を使っている間は、上のほかのコマンドは送らない。
 // 待機中の受信係は "PONG" のほかは何も送らず、本体から何か届くたびに起きて "WAKE" を待つので、
 // 受信係の確認が終われば、モード外では "LINK" が届かない限り何も送らない。
 //
@@ -54,6 +64,7 @@
 #include "config.h"
 #include "Player.h"
 #include "Display.h"
+#include "BtFirmware.h"
 
 // 配線（各線に直列 1kΩ、GND は共通）。変える場合は config.h に同じ名前で #define する
 #ifndef BT_UART_RX_PIN
@@ -65,6 +76,7 @@
 
 static const uint32_t BT_UART_BAUD = 115200;
 static const size_t BT_UART_RX_BUFFER = 1024;     // 受信バッファ。メインループが少し止まっても、"META" の行があふれないようにする
+static const size_t BT_UART_TX_BUFFER = 2048;     // 送信バッファ。ファーム更新の1ブロックを、待たずに書けるようにする
 static const size_t BT_LINE_SIZE = 256;           // 受信する1行の最大（一番長いのは "META"）
 static const uint32_t BT_PING_MS = 500;           // "PING" を送る間隔
 static const uint32_t BT_PROBE_BOOT_MS = 10000;   // 起動してから、受信係を確認する時間
@@ -101,6 +113,10 @@ void btRequestSkip(int step) { btSkipRequest = step; }
 // Bluetooth 入力モードの切り替え。ボタンのタスクから呼ぶ。受信係をまだ確認できていなければ、
 // 確認を依頼する（確認とモードの切り替えは、メインループの btProbePoll が行う）
 void btToggleInput() {
+  if (!playerBtMode() && btFwBusy()) {  // 画面には、更新中の表示が出ている
+    Serial.println("SW: Bluetooth input ignored (updating receiver)");
+    return;
+  }
   if (playerBtMode() || btReceiverFound) {
     playerToggleBt();
     Serial.println(playerBtMode() ? "SW: Bluetooth input on" : "SW: Bluetooth input off");
@@ -151,6 +167,10 @@ static bool btMetaLine(const char* text) {
 
 // 受信した1行を処理する
 static void btVolLine(const char* line) {
+  if (!strncmp(line, "FW ", 3)) {  // ファーム更新の返事（待機中も返ってくる）
+    btFwLine(line + 3);
+    return;
+  }
   if (!strcmp(line, "PONG")) {  // 待機中も返ってくるので、つながっている（起きている）とはみなさない
     btReceiverFound = true;
     return;
@@ -214,6 +234,7 @@ static void btCommandRepeat(const char* command) {
 // 復帰した状態（playerRestoreAfterSleep）が決まった後に呼ぶ
 void btVolumeInit() {
   Serial1.setRxBufferSize(BT_UART_RX_BUFFER);  // begin より前に呼ぶ
+  Serial1.setTxBufferSize(BT_UART_TX_BUFFER);  // 同上
   Serial1.begin(BT_UART_BAUD, SERIAL_8N1, BT_UART_RX_PIN, BT_UART_TX_PIN);
   gpio_set_pull_mode((gpio_num_t)BT_UART_RX_PIN, GPIO_PULLUP_ONLY);  // 未配線のときに、ノイズを拾わないようにする
   if (playerBtMode()) btWakeSend();  // Bluetooth 入力モードで復帰したら、すぐに起こす
@@ -305,6 +326,8 @@ void btPowerPoll() {
   static int lastMode = -1;  // 前回のモード（-1: 起動直後）
   static unsigned long idleMs = 0;
   btVolReceive();
+  // 受信係のファーム更新。送っている間は、ほかのコマンドを送らない
+  if (btFwPoll(btReceiverFound, playerBtMode() || btEnterRequest)) return;
   btProbePoll();    // モードが変わることがあるので、下の判定より先に行う
   btNoPhonePoll();  // 同上
   const bool awake = btVolLinkReceived;
@@ -336,6 +359,7 @@ void btPowerPoll() {
 
 // スリープの直前に呼ぶ：受信係を待機させる。この後は何も送らないこと
 void btNotifySleep() {
+  btFwAbortForSleep();  // ファーム更新中なら、中止する
   btCommandRepeat("SLEEP");
   Serial.println("BT: sleep notified");
 }
@@ -345,6 +369,7 @@ void btVolumePoll() {
   static unsigned long beatMs = 0;
   static bool beating = false;  // "BT" を送っている
   const int skip = btSkipRequest.exchange(0);  // 送れないときは捨てる（後から曲が飛ばないように）
+  if (btFwBusy()) return;
 
   const bool linked = btVolHeard && millis() - btVolHeardMs < BT_LINK_TIMEOUT_MS;
   if (!linked) {

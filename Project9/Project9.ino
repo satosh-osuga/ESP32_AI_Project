@@ -413,6 +413,7 @@ void setup() {
   btVolumeInit();  // 受信係のESP32との通信。Bluetooth 入力モードなら起こすので、初期化に失敗しても通るように最初に行う
   bool fsOk = FFat.begin(true);
   if (fsOk) displayLoadConfig();  // DisplayConfig.txt（表示モード・明るさ）は、画面を起動する前に読む
+  if (fsOk) btFwInit();  // 受信係のファーム置き場（/BACKUP/esp32fw）を用意する。更新は、受信係を確認した後で行う
   if (!displayInit()) Serial.println("Display initialization failed");
   if (fsOk) titleFontInit();  // 曲名の日本語フォント（あれば）を、裏で PSRAM に読み込む
   if (!buttonsInit()) Serial.println("Button initialization failed");

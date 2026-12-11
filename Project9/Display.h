@@ -233,6 +233,26 @@ void displayClearBtNotice() {
   displayBtMissing = false;
 }
 
+// 受信係のファーム更新の表示（最終行に重ねる）。メインループから呼ぶ
+const unsigned long DISPLAY_FW_RESULT_MS = 10000;  // 結果を表示する時間
+static volatile int displayFwState = 0;            // 0:なし、1:更新中、2:成功、3:失敗
+static volatile int displayFwPercent = 0;
+static volatile unsigned long displayFwResultMs = 0;
+
+void displayShowFwProgress(int percent) {
+  displayFwPercent = percent;
+  if (displayFwState != 1) {
+    displayFwState = 1;
+    displayUserActivity();
+  }
+}
+
+void displayShowFwResult(bool ok) {
+  displayFwResultMs = millis();
+  displayFwState = ok ? 2 : 3;
+  displayUserActivity();
+}
+
 static volatile bool displaySleepRequested = false;
 static volatile bool displayAsleep = false;
 
@@ -283,8 +303,9 @@ struct ScreenData {
   String title, source, ip, clock;
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
-  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし、5:スマートフォン未接続）
-  int value = 0;    // その値（音量は0-100、明るさは段階1-6）
+  int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし、5:スマートフォン未接続、
+                    // 6:受信機の更新中、7:受信機の更新成功、8:受信機の更新失敗）
+  int value = 0;    // その値（音量は0-100、明るさは段階1-6、更新中は進み具合の%）
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
@@ -529,14 +550,23 @@ static void drawSpectrum(const ScreenData& d) {
   }
 }
 
-// ---------- 最終行の音量・明るさ・BT受信機の確認の表示 ----------
+// ---------- 最終行の音量・明るさ・BT受信機の確認と更新の表示 ----------
 static void drawOverlay(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
   const int barX = left + 100;
   const int barW = right - barX;
-  if (d.overlay >= 3) {
+  if (d.overlay == 6) {
+    statusFont.draw(canvas, "Updating BT receiver... " + String(d.value) + "%", left, top + STATUS_Y, RGB565_YELLOW);
+    const int fwBarX = left + 260;
+    canvas->drawRect(fwBarX, top + STATUS_Y + 1, right - fwBarX, 12, RGB565_DARKGREY);
+    canvas->fillRect(fwBarX + 2, top + STATUS_Y + 3, (right - fwBarX - 4) * d.value / 100, 8, RGB565_CYAN);
+  } else if (d.overlay >= 7) {
+    const bool ok = d.overlay == 7;
+    statusFont.draw(canvas, ok ? "BT receiver updated" : "BT receiver update failed", left, top + STATUS_Y,
+                    ok ? RGB565_GREEN : RGB565_ORANGE);
+  } else if (d.overlay >= 3) {
     const bool checking = d.overlay == 3;
     const char* text = checking ? "Checking BT receiver..." : d.overlay == 5 ? "No phone connected" : "No BT receiver";
     statusFont.draw(canvas, text, left, top + STATUS_Y, checking ? RGB565_YELLOW : RGB565_ORANGE);
@@ -1579,13 +1609,15 @@ static void displayTask(void*) {
       if (overlay && millis() - overlayStartMs >= VOLUME_SHOW_MS) overlay = 0;
       // BT受信機の確認などの表示。出し始めは音量などの表示より優先し、表示中に音量などを変えたら、そちらを出す
       if (displayBtMissing && millis() - displayBtMissingMs >= DISPLAY_BT_MISSING_MS) displayBtMissing = false;
-      const int btNotice = displayBtChecking ? 3 : !displayBtMissing ? 0 : displayBtNoPhone ? 5 : 4;
+      if (displayFwState >= 2 && millis() - displayFwResultMs >= DISPLAY_FW_RESULT_MS) displayFwState = 0;
+      const int fwState = displayFwState;
+      const int btNotice = fwState ? 5 + fwState : displayBtChecking ? 3 : !displayBtMissing ? 0 : displayBtNoPhone ? 5 : 4;
       if (btNotice != lastBtNotice) {
         lastBtNotice = btNotice;
         if (btNotice) overlay = 0;
       }
       d.overlay = overlay ? overlay : btNotice;
-      d.value = overlay == 1 ? volume : overlay == 2 ? level : 0;
+      d.value = overlay == 1 ? volume : overlay == 2 ? level : d.overlay == 6 ? (int)displayFwPercent : 0;
       if (d.overlay || paused != lastPaused || d.source != lastSource) {
         lastPaused = paused;
         lastSource = d.source;

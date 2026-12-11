@@ -28,11 +28,11 @@ I2S は受信係がマスター、本体がスレーブで、形式は 16bit・�
 ライブラリは、リポジトリの `libraries/ESP32-A2DP` を使います。追加のインストールは不要です。
 
 ```
-arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --libraries <リポジトリ>/libraries Project10
-arduino-cli upload --fqbn esp32:esp32:esp32:PartitionScheme=huge_app -p <ポート> Project10
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --libraries <リポジトリ>/libraries Project10
+arduino-cli upload --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs -p <ポート> Project10
 ```
 
-Arduino IDE を使う場合は、ボードに「ESP32 Dev Module」、Partition Scheme に「Huge APP」を選びます。
+Arduino IDE を使う場合は、ボードに「ESP32 Dev Module」、Partition Scheme に「Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)」を選びます。
 
 ### 書き込みの自動化
 
@@ -41,6 +41,28 @@ Arduino IDE を使う場合は、ボードに「ESP32 Dev Module」、Partition 
 EN と GND の間に 1µF の電解コンデンサ（＋を EN、−を GND）を付けると、BOOT ボタンの操作が不要になります。
 
 USB シリアルが CP2102 のボードは、Windows にドライバー（Silicon Labs CP210x）のインストールが必要な場合があります。
+
+## 本体からのファーム更新
+
+一度 USB で書き込めば、以後は本体（Project9）から UART 経由で更新できます。配線の追加は不要です。
+
+1. `Project10.ino` の `FW_VERSION` を新しい番号にします（3桁の数字。`100` が 1.00、`101` が 1.01）。
+2. コンパイルします。`--build-path <出力先>` を付けると、出力先に `Project10.ino.bin` ができます。
+3. `Project10.ino.bin` を `esp32fw_101.bin`（番号は手順1と同じ）という名前にします。`merged.bin` や `bootloader.bin` は使えません。
+4. SFTP（WinSCP）で、本体の `/BACKUP/esp32fw/` にコピーします。
+5. 本体を再起動します（Bluetooth 入力モードではない状態で）。
+
+| 項目 | 内容 |
+|---|---|
+| 更新する条件 | ファイル名の番号が、受信係の番号と違うとき（小さい番号にも戻せる）。同じなら更新しない |
+| 複数のファイル | 一番大きい番号を使う |
+| 所要時間 | 約1分（再挑戦は約2分） |
+| 本体の画面 | 更新中は `Updating BT receiver... N%`、終わると `BT receiver updated` または `BT receiver update failed` |
+| 更新中の操作 | 音楽の再生は続けられる。Bluetooth 入力には切り替えられない |
+| 失敗したとき | 受信係は前のプログラムで起動する。本体の `/BACKUP/esp32fw/update.log` に理由を記録する |
+| くり返しの防止 | 同じファイルで3回失敗すると、以後は試さない（ファイルを差し替えるか、`update.state` を削除すると再び試す） |
+
+更新機能が無い版（バージョン 1.00 より前）のプログラムには、戻せません。
 
 ## 使い方
 
