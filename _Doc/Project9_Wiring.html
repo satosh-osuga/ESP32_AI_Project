@@ -48,6 +48,14 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <li>受信係の EN と GND の間の 1 &#181;F（＋を EN、−を GND）は、BOOT ボタンを押さずに書き込むためのものです。動作には不要です。</li>
 <li>通信の内容は <a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/bluetooth.md">Bluetooth 受信係との接続仕様</a> を参照してください。</li>
 </ul>
+<h3>UART の直列抵抗</h3>
+<p>UART の2本の線は、それぞれ途中に抵抗を1本入れます（直列）。2台は電源が別のため、片方だけ電源が入っているときや、ピンの接続を間違えたとき、線がショートしたときに流れる電流を抑えて、ピンを保護します。</p>
+<table>
+<tr><th>抵抗</th><th>流れる電流（3.3 V のときの目安）</th><th>通信</th><th>保護</th></tr>
+<tr><td>1 k&#937;（推奨）</td><td>約 3 mA</td><td>問題なし</td><td>十分</td></tr>
+<tr><td>470 &#937;</td><td>約 7 mA</td><td>問題なし</td><td>使用可</td></tr>
+<tr><td>なし（直結）</td><td>数十 mA 以上になることがある</td><td>通常は動作する</td><td>なし。ピンが傷むおそれがあるため、短時間の実験にとどめる</td></tr>
+</table>
 <h2>ピン番号の見方</h2>
 <p>図と表の<span class="pin">赤字</span>は、各基板のピン番号です。</p>
 <ul>
