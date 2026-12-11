@@ -22,8 +22,10 @@
 // 途中で電源が切れても、失敗しても、前のプログラムで起動する。新しいプログラムが起動の途中で止まる場合は、
 // 次のリセットで前のプログラムに戻る（ロールバック）。
 // パーティションは、OTA できる構成（PartitionScheme=min_spiffs）が必要。
-// Project10.ino の中（FW_VERSION、LOGT、restartToStandby の定義の後）で読み込む。
+// 更新中は、ボード上の LED を点滅させる（再起動するまで）。
+// Project10.ino の中（FW_VERSION、LED_PIN、LOGT、restartToStandby の定義の後）で読み込む。
 
+#include <Ticker.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
@@ -43,6 +45,7 @@ const size_t FW_RX_BUFFER = 2048;              // 受信バッファ（1ブロ�
 const uint32_t FW_BLOCK_TIMEOUT_MS = 10000;    // この時間、次のブロックを正しく受け取れなければ、失敗
 const uint32_t FW_BYTE_TIMEOUT_MS = 500;       // ブロックの途中で、続きを待つ時間
 const int FW_REPLY_REPEAT = 3;                 // 結果を続けて送る回数
+const uint32_t FW_LED_BLINK_MS = 250;          // 更新中に LED の点灯と消灯を切り替える間隔
 
 // 新しいプログラムが起動できたことを確認するまで、ロールバックの対象にしておく（コアの自動の確定を止める）
 extern "C" bool verifyRollbackLater() { return true; }
@@ -139,6 +142,18 @@ static void fwDrain() {
   }
 }
 
+// 更新中の点滅。受信や書き込みで処理が止まっていても続くように、タイマーで切り替える
+static Ticker fwLedTicker;
+
+static void fwStartBlink() {
+  digitalWrite(LED_PIN, HIGH);
+  fwLedTicker.attach_ms(FW_LED_BLINK_MS, []() {
+    static bool on = true;
+    on = !on;
+    digitalWrite(LED_PIN, on ? HIGH : LOW);
+  });
+}
+
 // 待機中に "FW BEGIN" を受け取った。更新を始めたら、成功でも失敗でも再起動するので、戻らない。
 // 指示の形式が合わないときや、同じバージョンのときは、何もせずに戻る
 void fwRunUpdate(const char* args) {
@@ -149,6 +164,7 @@ void fwRunUpdate(const char* args) {
     return;
   }
   LOGT("FW: update %d -> %d (%lu bytes, %lu bps)", FW_VERSION, r.version, r.size, r.baud);
+  fwStartBlink();
   if (!Update.begin(r.size)) fwFail(Update.errorString());
   if (!Update.setMD5(r.md5)) fwFail("bad MD5");
 
