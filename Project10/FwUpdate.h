@@ -23,7 +23,7 @@
 // 次のリセットで前のプログラムに戻る（ロールバック）。
 // パーティションは、OTA できる構成（PartitionScheme=min_spiffs）が必要。
 // 更新中は、状態表示の LED を点滅させ、起動状態の LED を点灯する（再起動するまで）。
-// Project10.ino の中（FW_VERSION、LED_PIN、POWER_LED_PIN、LOGT、restartToStandby の定義の後）で読み込む。
+// Project10.ino の中（FW_VERSION、LED_PIN、POWER_LED_PIN、ledsBegin、ledSet、LOGT、restartToStandby の定義の後）で読み込む。
 
 #include <Ticker.h>
 #include <Update.h>
@@ -146,11 +146,11 @@ static void fwDrain() {
 static Ticker fwLedTicker;
 
 static void fwStartBlink() {
-  digitalWrite(LED_PIN, HIGH);
+  ledSet(LED_PIN, true);
   fwLedTicker.attach_ms(FW_LED_BLINK_MS, []() {
     static bool on = true;
     on = !on;
-    digitalWrite(LED_PIN, on ? HIGH : LOW);
+    ledSet(LED_PIN, on);
   });
 }
 
@@ -164,7 +164,8 @@ void fwRunUpdate(const char* args) {
     return;
   }
   LOGT("FW: update %d -> %d (%lu bytes, %lu bps)", FW_VERSION, r.version, r.size, r.baud);
-  digitalWrite(POWER_LED_PIN, HIGH);  // 待機中に始まるが、更新中は起きている
+  ledsBegin();
+  ledSet(POWER_LED_PIN, true);  // 待機中に始まるが、更新中は起きている
   fwStartBlink();
   if (!Update.begin(r.size)) fwFail(Update.errorString());
   if (!Update.setMD5(r.md5)) fwFail("bad MD5");

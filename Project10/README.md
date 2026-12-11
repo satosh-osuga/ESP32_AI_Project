@@ -73,7 +73,7 @@ USB シリアルが CP2102 のボードは、Windows にドライバー（Silico
 
 ### LED の表示
 
-受信係の GPIO32 と GPIO33 に LED を接続すると、状態を確認できます（GPIO → 1kΩ → LED のアノード、カソードは GND）。LED が無くても動作します。
+受信係の GPIO32 と GPIO33 に LED を接続すると、状態を確認できます（GPIO → 抵抗 1〜2kΩ → LED のアノード、カソードは GND）。LED が無くても動作します。点灯の明るさは PWM で 25% にしています。変える場合は、`Project10.ino` の `LED_BRIGHTNESS_PERCENT` を修正します。
 
 GPIO32 の LED（起動状態）:
 

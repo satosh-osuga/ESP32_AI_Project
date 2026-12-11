@@ -42,7 +42,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 104
+#define FW_VERSION 105
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -53,8 +53,11 @@ const int I2S_DOUT_PIN = 22;  // → 本体の GPIO44
 const int UART_TX_PIN = 17;  // → 本体の GPIO3
 const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 
-const int LED_PIN = 33;  // 状態表示の外付け LED（GPIO33 → 1kΩ → LED → GND。HIGH で点灯）
+const int LED_PIN = 33;  // 状態表示の外付け LED（GPIO33 → 抵抗 → LED → GND。HIGH で点灯）
 const int POWER_LED_PIN = 32;  // 起動状態の外付け LED（GPIO32。HIGH で点灯）
+const int LED_BRIGHTNESS_PERCENT = 25;  // 点灯の明るさ（PWM のデューティ、%）。2つの LED で共通
+const uint32_t LED_PWM_HZ = 5000;       // ちらつきが見えない周波数
+const uint8_t LED_PWM_BITS = 8;
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
@@ -91,10 +94,22 @@ const int RESUME_TRIES = 5;                 // 再生を指示する最大の回
 static RTC_NOINIT_ATTR uint32_t standbyMagic;  // 再起動をまたいで残る（電源を入れた直後は不定）
 static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。復帰したら再生を再開する
 
+// LED を PWM につなぐ（消灯の状態になる）。起きて動くときだけ呼ぶ。待機中は PWM につながず、普通の出力の LOW に
+// しておく（ライトスリープ中は PWM のクロックが止まるので、確実に消しておくため）
+void ledsBegin() {
+  ledcAttach(LED_PIN, LED_PWM_HZ, LED_PWM_BITS);
+  ledcAttach(POWER_LED_PIN, LED_PWM_HZ, LED_PWM_BITS);
+}
+
+// LED を点灯（LED_BRIGHTNESS_PERCENT の明るさ）または消灯する。ledsBegin の後で使う
+void ledSet(int pin, bool on) {
+  ledcWrite(pin, on ? ((1 << LED_PWM_BITS) - 1) * LED_BRIGHTNESS_PERCENT / 100 : 0);
+}
+
 // 再起動して、待機する（戻らない）
 void restartToStandby() {
   standbyMagic = STANDBY_MAGIC;
-  digitalWrite(POWER_LED_PIN, LOW);
+  ledSet(POWER_LED_PIN, false);
   Serial.flush();
   esp_restart();
 }
@@ -270,7 +285,7 @@ void onConnectionState(esp_a2d_connection_state_t state, void*) {
   LOGT("Connection: %s", a2dpSink.to_str(state));
   linkEventMs = millis();
   phoneConnected = state == ESP_A2D_CONNECTION_STATE_CONNECTED;
-  digitalWrite(LED_PIN, phoneConnected ? HIGH : LOW);
+  ledSet(LED_PIN, phoneConnected);
   if (phoneConnected && bootReconnect) {
     bootReconnect = false;
     Serial.println("Reconnect: finished (connected)");
@@ -695,7 +710,8 @@ void setup() {
   const bool standby = swReset && standbyMagic == STANDBY_MAGIC;
   standbyMagic = 0;
   if (standby) standbyUntilWake();
-  digitalWrite(POWER_LED_PIN, HIGH);  // ここから先は、起きている
+  ledsBegin();
+  ledSet(POWER_LED_PIN, true);  // ここから先は、起きている
   // 待機から復帰する再起動でだけ、再開する（待機する起動では、ここまで来ないので resumeMagic は残る）
   resumePlay = swReset && resumeMagic == RESUME_MAGIC;
   resumeMagic = 0;
