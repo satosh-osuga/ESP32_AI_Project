@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project9 配線図（T-Display-S3 AMOLED、スイッチ、PCM5102A、Bluetooth 受信係）</title>
+<style>
+:root { color-scheme: dark; }
+a { color: #6cb6ff; }
+a:visited { color: #c4a7ff; }
+body { font-family: system-ui, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.7; max-width: 1220px; margin: 0 auto; padding: 16px; background: #000; color: #e6e9ee; }
+h1 { font-size: 1.4rem; border-bottom: 2px solid #2f6feb; padding-bottom: 6px; }
+h2 { font-size: 1.15rem; margin-top: 28px; }
+.note { background: #101a2b; border-left: 4px solid #2f6feb; padding: 8px 14px; }
+.scroll { overflow-x: auto; }
+svg { width: 100%; height: auto; min-width: 800px; }
+svg polyline { fill: none; stroke: #e6e9ee; stroke-width: 2; }
+svg rect.box { fill: #14181e; stroke: #e6e9ee; stroke-width: 2; }
+svg .term { fill: #000; stroke: #e6e9ee; stroke-width: 2; }
+svg .dot { fill: #e6e9ee; }
+svg text { font-size: 15px; fill: #e6e9ee; }
+svg .small { font-size: 13px; fill: #9aa5b4; }
+svg .head { font-size: 17px; font-weight: bold; }
+svg .pin { fill: #ff6b6f; font-weight: bold; font-size: 14px; }
+.pin { color: #ff6b6f; font-weight: bold; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Project9 配線図（T-Display-S3 AMOLED、スイッチ、PCM5102A、Bluetooth 受信係）</h1>
+<p class="note">README の配線表と <code>config.h</code> のピン割り当てに基づく図です。赤字は各基板のピン番号です（見方は下の「ピン番号の見方」）。<a href="#bluetooth">Bluetooth 受信係（ESP32）との接続</a>は、下の図です。</p>
+<div class="scroll"><svg viewBox="0 0 1220 740" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="配線図"><rect x="300" y="100" width="340" height="620" class="box"/><text x="470" y="90" text-anchor="middle" class="head">T-Display-S3 AMOLED V1.0</text><text x="310" y="165" text-anchor="start" class="">GPIO40</text><text x="292" y="180" text-anchor="end" class="pin">右9</text><polyline points="300,160 257,160"/><circle cx="252" cy="160" r="5" class="term"/><circle cx="200" cy="160" r="5" class="term"/><polyline points="205,157 249,142"/><polyline points="195,160 140,160"/><polyline points="140,160 140,172"/><polyline points="126,172 154,172"/><polyline points="131,178 149,178"/><polyline points="136,184 144,184"/><text x="30" y="137" text-anchor="start" class="">SW1 音量下げ</text><text x="310" y="235" text-anchor="start" class="">GPIO41</text><text x="292" y="250" text-anchor="end" class="pin">右8</text><polyline points="300,230 257,230"/><circle cx="252" cy="230" r="5" class="term"/><circle cx="200" cy="230" r="5" class="term"/><polyline points="205,227 249,212"/><polyline points="195,230 140,230"/><polyline points="140,230 140,242"/><polyline points="126,242 154,242"/><polyline points="131,248 149,248"/><polyline points="136,254 144,254"/><text x="30" y="207" text-anchor="start" class="">SW2 音量上げ</text><text x="310" y="305" text-anchor="start" class="">GPIO42</text><text x="292" y="320" text-anchor="end" class="pin">右7</text><polyline points="300,300 257,300"/><circle cx="252" cy="300" r="5" class="term"/><circle cx="200" cy="300" r="5" class="term"/><polyline points="205,297 249,282"/><polyline points="195,300 140,300"/><polyline points="140,300 140,312"/><polyline points="126,312 154,312"/><polyline points="131,318 149,318"/><polyline points="136,324 144,324"/><text x="30" y="277" text-anchor="start" class="">SW3 再生/一時停止（長押しで BT）</text><text x="310" y="375" text-anchor="start" class="">GPIO39</text><text x="292" y="390" text-anchor="end" class="pin">右14</text><polyline points="300,370 257,370"/><circle cx="252" cy="370" r="5" class="term"/><circle cx="200" cy="370" r="5" class="term"/><polyline points="205,367 249,352"/><polyline points="195,370 140,370"/><polyline points="140,370 140,382"/><polyline points="126,382 154,382"/><polyline points="131,388 149,388"/><polyline points="136,394 144,394"/><text x="30" y="347" text-anchor="start" class="">SW4 前のフォルダー</text><text x="310" y="445" text-anchor="start" class="">GPIO1</text><text x="292" y="460" text-anchor="end" class="pin">左2</text><polyline points="300,440 257,440"/><circle cx="252" cy="440" r="5" class="term"/><circle cx="200" cy="440" r="5" class="term"/><polyline points="205,437 249,422"/><polyline points="195,440 140,440"/><polyline points="140,440 140,452"/><polyline points="126,452 154,452"/><polyline points="131,458 149,458"/><polyline points="136,464 144,464"/><text x="30" y="417" text-anchor="start" class="">SW5 次のフォルダー</text><text x="310" y="515" text-anchor="start" class="">GPIO13</text><text x="292" y="530" text-anchor="end" class="pin">左8</text><polyline points="300,510 257,510"/><circle cx="252" cy="510" r="5" class="term"/><circle cx="200" cy="510" r="5" class="term"/><polyline points="205,507 249,492"/><polyline points="195,510 140,510"/><polyline points="140,510 140,522"/><polyline points="126,522 154,522"/><polyline points="131,528 149,528"/><polyline points="136,534 144,534"/><text x="30" y="487" text-anchor="start" class="">SW6 画面モード（長押しでスリープ）</text><text x="310" y="585" text-anchor="start" class="">GPIO14</text><text x="292" y="600" text-anchor="end" class="pin">左9</text><polyline points="300,580 257,580"/><circle cx="252" cy="580" r="5" class="term"/><circle cx="200" cy="580" r="5" class="term"/><polyline points="205,577 249,562"/><polyline points="195,580 140,580"/><polyline points="140,580 140,592"/><polyline points="126,592 154,592"/><polyline points="131,598 149,598"/><polyline points="136,604 144,604"/><text x="30" y="557" text-anchor="start" class="">SW7 画面輝度</text><text x="30" y="100" text-anchor="start" class="head">スイッチ（押すと GND に接続）</text><text x="310" y="670" text-anchor="start" class="small">スイッチは GPIO → SW → GND。</text><text x="310" y="690" text-anchor="start" class="small">内蔵プルアップを使うので外付け抵抗は不要</text><rect x="860" y="100" width="190" height="520" class="box"/><text x="955" y="90" text-anchor="middle" class="head">PCM5102A モジュール</text><text x="870" y="145" text-anchor="start" class="">VIN</text><text x="852" y="132" text-anchor="end" class="pin">左6</text><text x="630" y="145" text-anchor="end" class="">VSYS</text><text x="648" y="132" text-anchor="start" class="pin">左12/13</text><polyline points="640,140 860,140"/><text x="870" y="195" text-anchor="start" class="">XSMT</text><text x="852" y="182" text-anchor="end" class="pin">上3</text><text x="630" y="195" text-anchor="end" class="">3.3V</text><text x="648" y="182" text-anchor="start" class="pin">左1</text><polyline points="640,190 860,190"/><text x="870" y="245" text-anchor="start" class="">BCK</text><text x="852" y="232" text-anchor="end" class="pin">左2</text><text x="630" y="245" text-anchor="end" class="">GPIO10</text><text x="648" y="232" text-anchor="start" class="pin">左5</text><polyline points="640,240 860,240"/><text x="740" y="232" text-anchor="middle" class="small">I2S</text><text x="870" y="295" text-anchor="start" class="">LCK</text><text x="852" y="282" text-anchor="end" class="pin">左4</text><text x="630" y="295" text-anchor="end" class="">GPIO11</text><text x="648" y="282" text-anchor="start" class="pin">左6</text><polyline points="640,290 860,290"/><text x="740" y="282" text-anchor="middle" class="small">I2S</text><text x="870" y="345" text-anchor="start" class="">DIN</text><text x="852" y="332" text-anchor="end" class="pin">左3</text><text x="630" y="345" text-anchor="end" class="">GPIO12</text><text x="648" y="332" text-anchor="start" class="pin">左7</text><polyline points="640,340 860,340"/><text x="740" y="332" text-anchor="middle" class="small">I2S</text><text x="870" y="395" text-anchor="start" class="">GND</text><text x="852" y="382" text-anchor="end" class="pin">左5</text><text x="630" y="395" text-anchor="end" class="">GND</text><text x="648" y="382" text-anchor="start" class="pin">左11</text><polyline points="640,390 860,390"/><text x="870" y="445" text-anchor="start" class="">SCK</text><text x="852" y="432" text-anchor="end" class="pin">左1</text><text x="870" y="495" text-anchor="start" class="">FLT</text><text x="852" y="482" text-anchor="end" class="pin">上1</text><text x="870" y="545" text-anchor="start" class="">DEMP</text><text x="852" y="532" text-anchor="end" class="pin">上2</text><text x="870" y="595" text-anchor="start" class="">FMT</text><text x="852" y="582" text-anchor="end" class="pin">上4</text><polyline points="820,390 820,590"/><polyline points="820,440 860,440"/><circle cx="820" cy="440" r="4" class="dot"/><polyline points="820,490 860,490"/><circle cx="820" cy="490" r="4" class="dot"/><polyline points="820,540 860,540"/><circle cx="820" cy="540" r="4" class="dot"/><polyline points="820,590 860,590"/><circle cx="820" cy="590" r="4" class="dot"/><circle cx="820" cy="390" r="4" class="dot"/><text x="730" y="494" text-anchor="middle" class="small">SCK・FLT・DEMP・FMT</text><text x="730" y="512" text-anchor="middle" class="small">は GND へ接続</text><polyline points="1050,200 1110,200"/><circle cx="1116" cy="200" r="5" class="term"/><text x="1040" y="192" text-anchor="end" class="">L</text><text x="1135" y="205" text-anchor="start" class="">L</text><text x="1058" y="192" text-anchor="start" class="pin">上9</text><polyline points="1050,260 1110,260"/><circle cx="1116" cy="260" r="5" class="term"/><text x="1040" y="252" text-anchor="end" class="">R</text><text x="1135" y="265" text-anchor="start" class="">R</text><text x="1058" y="252" text-anchor="start" class="pin">上7</text><polyline points="1050,320 1110,320"/><circle cx="1116" cy="320" r="5" class="term"/><text x="1040" y="312" text-anchor="end" class="">AGND</text><text x="1135" y="325" text-anchor="start" class="">AGND</text><text x="1058" y="312" text-anchor="start" class="pin">上6</text><text x="1135" y="170" text-anchor="middle" class="head">音声出力</text><text x="985" y="400" text-anchor="middle" class="small">3.5mm ジャックまたは</text><text x="985" y="420" text-anchor="middle" class="small">L・R・AGND の端子</text><text x="985" y="450" text-anchor="middle" class="small">ヘッドホンアンプへ</text></svg></div>
+<h2 id="bluetooth">Bluetooth 受信係（ESP32）との接続</h2>
+<p>スマートフォンの音を Bluetooth で再生する場合に追加します。接続しなくても、ほかの機能はそのまま使えます。</p>
+<div class="scroll"><svg viewBox="0 0 1220 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bluetooth 受信係と本体の配線図"><rect x="230" y="60" width="220" height="400" class="box"/><text x="340" y="45" text-anchor="middle" class="head">受信係（ESP32-WROOM-32）</text><rect x="770" y="60" width="220" height="400" class="box"/><text x="880" y="45" text-anchor="middle" class="head">本体（T-Display-S3 AMOLED）</text><text x="440" y="115" text-anchor="end">G26</text><text x="458" y="102" class="pin">左10</text><polyline points="450,110 770,110"/><text x="780" y="115">GPIO15</text><text x="762" y="102" text-anchor="end" class="pin">左10</text><text x="560" y="98" text-anchor="middle" class="small">I2S BCLK</text><path class="dot" d="M770,110 l-12,-6 v12 z"/><text x="440" y="170" text-anchor="end">G25</text><text x="458" y="157" class="pin">左9</text><polyline points="450,165 770,165"/><text x="780" y="170">GPIO16</text><text x="762" y="157" text-anchor="end" class="pin">左14</text><text x="560" y="153" text-anchor="middle" class="small">I2S LRCK</text><path class="dot" d="M770,165 l-12,-6 v12 z"/><text x="440" y="225" text-anchor="end">G22</text><text x="458" y="212" class="pin">右3</text><polyline points="450,220 770,220"/><text x="780" y="225">GPIO44</text><text x="762" y="212" text-anchor="end" class="pin">右5</text><text x="560" y="208" text-anchor="middle" class="small">I2S DATA</text><path class="dot" d="M770,220 l-12,-6 v12 z"/><text x="440" y="295" text-anchor="end">G17（TX）</text><text x="458" y="282" class="pin">右11</text><polyline points="450,290 770,290"/><text x="780" y="295">GPIO3（RX）</text><text x="762" y="282" text-anchor="end" class="pin">左4</text><text x="560" y="278" text-anchor="middle" class="small">UART</text><path class="dot" d="M770,290 l-12,-6 v12 z"/><rect x="635" y="282" width="46" height="16" class="term"/><text x="658" y="278" text-anchor="middle" class="small">1k&#937;</text><text x="440" y="350" text-anchor="end">G16（RX）</text><text x="458" y="337" class="pin">右12</text><polyline points="450,345 770,345"/><text x="780" y="350">GPIO43（TX）</text><text x="762" y="337" text-anchor="end" class="pin">右6</text><text x="560" y="333" text-anchor="middle" class="small">UART</text><path class="dot" d="M450,345 l12,-6 v12 z"/><rect x="635" y="337" width="46" height="16" class="term"/><text x="658" y="333" text-anchor="middle" class="small">1k&#937;</text><text x="440" y="420" text-anchor="end">GND</text><text x="458" y="407" class="pin">右7</text><polyline points="450,415 770,415"/><text x="780" y="420">GND</text><text x="762" y="407" text-anchor="end" class="pin">右1</text><text x="560" y="403" text-anchor="middle" class="small">共通</text><text x="240" y="115">EN</text><text x="222" y="102" text-anchor="end" class="pin">左2</text><text x="240" y="205">GND</text><text x="222" y="192" text-anchor="end" class="pin">左14</text><polyline points="230,110 150,110 150,146"/><polyline points="130,146 170,146"/><polyline points="130,158 170,158"/><polyline points="150,158 150,200 230,200"/><text x="178" y="140" class="small">+</text><text x="118" y="150" text-anchor="end">1&#181;F</text><text x="118" y="170" text-anchor="end" class="small">電解コンデンサ</text><text x="150" y="235" text-anchor="middle" class="small">書き込みの自動化用</text><text x="340" y="488" text-anchor="middle" class="small">電源は USB から</text><text x="880" y="488" text-anchor="middle" class="small">電源は別の USB（または電池）から</text></svg></div>
+<table>
+<tr><th>受信係</th><th>受信係のピン</th><th>本体</th><th>本体のピン</th><th>備考</th></tr>
+<tr><td>G26</td><td><span class="pin">左10</span></td><td>GPIO15</td><td><span class="pin">左10</span></td><td>I2S ビットクロック（受信係 → 本体）</td></tr>
+<tr><td>G25</td><td><span class="pin">左9</span></td><td>GPIO16</td><td><span class="pin">左14</span></td><td>I2S ワードクロック（受信係 → 本体）</td></tr>
+<tr><td>G22</td><td><span class="pin">右3</span></td><td>GPIO44</td><td><span class="pin">右5</span></td><td>I2S データ（受信係 → 本体）</td></tr>
+<tr><td>G17（TX）</td><td><span class="pin">右11</span></td><td>GPIO3（RX）</td><td><span class="pin">左4</span></td><td>UART（受信係 → 本体）。直列に 1 k&#937;</td></tr>
+<tr><td>G16（RX）</td><td><span class="pin">右12</span></td><td>GPIO43（TX）</td><td><span class="pin">右6</span></td><td>UART（本体 → 受信係）。直列に 1 k&#937;</td></tr>
+<tr><td>GND</td><td><span class="pin">右7</span>など</td><td>GND</td><td><span class="pin">右1</span>など</td><td>共通グラウンド</td></tr>
+</table>
+<ul>
+<li>電源は、それぞれ別に供給します。電源線どうしは接続しません。</li>
+<li>受信係の EN と GND の間の 1 &#181;F（＋を EN、−を GND）は、BOOT ボタンを押さずに書き込むためのものです。動作には不要です。</li>
+<li>通信の内容は <a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/bluetooth.md">Bluetooth 受信係との接続仕様</a> を参照してください。</li>
+</ul>
+<h2>ピン番号の見方</h2>
+<p>図と表の<span class="pin">赤字</span>は、各基板のピン番号です。</p>
+<ul>
+<li><b>T-Display-S3 AMOLED:</b> 部品側（裏面）を、アンテナを上にして見た並びで、片側14ピンです。「左12」は左列の12番、「右9」は右列の9番を示します（<a href="T-DisplayS3-AMOLED_spec.html#pins">ピンヘッダー</a>）。</li>
+<li><b>PCM5102A モジュール:</b> 部品面を上にして、3.5mm ジャックを右にした向きで見ます。「左1～左6」は左側の6本（上から SCK、BCK、DIN、LCK、GND、VIN）です。「上1～上4」は上側の基板の印字（1: FLT、2: DEMP、3: XSMT、4: FMT）、「上5～上9」はその右に続く5本（A3V3、AGND、R、AGND、L）です。「上5～上9」は基板に印字がなく、この資料で付けた番号です。</li>
+<li><b>受信係（ESP32 開発ボード、38ピン）:</b> 部品面を上にして、USB コネクタを下にした向きで見ます。片側19ピンで、「左10」は左列の上から10番を示します。ピン配置はボードによって異なるため、基板の印字（G26 など）も確認してください。</li>
+</ul>
+<h2>PCM5102A モジュールの接続</h2>
+<table>
+<tr><th>モジュール</th><th>モジュールのピン</th><th>本体のピン</th><th>備考</th></tr>
+<tr><td>VIN</td><td><span class="pin">左6</span></td><td>VSYS（<span class="pin">左12または13</span>）</td><td>3.3V ピンに接続すると、電池電圧が 3.75 V 以下で周期的なノイズが出る</td></tr>
+<tr><td>GND</td><td><span class="pin">左5</span></td><td>GND（<span class="pin">左11</span>など）</td><td></td></tr>
+<tr><td>BCK</td><td><span class="pin">左2</span></td><td>GPIO10（<span class="pin">左5</span>）</td><td>I2S ビットクロック</td></tr>
+<tr><td>LCK（LRCK）</td><td><span class="pin">左4</span></td><td>GPIO11（<span class="pin">左6</span>）</td><td>I2S ワードクロック</td></tr>
+<tr><td>DIN</td><td><span class="pin">左3</span></td><td>GPIO12（<span class="pin">左7</span>）</td><td>I2S データ</td></tr>
+<tr><td>SCK</td><td><span class="pin">左1</span></td><td>GND</td><td>SCK を GND にすると、内蔵 PLL がクロックを作る</td></tr>
+<tr><td>FLT、DEMP、FMT</td><td><span class="pin">上1、上2、上4</span></td><td>GND</td><td></td></tr>
+<tr><td>XSMT</td><td><span class="pin">上3</span></td><td>3.3V（<span class="pin">左1</span>）</td><td>ミュート解除</td></tr>
+<tr><td>L、R、AGND</td><td><span class="pin">上9、上7、上6</span></td><td>ヘッドホンアンプまたはスピーカー系へ</td><td><a href="HeadphoneAmp_OPA1612_BUF602.html">ヘッドホンアンプの回路図</a>を参照</td></tr>
+</table>
+<h2>スイッチの接続</h2>
+<table>
+<tr><th>スイッチ</th><th>GPIO</th><th>本体のピン</th></tr>
+<tr><td>SW1 音量下げ</td><td>GPIO40</td><td><span class="pin">右9</span></td></tr>
+<tr><td>SW2 音量上げ</td><td>GPIO41</td><td><span class="pin">右8</span></td></tr>
+<tr><td>SW3 再生/一時停止（長押しで Bluetooth 入力に切り替え）</td><td>GPIO42</td><td><span class="pin">右7</span></td></tr>
+<tr><td>SW4 前のフォルダー</td><td>GPIO39</td><td><span class="pin">右14</span></td></tr>
+<tr><td>SW5 次のフォルダー</td><td>GPIO1</td><td><span class="pin">左2</span></td></tr>
+<tr><td>SW6 画面モード（長押しでスリープ）</td><td>GPIO13</td><td><span class="pin">左8</span></td></tr>
+<tr><td>SW7 画面輝度</td><td>GPIO14</td><td><span class="pin">左9</span></td></tr>
+</table>
+<p>Bluetooth 入力中は、SW4 と SW5 がスマートフォンの前の曲/次の曲になります。</p>
+<p>配線は GPIO → スイッチ → GND です。内蔵プルアップを使い、押すと LOW になります。GPIO13 はスリープからの復帰（RTC 対応のピン）にも使います。</p>
+<h2>VSYS 電圧の測定（バッテリー診断画面）</h2>
+<table>
+<tr><th>接続</th><th>本体のピン</th></tr>
+<tr><td>VSYS → 100 kΩ → GPIO2</td><td>VSYS（<span class="pin">左12または13</span>）、GPIO2（<span class="pin">左3</span>）</td></tr>
+<tr><td>GPIO2 → 100 kΩ → GND</td><td>GND（<span class="pin">左11</span>など）</td></tr>
+<tr><td>GPIO2 → 0.1 μF → GND（推奨）</td><td>値を安定させる</td></tr>
+</table>
+<p>VSYS は USB 給電で約 5V になります。GPIO2 には直接接続せず、必ず分圧してください。</p>
+<h2>基板内蔵の部品（配線不要）</h2>
+<ul>
+<li>GPIO21: 本体のボタン（再生/一時停止）</li>
+<li>GPIO0: BOOT ボタン（書き込みモードに入るときだけ使用）</li>
+<li>GPIO38: 緑色 LED（WiFi 未接続の間は点灯）</li>
+<li>GPIO4: 電池電圧の測定（10 kΩ + 10 kΩ で分圧）</li>
+</ul>
+<p>出典: <a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/README.md">README</a>、<code>Project9/config.example.h</code>、<code>Project9/BtInput.h</code>、<code>Project9/BtVolume.h</code>、<code>Project10/Project10.ino</code></p>
+</body>
+</html>

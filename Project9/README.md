@@ -9,6 +9,7 @@
 | [設定ファイル](settings.md) | NAS と DLNA、DisplayConfig.txt、SFTP（WinSCP）、曲一覧の保存、起動ログ |
 | [タスク構成](tasks.md) | FreeRTOS のタスクと2つのコアの分担 |
 | [Bluetooth 受信係との接続仕様](bluetooth.md) | 配線図、通信コマンド、受信係が無い場合の処理 |
+| [配線図（ピン番号つき）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html) | スイッチ、PCM5102A、Bluetooth 受信係の接続 |
 
 NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [Project6](../Test/README.md) と同じ。
 
