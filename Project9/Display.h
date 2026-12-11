@@ -29,7 +29,7 @@
 #include "NotoSansBold36.h"
 #include "NotoSansMonoSCB27.h"
 
-// 再生中に操作が無い時間がこれを超えたら、スクリーンセーバーを表示する（ミリ秒。0 なら自動では表示しない）。
+// 操作が無い時間がこれを超えたら、スクリーンセーバーを表示する（ミリ秒。0 なら自動では表示しない）。
 // config.h に定義が無いときの値
 #ifndef DISPLAY_SAVER_MS
 #define DISPLAY_SAVER_MS 60000UL
@@ -375,14 +375,14 @@ static String btScreenTitle() {
   return s;
 }
 
-// 自動表示にするかを決める。再生中に操作が無いまま DISPLAY_SAVER_MS たったら表示する。
-// 曲のつなぎ目（接続中・読み込み中）は、表示中ならそのまま続ける
+// 自動表示にするかを決める。操作が無いまま displaySaverMs たったら、再生中・一時停止中・停止中（音が来ていない）の
+// どれでも表示する。曲のつなぎ目（接続中・読み込み中）は、表示中ならそのまま続ける。エラーのときは表示しない
 static bool updateAutoSaver(bool blocked) {
   const unsigned long operationMs = displayOperationMs;  // millis() より先に読む（別のコアで更新されるため）
   const PlayerState state = playerState;
-  const bool playing = state == PLAYER_PLAYING ||
-                       (displayAutoSaver && (state == PLAYER_CONNECTING || state == PLAYER_BUFFERING));
-  displayAutoSaver = displaySaverMs > 0 && !blocked && playing && !playerPaused && displayMode != MODE_SAVER &&
+  const bool between = state == PLAYER_CONNECTING || state == PLAYER_BUFFERING;
+  const bool ready = state != PLAYER_ERROR && (!between || playerPaused || displayAutoSaver);
+  displayAutoSaver = displaySaverMs > 0 && !blocked && ready && displayMode != MODE_SAVER &&
                      millis() - operationMs >= displaySaverMs;
   return displayAutoSaver;
 }
@@ -487,7 +487,9 @@ static void collectScreenData(ScreenData& d) {
     d.source = "Bluetooth";
     d.sourceColor = RGB565_SKYBLUE;
   }
-  if (updateAutoSaver(diagPage != 0 || d.splash)) d.mode = MODE_SAVER;
+  // 通常の再生で、WiFi につながらない・再生できる曲が無いときは、その表示を隠さない
+  const bool sourceError = !playerBtMode() && (net != NET_CONNECTED || playerNasNoSource());
+  if (updateAutoSaver(diagPage != 0 || d.splash || net == NET_FATAL || sourceError)) d.mode = MODE_SAVER;
   d.saverPaused = d.mode == MODE_SAVER && (playerPaused || d.state == PLAYER_IDLE);  // 曲のつなぎ目では出さない
 }
 
