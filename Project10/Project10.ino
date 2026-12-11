@@ -23,7 +23,7 @@
 // 本体から何も届かなければ、待機せずに通常の動作を続ける。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
-// ボード上の LED：点灯はスマートフォンが接続中、点滅はファームウェアの更新中、消灯はそれ以外（接続待ち、待機中）。
+// 状態表示の LED：点灯はスマートフォンが接続中、点滅はファームウェアの更新中、消灯はそれ以外（接続待ち、待機中）。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -40,7 +40,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 102
+#define FW_VERSION 103
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -51,7 +51,7 @@ const int I2S_DOUT_PIN = 22;  // → 本体の GPIO44
 const int UART_TX_PIN = 17;  // → 本体の GPIO3
 const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 
-const int LED_PIN = 2;  // ボード上の LED（HIGH で点灯）
+const int LED_PIN = 33;  // 状態表示の外付け LED（GPIO33 → 1kΩ → LED → GND。HIGH で点灯）
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔

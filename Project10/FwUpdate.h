@@ -22,7 +22,7 @@
 // 途中で電源が切れても、失敗しても、前のプログラムで起動する。新しいプログラムが起動の途中で止まる場合は、
 // 次のリセットで前のプログラムに戻る（ロールバック）。
 // パーティションは、OTA できる構成（PartitionScheme=min_spiffs）が必要。
-// 更新中は、ボード上の LED を点滅させる（再起動するまで）。
+// 更新中は、状態表示の LED を点滅させる（再起動するまで）。
 // Project10.ino の中（FW_VERSION、LED_PIN、LOGT、restartToStandby の定義の後）で読み込む。
 
 #include <Ticker.h>
