@@ -24,6 +24,8 @@
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
 // 状態表示の LED：点灯はスマートフォンが接続中、点滅はファームウェアの更新中、消灯はそれ以外（接続待ち、待機中）。
+// 起動状態の LED：起きている間は点灯、待機中は消灯（待機中に本体からの受信などで短時間起きても、点灯しない）。
+// ファームウェアの更新中は点灯する。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
@@ -40,7 +42,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 103
+#define FW_VERSION 104
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -52,6 +54,7 @@ const int UART_TX_PIN = 17;  // → 本体の GPIO3
 const int UART_RX_PIN = 16;  // ← 本体の GPIO43
 
 const int LED_PIN = 33;  // 状態表示の外付け LED（GPIO33 → 1kΩ → LED → GND。HIGH で点灯）
+const int POWER_LED_PIN = 32;  // 起動状態の外付け LED（GPIO32。HIGH で点灯）
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
@@ -91,6 +94,7 @@ static RTC_NOINIT_ATTR uint32_t resumeMagic;   // 同上。復帰したら再生
 // 再起動して、待機する（戻らない）
 void restartToStandby() {
   standbyMagic = STANDBY_MAGIC;
+  digitalWrite(POWER_LED_PIN, LOW);
   Serial.flush();
   esp_restart();
 }
@@ -438,6 +442,7 @@ void standbyUntilWake() {
   gpio_sleep_sel_dis((gpio_num_t)UART_RX_PIN);  // ライトスリープ中も、プルアップを効かせたままにする
   gpio_sleep_sel_dis((gpio_num_t)UART_TX_PIN);  // ライトスリープ中も、送信の線を HIGH のままにする
   gpio_sleep_sel_dis((gpio_num_t)LED_PIN);      // ライトスリープ中も、LED を消したままにする
+  gpio_sleep_sel_dis((gpio_num_t)POWER_LED_PIN);  // 同上
   Serial.println("Standby: waiting for player");
   fwConfirmRunning();
   while (!waitForWake(WAKE_LISTEN_MS)) sleepUntilReceive();
@@ -677,6 +682,8 @@ void pollResumePlay() {
 void setup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
+  pinMode(POWER_LED_PIN, OUTPUT);
+  digitalWrite(POWER_LED_PIN, LOW);  // 待機するかが決まるまで、消しておく
   Serial.begin(115200);
   Serial.println();
   LOGT("=== Bluetooth A2DP receiver ===");
@@ -688,6 +695,7 @@ void setup() {
   const bool standby = swReset && standbyMagic == STANDBY_MAGIC;
   standbyMagic = 0;
   if (standby) standbyUntilWake();
+  digitalWrite(POWER_LED_PIN, HIGH);  // ここから先は、起きている
   // 待機から復帰する再起動でだけ、再開する（待機する起動では、ここまで来ないので resumeMagic は残る）
   resumePlay = swReset && resumeMagic == RESUME_MAGIC;
   resumeMagic = 0;
