@@ -3,8 +3,11 @@
 #ifndef SLEEP_H
 #define SLEEP_H
 
-// スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押し、または電池の電圧低下で入り、
-// 画面モード切替スイッチを押すと復帰する。
+// スリープ（ESP32のディープスリープ）。画面モード切替スイッチの長押し、電池の電圧低下、または無音が
+// AUTO_SLEEP_MS（3分）続いたときに入り、画面モード切替スイッチを押すと復帰する。
+// 無音には、一時停止、停止、再生できる曲が無い、音が届かない、届く音が無音、音量が最小で出力が 0、がある。
+// どのモード（NAS、DLNA、playlist.txt、Bluetooth 入力）でも同じ。操作や SFTP の要求があれば、数え直す（Activity.h）。
+// 受信係のファーム更新中、診断画面の表示中、起動して最初の曲の一覧を作っている間は、寝ない。
 // 復帰は再起動と同じで、setup() から始まる（音量・再生モード・再生中の曲・Bluetooth 入力モードは Player.h で引き継ぐ）。
 // 受信係のESP32には、スリープに入ることを知らせて、すぐに待機させる（BtVolume.h）。
 // Buttons.h の後に include する。
@@ -14,6 +17,7 @@
 #include <esp_sleep.h>
 #include <driver/rtc_io.h>
 #include "config.h"
+#include "Activity.h"
 #include "Player.h"
 #include "Display.h"
 #include "BtVolume.h"
@@ -43,6 +47,20 @@ static bool batteryNeedsSleep() {
   }
   if (millis() - lowSinceMs < BATTERY_SLEEP_HOLD_MS) return false;
   Serial.printf("Low battery: %d mV\n", mv);
+  return true;
+}
+
+// 無音の状態が AUTO_SLEEP_MS 続いたら true。メインループから呼ぶ
+static bool silenceNeedsSleep() {
+  if (AUTO_SLEEP_MS == 0) return false;
+  // 寝ると困る間は、数え直す（終わってから、あらためて AUTO_SLEEP_MS 待つ）
+  const bool updating = btFwBusy() || btFwHoldsBt();  // 受信係のファーム更新
+  // 起動して最初の一覧を作っている（NAS の列挙は時間がかかることがある）。WiFi につながらない間は数える
+  const bool listing = playerIsStarting() && !playerBtMode() && WiFi.status() == WL_CONNECTED;
+  if (updating || listing || displayDiag) activityNote();  // 診断画面は、見ている間（バッテリー診断は一時停止する）
+  const uint32_t last = activityMs;  // millis() より先に読む（別のタスクが書き換えるため）
+  if (millis() - last < AUTO_SLEEP_MS) return false;
+  Serial.println("Auto sleep: silent");
   return true;
 }
 

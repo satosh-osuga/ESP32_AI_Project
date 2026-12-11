@@ -459,11 +459,12 @@ void setup() {
 // メインループ
 void loop() {
   const bool lowBattery = batteryNeedsSleep();
-  if (buttonSleepRequested || lowBattery) {
+  const bool silent = !fatalError && silenceNeedsSleep();  // エラーの表示中は、自動では寝ない
+  if (buttonSleepRequested || lowBattery || silent) {
     audioOutMute();  // 以降の処理で音が途切れないように、最初に音をフェードアウトする
     displayLowBattery = lowBattery;
     closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
-    bootLogSleep(lowBattery);  // 寝た理由を記録する
+    bootLogSleep(lowBattery ? "LowBattery" : buttonSleepRequested ? "Manual" : "Silence");  // 寝た理由を記録する
     enterSleep();
   }
   updateStatus();

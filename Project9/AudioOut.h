@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <driver/gpio.h>
+#include "Activity.h"
 
 static const uint32_t PCM_RING_FRAMES = 65536;  // 左右1組を1フレームとする（512KB。96kHzで約0.7秒分）。2のべき乗にすること
 static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレーム数（DMAバッファ1個分）
@@ -30,6 +31,7 @@ static const uint32_t PCM_FADE_EMPTY_WAIT_MS = 50;  // フェードアウト中�
 static const uint32_t PCM_FADE_FULL = 1u << 30;     // フェードの位置の最大（等倍）。0 が無音
 static const uint32_t PCM_SWITCH_FADE_WAIT_MS = PCM_PAUSE_FADE_OUT_MS + 200;  // 切り替えのフェードアウトを待つ上限
 static const int32_t PCM_SOUND_LEVEL = 8 << 16;     // 切り替え後は、これを超える音（16bit で ±8）が来てからフェードインする
+static const int32_t PCM_SILENCE_LEVEL = 16 << 16;  // これを超える音（16bit で ±16）が無ければ、無音（自動スリープの判定）
 
 // スリープの前は、音量を下げながら出し終えて（フェードアウト）無音を送り続け、最後にI2Sを止める
 static const uint32_t PCM_FADE_MS = 60;           // 短いフェードアウトの長さ（スリープの前）
@@ -332,6 +334,14 @@ static void audioOutTask(void*) {
     spectrumFeed(wave, count, 2, rate / skip);
 
     const int32_t gain = audioOutGain();
+    // 音を出していれば、自動スリープの時間を数え直す。大きさは音量を適用する前で調べる（小さい音量でも、
+    // 曲が流れていれば寝ない）。ただし、出力が 0 になる音量なら無音
+    for (int i = 0; gain > 0 && i < n * 2; i++) {
+      if (out[i] > PCM_SILENCE_LEVEL || out[i] < -PCM_SILENCE_LEVEL) {
+        activityNote();
+        break;
+      }
+    }
     for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> 8);
     if (stopping || pcmFadePos < PCM_FADE_FULL) {
       for (int i = 0; i < n; i++) {

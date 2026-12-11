@@ -16,6 +16,7 @@
 #include <TFT_eSPI.h>
 #include <time.h>
 #include "config.h"
+#include "Activity.h"
 #include "Player.h"
 #include "Battery.h"
 #include "Spectrum.h"
@@ -157,6 +158,7 @@ static volatile bool displayAutoSaver = false;         // 自動表示中
 
 // ボタンやWebの操作があったときに呼ぶ：自動表示のスクリーンセーバーと、減光を解除する
 void displayUserActivity() {
+  activityNote();  // 自動スリープの時間も数え直す
   displayOperationMs = millis();
   displayAutoSaver = false;
   displayWake();
@@ -166,6 +168,7 @@ bool displaySaverShowing() { return displayAutoSaver; }
 
 // 音量と明るさの操作で呼ぶ：自動表示中はスクリーンセーバーを閉じず、減光だけを解除する
 void displayAdjustActivity() {
+  activityNote();
   if (displayAutoSaver) displayWake();
   else displayUserActivity();
 }

@@ -107,7 +107,7 @@ NASを列挙した結果を FATFS の `/nasPlayList.txt` に保存する。
 2026-12-05 14:02:41  sleep LowBattery    BAT 3.35V
 ```
 
-- `sleep` の行はスリープする直前の時刻と電圧。理由は `Manual`（スイッチの長押し）または `LowBattery`（電圧低下）
+- `sleep` の行はスリープする直前の時刻と電圧。理由は `Manual`（スイッチの長押し）、`LowBattery`（電圧低下）、`Silence`（無音が続いた自動スリープ）
 - `boot` の行の時刻は起動した時刻。NTP で時刻が合うまで最長60秒待ち、合わなければ `----/--/-- --:--:--` と記録する
 - 起動の理由は `PowerOn`（電源投入または RST ボタン。区別できない）、`DeepSleep`（スリープからの復帰）、`Software`、`Panic`、`IntWDT`、`TaskWDT`、`Watchdog`、`Brownout`、`USB`、`JTAG`、`Other`
 - ファイルは自動では削除しない

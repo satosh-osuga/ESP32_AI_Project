@@ -78,9 +78,9 @@ static void bootLogWrite(bool now = false) {
 }
 
 // スリープする前に、寝た理由を記録する。起動の記録がまだなら、先に書く
-static void bootLogSleep(bool lowBattery) {
+static void bootLogSleep(const char* reason) {
   bootLogWrite(true);
-  bootLogAppend(time(nullptr), "sleep", lowBattery ? "LowBattery" : "Manual");
+  bootLogAppend(time(nullptr), "sleep", reason);
 }
 
 #endif  // BOOT_LOG_H
