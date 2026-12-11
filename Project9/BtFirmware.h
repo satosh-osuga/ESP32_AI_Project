@@ -5,8 +5,9 @@
 
 // 受信係のESP32（Project10）のファームを、UART で更新する。通信の形式は Project10/FwUpdate.h と BtVolume.h。
 // FATFS の /BACKUP/esp32fw/ に esp32fw_xxx.bin（xxx はバージョンの3桁の数字。100 が 1.00）を置くと、起動時
-// （スリープからの復帰を含む）に受信係を確認できた後で1回、受信係のバージョンと比べて、違えば更新する
-// （小さい番号にも戻せる）。ファイルが複数あれば一番大きい番号を使う。名前の形が違うファイルは無視する。
+// （スリープからの復帰を含む）に受信係を確認できた後で1回、受信係のバージョンと比べて、ファイルのほうが新しい
+// （番号が大きい）ときだけ更新する（本体に残った古いファイルで戻らないように。戻すときは USB で書き込む）。
+// ファイルが複数あれば一番大きい番号を使う。名前の形が違うファイルは無視する。
 // ・Bluetooth 入力モードで起動した場合と、送り始める前にモードに入る操作があった場合は、その起動では更新しない
 // ・"FW CHECK" に返事が無ければ（更新に対応していない受信係）、何もしない
 // ・送る前に、ファイルが受信係のファームで、中のバージョンがファイル名と同じことを確かめる
@@ -404,6 +405,10 @@ static bool btFwPoll(bool receiverFound, bool btWanted) {
     case BT_FW_CHECK:
       if (reply == BT_FW_NONE) {
         Serial.printf("BT FW: no update (receiver %s)\n", btFwVersionText(btFwReplyValue).c_str());
+        btFwFinish();
+      } else if (reply == BT_FW_NEED && btFwReplyValue > btFwVersion) {
+        Serial.printf("BT FW: no update (the file %s is older than the receiver %s)\n",
+                      btFwVersionText(btFwVersion).c_str(), btFwVersionText(btFwReplyValue).c_str());
         btFwFinish();
       } else if (reply == BT_FW_NEED) {
         btFwOldVersion = btFwReplyValue;
