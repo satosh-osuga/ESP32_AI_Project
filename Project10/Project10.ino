@@ -20,7 +20,9 @@
 // 待機中に本体からの "WAKE"（本体が Bluetooth 入力モードの間）を受信したら、もう一度再起動して通常の動作に戻る
 // （起動時の再接続でスマートフォンにつながる）。
 // 再生中（または、こちらが一時停止させたまま）で待機した場合は、復帰して接続した後、スマートフォンに再生を指示する。
-// 本体から何も届かなければ、待機せずに通常の動作を続ける。
+// 起きている間に、本体からのコマンドが PLAYER_SILENCE_MS（3分）届かなければ、待機する（本体の電源が急に切れた場合など。
+// 起動してから一度も届かない場合も同じ）。本体は、動いていれば約1秒ごとに何か送る（Bluetooth 入力モード中は
+// "WAKE"、モード外では、こちらが送る "LINK" への返事の "IDLE"）。形式の合わない行は数えない。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
 // 状態表示の LED：点灯はスマートフォンが接続中、点滅はファームウェアの更新中、消灯はそれ以外（接続待ち、待機中）。
@@ -42,7 +44,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 105
+#define FW_VERSION 106
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -60,6 +62,7 @@ const uint32_t LED_PWM_HZ = 5000;       // ちらつきが見えない周波数
 const uint8_t LED_PWM_BITS = 8;
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
+const uint32_t PLAYER_SILENCE_MS = 3 * 60 * 1000;  // この時間、本体からコマンドが届かなければ、待機する
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
 
 const size_t META_TITLE_MAX = 120;      // 本体に送る曲名の最大バイト数（本体の BT_TITLE_MAX と合わせる）
@@ -139,6 +142,7 @@ static uint32_t resumeStepMs = 0;
 static int resumeTries = 0;                        // 再生を指示した回数
 static uint32_t resumeFirstMs = RESUME_FIRST_MS;   // 最初に再生を指示するまでの時間
 static bool resumeForce = false;                   // 再生状態の通知が古いかもしれないので、最初の指示は状態を見ずに送る
+static uint32_t playerLineMs = 0;                  // 本体からコマンドが最後に届いた時刻（起動直後は、起動した時刻）
 static bool holding = false;                       // 本体がモードを抜けて、接続を維持している
 static uint32_t holdStartMs = 0;
 static bool holdResume = false;                    // モードに戻ったら、再生を再開する
@@ -540,7 +544,14 @@ void pollHold() {
 
 // 本体から受信した1行を処理する。形式の合わない行は無視する
 void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHeard) {
-  int volume, end = -1;
+  int volume = -1, end = -1;
+  const bool isVolume = sscanf(line, "VOL %d%n", &volume, &end) == 1 && end >= 0 && !line[end] && volume >= 0 && volume <= 127;
+  static const char* const commands[] = { "PING", "SLEEP", "IDLE", "WAKE", "BT", "NEXT", "PREV" };
+  bool known = isVolume || !strncmp(line, "FW CHECK ", 9) || !strncmp(line, "FW BEGIN ", 9);
+  for (const char* command : commands) known = known || !strcmp(line, command);
+  if (!known) return;
+  playerLineMs = millis();
+
   if (!strcmp(line, "PING")) {
     sendPong();
   } else if (!strncmp(line, "FW CHECK ", 9)) {
@@ -567,7 +578,7 @@ void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHea
     Serial.println(next ? "Player: next track" : "Player: previous track");
     if (next) a2dpSink.next();  // ボタンを押して離すまで、約 0.1 秒かかる
     else a2dpSink.previous();
-  } else if (sscanf(line, "VOL %d%n", &volume, &end) == 1 && end >= 0 && !line[end] && volume >= 0 && volume <= 127) {
+  } else if (isVolume) {
     if (!phoneConnected) return;
     Serial.printf("Player volume: %d\n", volume);
     sendVolumeToPhone(volume);
@@ -594,6 +605,11 @@ void pollPlayer() {
       if (len < sizeof(line) - 1) line[len++] = (char)ch;
       else overflow = true;
     }
+  }
+
+  if (millis() - playerLineMs >= PLAYER_SILENCE_MS) {  // 受信した分を読んだ後で調べる
+    LOGT("Player: silent, standby");
+    enterStandby();
   }
 
   if (playerHeard && millis() - playerMs >= PLAYER_TIMEOUT_MS) playerHeard = false;
@@ -749,6 +765,7 @@ void setup() {
   if (!hasLast) bootReconnect = false;
   Serial.printf("Last device: %s\n", hasLast ? "saved" : "none");
   LOGT("Waiting for connection: %s", BT_NAME);
+  playerLineMs = millis();
 }
 
 void loop() {
