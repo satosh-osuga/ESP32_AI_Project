@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="860" viewBox="0 0 760 860" role="img" aria-label="本体からのファーム更新のフローチャート">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;text-anchor:middle}
+.name{font-size:19px;font-weight:bold}
+.small{fill:#9aa5b4;font-size:14px}
+.label{font-size:15px}
+.l{text-anchor:start}
+.r{text-anchor:end}
+.frame{fill:none;stroke:#9aa5b4;stroke-dasharray:6 5}
+.main{fill:#14181e;stroke:#ff5a5f;stroke-width:2.5}
+.part{fill:#14181e;stroke:#9aa5b4;stroke-width:1.5}
+.line{stroke:#9aa5b4;stroke-width:2;fill:none}
+</style>
+<rect x="0" y="0" width="760" height="860" fill="#000"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<text class="small" x="120" y="26">通常の流れ</text>
+<text class="small" x="390" y="26">更新ファイルがある場合</text>
+<text class="small" x="645" y="26">失敗した場合</text>
+<line class="frame" x1="250" y1="14" x2="250" y2="846" opacity="0.45"/>
+<line class="frame" x1="534" y1="14" x2="534" y2="846" opacity="0.45"/>
+<rect class="main" x="20" y="45" width="200" height="52" rx="10"/>
+<text class="name" x="120" y="78">本体の起動</text>
+<polyline class="line" points="120,97 120,123" marker-end="url(#a)"/>
+<path class="part" d="M120 125L220 175L120 225L20 175z"/>
+<text x="120" y="170">更新ファイルが</text>
+<text x="120" y="190">ある？</text>
+<polyline points="120,225 120,783" stroke="#ff5a5f" stroke-width="3.5" fill="none"/>
+<path d="M112 772L120 785L128 772z" fill="#ff5a5f"/>
+<text class="label r" x="110" y="252">なし</text>
+<rect class="main" x="20" y="785" width="200" height="60" rx="10"/>
+<text class="name" x="120" y="812">通常の動作</text>
+<text class="small" x="120" y="834">再生、Bluetooth 入力</text>
+<polyline class="line" points="220,175 278,175" marker-end="url(#a)"/>
+<text class="label" x="234" y="165">あり</text>
+<rect class="part" x="280" y="145" width="220" height="60" rx="10"/>
+<text class="name" x="390" y="172">バージョンの確認</text>
+<text class="small" x="390" y="194">受信係に番号を聞く</text>
+<polyline class="line" points="390,205 390,228" marker-end="url(#a)"/>
+<path class="part" d="M390 230L515 285L390 340L265 285z"/>
+<text x="390" y="280">ファイルが新しく、</text>
+<text x="390" y="300">失敗は3回未満？</text>
+<polyline class="line" points="265,285 124,285" marker-end="url(#a)"/>
+<text class="label" x="190" y="275">いいえ</text>
+<polyline class="line" points="390,340 390,373" marker-end="url(#a)"/>
+<text class="label l" x="400" y="362">はい</text>
+<rect class="part" x="280" y="375" width="220" height="56" rx="10"/>
+<text class="name" x="390" y="410">ファイルの検査</text>
+<polyline class="line" points="390,431 390,463" marker-end="url(#a)"/>
+<rect class="part" x="280" y="465" width="220" height="60" rx="10"/>
+<text class="name" x="390" y="492">転送と書き込み</text>
+<text class="small" x="390" y="514">UART で受信係へ送る</text>
+<polyline class="line" points="390,525 390,563" marker-end="url(#a)"/>
+<text class="label l" x="400" y="549">受信係が再起動</text>
+<path class="part" d="M390 565L505 620L390 675L275 620z"/>
+<text x="390" y="615">新しいバージョンで</text>
+<text x="390" y="635">起動した？</text>
+<polyline class="line" points="390,675 390,710" marker-end="url(#a)"/>
+<text class="label l" x="400" y="698">はい</text>
+<rect class="part" x="280" y="712" width="220" height="56" rx="10"/>
+<text class="name" x="390" y="737">更新完了</text>
+<text class="small" x="390" y="759">画面に表示、ログに記録</text>
+<polyline class="line" points="280,740 124,740" marker-end="url(#a)"/>
+<polyline class="line" points="500,403 645,403 645,463" marker-end="url(#a)"/>
+<text class="label" x="590" y="393">不正なファイル</text>
+<polyline class="line" points="500,485 553,485" marker-end="url(#a)"/>
+<text class="label" x="519" y="475">失敗</text>
+<polyline class="line" points="505,620 520,620 520,510 553,510" marker-end="url(#a)"/>
+<text class="label" x="508" y="646">いいえ</text>
+<rect class="part" x="555" y="465" width="185" height="60" rx="10"/>
+<text class="name" x="647" y="492">更新の中止</text>
+<text class="small" x="647" y="514">前のプログラムで動作</text>
+<polyline class="line" points="645,525 645,563" marker-end="url(#a)"/>
+<rect class="part" x="555" y="565" width="185" height="60" rx="10"/>
+<text class="name" x="647" y="592">失敗の記録</text>
+<text class="small" x="647" y="614">画面に表示、ログに記録</text>
+<polyline class="line" points="645,625 645,663" marker-end="url(#a)"/>
+<rect class="part" x="555" y="665" width="185" height="84" rx="10"/>
+
+<text class="label" x="647" y="694">3回未満：</text>
+<text class="label" x="647" y="713">次の起動で再試行</text>
+<text class="label" x="647" y="737">3回：以後は試さない</text>
+<polyline class="line" points="645,749 645,815 222,815" marker-end="url(#a)"/>
+</svg>
