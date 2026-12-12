@@ -119,39 +119,20 @@ USB シリアルが CP2102 のボードは、Windows にドライバー（Silico
 
 受信係の bin ファイルは、本体の **`/BACKUP/esp32fw/`** に置きます。フォルダーは、本体の起動時に自動で作られます。
 
-```
-/
-├─ BACKUP/
-│   └─ esp32fw/              ★ bin ファイルの格納場所
-│       ├─ esp32fw_108.bin   ★ 受信係のプログラム（108 = バージョン 1.08）
-│       ├─ update.log
-│       ├─ update.log.old
-│       └─ update.state
-├─ Log/
-│   └─ boot.log
-├─ DisplayConfig.txt
-├─ index.html
-├─ ipconfig.txt
-├─ nas.txt
-├─ nasPlayList.txt
-├─ playlist.txt
-└─ NotoSansJP24.vlw
-```
-
-| ファイル | 内容 | 用意する方法 |
-|---|---|---|
-| **`/BACKUP/esp32fw/esp32fw_xxx.bin`** | 受信係のプログラム（xxx は3桁のバージョン番号） | **SFTP でコピーする** |
-| `/BACKUP/esp32fw/update.log` | ファーム更新の結果と、失敗の理由 | 自動で作成 |
-| `/BACKUP/esp32fw/update.log.old` | 古いログ（`update.log` が 8KB を超えると移す） | 自動で作成 |
-| `/BACKUP/esp32fw/update.state` | ファーム更新に失敗した回数（更新に成功すると消える） | 自動で作成 |
-| `/Log/boot.log` | 起動とスリープの記録 | 自動で作成 |
-| `/DisplayConfig.txt` | 表示モード、明るさ | 自動で作成 |
-| `/index.html` | Web 画面 | 自動で作成 |
-| `/ipconfig.txt` | IP アドレス、SFTP のユーザー名とパスワード | 自動で作成 |
-| `/nas.txt` | NAS と DLNA の接続先 | 自動で作成 |
-| `/nasPlayList.txt` | NAS の曲の一覧 | 自動で作成 |
-| `/playlist.txt` | URL のプレイリスト | 自動で作成 |
-| `/NotoSansJP24.vlw` | 曲名の日本語フォント | SFTP でコピーする（任意） |
+| フォルダー | ファイル | 内容 | 用意する方法 | 備考 |
+|---|---|---|---|---|
+| **`/BACKUP/esp32fw/`** | **`esp32fw_xxx.bin`** | 受信係のプログラム | **SFTP でコピーする** | **最大 約 1.9 MB（1,966,080 バイト）**。受信係のプログラム領域1つ分の大きさで、超えるファイルは更新に使わない。xxx は3桁のバージョン番号（`108` が 1.08） |
+| `/BACKUP/esp32fw/` | `update.log` | ファーム更新の結果と、失敗の理由 | 自動で作成 | — |
+| `/BACKUP/esp32fw/` | `update.log.old` | 古いログ | 自動で作成 | `update.log` が 8 KB を超えると、ここに移す |
+| `/BACKUP/esp32fw/` | `update.state` | ファーム更新に失敗した回数 | 自動で作成 | 更新に成功すると消える |
+| `/Log/` | `boot.log` | 起動とスリープの記録 | 自動で作成 | — |
+| `/` | `DisplayConfig.txt` | 表示モード、明るさ | 自動で作成 | — |
+| `/` | `index.html` | Web 画面 | 自動で作成 | — |
+| `/` | `ipconfig.txt` | IP アドレス、SFTP のユーザー名とパスワード | 自動で作成 | — |
+| `/` | `nas.txt` | NAS と DLNA の接続先 | 自動で作成 | — |
+| `/` | `nasPlayList.txt` | NAS の曲の一覧 | 自動で作成 | — |
+| `/` | `playlist.txt` | URL のプレイリスト | 自動で作成 | — |
+| `/` | `NotoSansJP24.vlw` | 曲名の日本語フォント | SFTP でコピーする | 任意。約 3.9 MB |
 
 設定ファイルの書き方と SFTP の接続方法は、[Project9 の設定ファイル](../Project9/settings.md)を参照してください。
 
