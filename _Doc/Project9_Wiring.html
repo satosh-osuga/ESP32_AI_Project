@@ -47,7 +47,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <li>電源は、それぞれ別に供給します。電源線どうしは接続しません。</li>
 <li>受信係の EN と GND の間の 1 &#181;F（＋を EN、−を GND）は、BOOT ボタンを押さずに書き込むためのものです。動作には不要です。</li>
 <li>起動状態の LED（任意）: 受信係の G32（<span class="pin">左7</span>）→ 1&#65374;2 k&#937; → LED のアノード、カソードは GND。起動中は点灯、待機（スリープ）中は消灯です。</li>
-<li>状態表示の LED（任意）: 受信係の G33（<span class="pin">左8</span>）→ 1&#65374;2 k&#937; → LED のアノード、カソードは GND。点灯はスマートフォンと接続中、点滅はファームウェアの更新中です。2つの LED の明るさは、プログラム（PWM）で 25% にしています。</li>
+<li>状態表示の LED（任意）: 受信係の G33（<span class="pin">左8</span>）→ 1&#65374;2 k&#937; → LED のアノード、カソードは GND。ゆっくり点いて消えるのはスマートフォンと接続中、点滅はファームウェアの更新中です。2つの LED の明るさは、プログラム（PWM）で 25% にしています。</li>
 <li>通信の内容は <a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/bluetooth.md">Bluetooth 受信係との接続仕様</a> を参照してください。</li>
 </ul>
 <h3>UART の直列抵抗</h3>

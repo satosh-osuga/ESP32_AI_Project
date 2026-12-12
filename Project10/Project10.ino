@@ -25,13 +25,15 @@
 // "WAKE"、モード外では、こちらが送る "LINK" への返事の "IDLE"）。形式の合わない行は数えない。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
-// 状態表示の LED：点灯はスマートフォンが接続中、点滅はファームウェアの更新中、消灯はそれ以外（接続待ち、待機中）。
+// 状態表示の LED：ゆっくり明るくなって消える（くり返し）のはスマートフォンが接続中、点滅はファームウェアの更新中、
+// 消灯はそれ以外（接続待ち、待機中）。
 // 起動状態の LED：起きている間は点灯、待機中は消灯（待機中に本体からの受信などで短時間起きても、点灯しない）。
 // ファームウェアの更新中は点灯する。
 // ライブラリ：ESP32-A2DP（libraries/ESP32-A2DP）。I2S はボードパッケージの ESP_I2S を使う。
 
 #include <ESP_I2S.h>
 #include <BluetoothA2DPSink.h>
+#include <Ticker.h>
 #include <driver/gpio.h>
 #include <esp_bt_main.h>
 #include <esp_sleep.h>
@@ -44,7 +46,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 106
+#define FW_VERSION 107
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -59,7 +61,11 @@ const int LED_PIN = 33;  // 状態表示の外付け LED（GPIO33 → 抵抗 →
 const int POWER_LED_PIN = 32;  // 起動状態の外付け LED（GPIO32。HIGH で点灯）
 const int LED_BRIGHTNESS_PERCENT = 25;  // 点灯の明るさ（PWM のデューティ、%）。2つの LED で共通
 const uint32_t LED_PWM_HZ = 5000;       // ちらつきが見えない周波数
-const uint8_t LED_PWM_BITS = 8;
+const uint8_t LED_PWM_BITS = 12;        // 暗いところの変化も滑らかに見える分解能
+const uint32_t LED_DUTY_ON = ((1 << LED_PWM_BITS) - 1) * LED_BRIGHTNESS_PERCENT / 100;  // 点灯（最大）のデューティ
+const uint32_t LED_BREATH_PERIOD_MS = 3000;  // 接続中の LED が、消灯から最大になって消灯に戻るまでの時間
+const uint32_t LED_BREATH_STEP_MS = 20;      // 明るさを変える間隔
+const float LED_GAMMA = 2.2f;                // 目には明るさが一定の調子で変わるように見せる補正
 
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t PLAYER_SILENCE_MS = 3 * 60 * 1000;  // この時間、本体からコマンドが届かなければ、待機する
@@ -106,12 +112,16 @@ void ledsBegin() {
 
 // LED を点灯（LED_BRIGHTNESS_PERCENT の明るさ）または消灯する。ledsBegin の後で使う
 void ledSet(int pin, bool on) {
-  ledcWrite(pin, on ? ((1 << LED_PWM_BITS) - 1) * LED_BRIGHTNESS_PERCENT / 100 : 0);
+  ledcWrite(pin, on ? LED_DUTY_ON : 0);
 }
+
+static Ticker ledBreathTicker;  // 接続中の LED の明るさを変えるタイマー。通常の動作でだけ動かす（ledBreathStep）
 
 // 再起動して、待機する（戻らない）
 void restartToStandby() {
   standbyMagic = STANDBY_MAGIC;
+  ledBreathTicker.detach();
+  ledSet(LED_PIN, false);
   ledSet(POWER_LED_PIN, false);
   Serial.flush();
   esp_restart();
@@ -161,6 +171,25 @@ static TrackInfo metaCurrent = {};       // 本体に送る内容
 static bool metaPending = false;         // metaIncoming に、まだ反映していない内容がある
 static uint32_t metaPendingMs = 0;       // 最後に受け取った時刻
 static volatile bool metaChanged = false;  // metaCurrent が変わったので、すぐに送る
+
+// 状態表示の LED：接続中は、ゆっくり明るくなって消えるのをくり返す（タイマーから LED_BREATH_STEP_MS ごとに呼ぶ）。
+// この LED を書くのはここだけにして、接続状態の通知（別のタスク）とは競合しないようにする
+static void ledBreathStep() {
+  static bool breathing = false;
+  static uint32_t startMs = 0;
+  if (!phoneConnected) {
+    if (breathing) ledSet(LED_PIN, false);
+    breathing = false;
+    return;
+  }
+  if (!breathing) {  // 接続した直後は、消灯から始める
+    breathing = true;
+    startMs = millis();
+  }
+  const float phase = (float)((millis() - startMs) % LED_BREATH_PERIOD_MS) / LED_BREATH_PERIOD_MS;
+  const float level = 0.5f - 0.5f * cosf(2.0f * PI * phase);  // 0 → 1 → 0
+  ledcWrite(LED_PIN, (uint32_t)(powf(level, LED_GAMMA) * LED_DUTY_ON + 0.5f));
+}
 
 // ライブラリの音量調整を差し替える：本体が音量をかけている間は、受信した音声を変えない
 class SwitchableVolumeControl : public A2DPDefaultVolumeControl {
@@ -288,8 +317,7 @@ void pollTrackInfo(bool playerHeard) {
 void onConnectionState(esp_a2d_connection_state_t state, void*) {
   LOGT("Connection: %s", a2dpSink.to_str(state));
   linkEventMs = millis();
-  phoneConnected = state == ESP_A2D_CONNECTION_STATE_CONNECTED;
-  ledSet(LED_PIN, phoneConnected);
+  phoneConnected = state == ESP_A2D_CONNECTION_STATE_CONNECTED;  // LED は ledBreathStep がこれを見て変える
   if (phoneConnected && bootReconnect) {
     bootReconnect = false;
     Serial.println("Reconnect: finished (connected)");
@@ -728,6 +756,7 @@ void setup() {
   if (standby) standbyUntilWake();
   ledsBegin();
   ledSet(POWER_LED_PIN, true);  // ここから先は、起きている
+  ledBreathTicker.attach_ms(LED_BREATH_STEP_MS, ledBreathStep);
   // 待機から復帰する再起動でだけ、再開する（待機する起動では、ここまで来ないので resumeMagic は残る）
   resumePlay = swReset && resumeMagic == RESUME_MAGIC;
   resumeMagic = 0;
