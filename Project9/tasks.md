@@ -4,7 +4,7 @@
 
 ## ブロック図
 
-音声の処理を Core 1、画面の描画を Core 0 に分けている。赤の太い線は音声の流れ、灰色の線は操作と画面表示の情報。
+音声の処理を Core 1、画面の描画を Core 0 に分けている。赤の太い線は音声の流れ（破線は Bluetooth 入力モードのとき）、灰色の線は操作、画面表示、受信係との通信の情報。
 
 ![Project9 のタスク構成のブロック図](tasks.svg)
 
@@ -16,9 +16,10 @@
 |---|---|---|---|---|---|
 | `buttons` | 1 | 6 | 4 KB | スイッチの操作を受け付ける | `Buttons.h` |
 | `audio` | 1 | 6 | 4 KB | 音を出す | `AudioOut.h` |
-| `player` | 1 | 5 | 32 KB | 曲の受信とデコード、曲の一覧の作成 | `Player.h` |
-| `loopTask` | 1 | 1 | 8 KB | Web 画面、SFTP、時刻合わせ、スリープ | `Project9.ino` |
+| `player` | 1 | 5 | 32 KB | 曲の受信とデコード、曲の一覧の作成。Bluetooth 入力モードでは、曲の代わりに受信係の音声を I2S で受ける | `Player.h`、`BtInput.h` |
+| `loopTask` | 1 | 1 | 8 KB | Web 画面、SFTP、時刻合わせ、スリープ、受信係との UART 通信とファーム更新 | `Project9.ino`、`BtVolume.h`、`BtFirmware.h`、`Sleep.h` |
 | `display` | 0 | 1 | 8 KB | 画面を描く | `Display.h` |
+| `font` | 0 | 1 | 6 KB | 起動時に日本語フォントを PSRAM へ読み込む（終わると消える） | `TitleFont.h` |
 
 ### 動くきっかけ
 
@@ -42,6 +43,9 @@
 |---|---|
 | player → audio | デコードした音声を、PSRAM のリングバッファで渡す |
 | audio → I2S → DAC | 音量を適用して出力する |
+| 受信係 → I2S → player | Bluetooth 入力モードのとき、届いた音声を同じリングバッファに入れる。音量、フェード、画面表示は通常の再生と同じ処理になる |
+| 受信係 ⇔ loopTask | UART で、接続状態、音量、曲名、曲送り、待機の指示、ファームウェアをやり取りする（[接続仕様](bluetooth.md)） |
+| audio / buttons / loopTask → loopTask | 音が出た時刻と操作した時刻を記録し（`activityNote()`）、3分間更新が無ければ `loop()` がスリープを実行する |
 | audio → display | 音量を適用する前の波形をコピーする（`spectrumFeed()`）。FFT と実効値の計算は display が行う |
 | buttons / loopTask → player | 次の曲、フォルダー移動、一時停止、音量、シークなどの要求を変数に書き、player が反映する |
 | buttons / loopTask → display | 表示モードと明るさを変更し、display が次の確認で反映する |
@@ -56,15 +60,17 @@
 | クリティカルセクション | `pauseMux` | 一時停止の切り替え（buttons と loopTask の両方から呼ぶ） |
 | クリティカルセクション | `posMux` | 再生位置、曲の長さ、シークの要求 |
 | クリティカルセクション | `spectrumMux` | 波形のコピー（コア間で受け渡す） |
+| クリティカルセクション | `btTrackMux` | Bluetooth 入力の曲名とアーティスト名 |
 | タスク通知 | `buttonIsr()` | 割り込みから buttons を起こす。割り込み内では通知だけを行う |
 | アトミック操作 | `pcmHead` / `pcmTail` | PCM バッファの書き込み位置（player）と読み出し位置（audio） |
 | アトミック操作 | `displayConfigDirty` | 表示設定の保存を、player と display のどちらか1回だけにする |
+| アトミック操作 | `btSkipRequest` / `btEnterRequest` | スイッチで受けた曲送りと Bluetooth 入力への切り替えの依頼（UART への送信は loopTask だけが行う） |
 | `volatile` 変数 | 音量、再生状態、各種の要求 | 単純な値の受け渡し |
 
 ## 起動とスリープ
 
-- **起動:** `setup()` が display と buttons を先に起動し、WiFi の接続を開始してから player を起動する。player が最初の曲一覧を作り終えるまで、display はスプラッシュ画面を表示する。
-- **スリープ:** `loop()` が順に実行する。最初に audio が音をフェードアウトして無音にする。次に player に停止を依頼して通信を閉じ、display に `Sleep` の表示と消灯を依頼する。player の停止を確認してから WiFi を切り、I2S を停止してディープスリープに入る。player と display は、依頼を処理した後に自分で停止する（`vTaskSuspend`）。
+- **起動:** `setup()` が display と buttons を先に起動し、WiFi の接続を開始してから player を起動する。player が最初の曲一覧を作り終えるまで、display はスプラッシュ画面を表示する。Bluetooth 入力モードで起動した場合は、曲の一覧を作らずに音声の受信を始める。
+- **スリープ:** スイッチの長押し、電圧低下、無音の継続のいずれかで、`loop()` が順に実行する。受信係には待機を指示する。最初に audio が音をフェードアウトして無音にする。次に player に停止を依頼して通信を閉じ、display に `Sleep` の表示と消灯を依頼する。player の停止を確認してから WiFi を切り、I2S を停止してディープスリープに入る。player と display は、依頼を処理した後に自分で停止する（`vTaskSuspend`）。
 
 ## 変更時の注意
 

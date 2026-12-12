@@ -8,8 +8,10 @@ ESP32-S3 の Arduino IDE スケッチ集。
 |---|---|
 | [`Project7/`](Project7/README.md) | ネットワーク音楽プレーヤー（T-Display-S3 AMOLED版） |
 | [`Project8/`](Project8/README.md) | iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版） |
+| [`Project9/`](Project9/README.md) | ネットワーク音楽プレーヤー（Project7 に Bluetooth 入力などを追加した版） |
+| [`Project10/`](Project10/README.md) | Project9 の Bluetooth 受信係（ESP32-WROOM-32 用） |
 | [`Test/`](Test/README.md) | Project1～Project6（ESP32-S3 DevKit 用） |
-| `libraries/` | Project7 が使う同梱ライブラリ（`esp_audio_codec`） |
+| `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10） |
 | `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
@@ -68,8 +70,30 @@ PCM5102Aモジュールの VIN は VSYS ピンに接続する（5V 入力に対�
 ### セットアップ
 
 1. `Project7/config.example.h` を `Project7/config.h` としてコピーし、WiFiのSSID・パスワードとSFTPのパスワードを書き換える（IP初期値は 192.168.1.229）
-2. Arduino IDE のライブラリマネージャで「GFX Library for Arduino」をインストールする。さらに、`libraries/esp_audio_codec` フォルダを、スケッチブックの `libraries` フォルダ（通常は `ドキュメント/Arduino/libraries`）へコピーする（`arduino-cli` では `--libraries libraries` を指定すればコピー不要）
+2. Arduino IDE のライブラリマネージャで「GFX Library for Arduino」と「TFT_eSPI」をインストールする。さらに、`libraries/esp_audio_codec` フォルダを、スケッチブックの `libraries` フォルダ（通常は `ドキュメント/Arduino/libraries`）へコピーする（`arduino-cli` では `--libraries libraries` を指定すればコピー不要）
 3. [Project6](Test/README.md) と同じ設定（ESP32S3 Dev Module / USB CDC On Boot: Enabled / Flash 16MB / PSRAM OPI / Partition Scheme「16M Flash (3MB APP/9.9MB FATFS)」）で書き込む。自動で書き込みモードに入らないときは、BOOT を押したまま RST を押して離し、その後 BOOT を離す
+
+## Project9 / Project10 - Bluetooth 入力に対応したプレーヤー
+
+<img src="_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" width="400">
+
+Project9 は、Project7 の機能に次を追加したプレーヤーです。再生できる形式、PCM5102A とスイッチの配線は Project7 と同じです。
+
+- スマートフォンの音を Bluetooth で受けて再生（Project10 を書き込んだ ESP32-WROOM-32 を追加）
+- 漢字とカタカナの曲名表示（日本語フォントを本体にコピーした場合）
+- 星空のスクリーンセーバー、無音が3分続いたときの自動スリープ
+
+| 資料 | 内容 |
+|---|---|
+| [Project9 の目次](Project9/README.md) | 機能の説明、画面、Web 画面、設定ファイル、タスク構成 |
+| [Project10 の README](Project10/README.md) | 受信係の配線、書き込み、ファームウェアの更新、LED の表示 |
+| [接続仕様](Project9/bluetooth.md) | 本体と受信係の通信 |
+| [配線図（ピン番号つき）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html) | スイッチ、PCM5102A、Bluetooth 受信係の接続 |
+
+### セットアップ
+
+1. 本体: 「Project7」のセットアップと同じ手順で、`Project7` を `Project9` に読み替えて設定し、書き込む（`Project9/config.example.h` を `Project9/config.h` としてコピーする）
+2. 受信係（Bluetooth 入力を使う場合）: [Project10 の書き込み方法](Project10/README.md#書き込み方法)に従って書き込み、配線する
 
 ## ライセンス
 
