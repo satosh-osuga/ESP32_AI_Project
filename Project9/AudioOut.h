@@ -172,10 +172,13 @@ static bool audioOutStartI2s(uint32_t rate) {
   return ok;
 }
 
-// 音量（2乗カーブ）を、256を等倍とする倍率にする
+// 音量（2乗カーブ）を、65536（2^16）を等倍とする倍率にする。音量 100 が等倍、0 だけが 0（無音）。
+// 小さい音量（1〜6）でも 0 にならないよう、16ビットの小数で持つ。
+// 使うときは、サンプル（32ビット）× 倍率（最大 2^16）を int64 で計算して 16 ビット右にずらす（2^47 なので溢れない）
+static const int AUDIO_GAIN_SHIFT = 16;
 static int32_t audioOutGain() {
-  const int vol = playerVolume;
-  return (vol * vol * 256) / 10000;
+  const int vol = min((int)playerVolume, 100);
+  return (vol * vol * (1 << AUDIO_GAIN_SHIFT)) / 10000;  // 最大 100*100*65536 = 655,360,000（int32 に収まる）
 }
 
 // フェードの位置を、2^30 を等倍とする倍率にする。
@@ -207,7 +210,7 @@ static void audioOutFadeOut(int32_t* out) {
     for (int i = 0; i < n; i++, done++, tail++) {
       const int32_t* src = pcmRing + (tail & (PCM_RING_FRAMES - 1)) * 2;
       for (int ch = 0; ch < 2; ch++) {
-        const int64_t v = ((((int64_t)src[ch] * gain) >> 8) * fade) >> 30;
+        const int64_t v = ((((int64_t)src[ch] * gain) >> AUDIO_GAIN_SHIFT) * fade) >> 30;
         out[2 * i + ch] = (int32_t)(v * (int64_t)(total - 1 - done) / (int64_t)total);
       }
     }
@@ -335,14 +338,14 @@ static void audioOutTask(void*) {
 
     const int32_t gain = audioOutGain();
     // 音を出していれば、自動スリープの時間を数え直す。大きさは音量を適用する前で調べる（小さい音量でも、
-    // 曲が流れていれば寝ない）。ただし、出力が 0 になる音量なら無音
+    // 曲が流れていれば寝ない）。音量が 1 以上なら音が出ている扱い（0 のときだけ無音）
     for (int i = 0; gain > 0 && i < n * 2; i++) {
       if (out[i] > PCM_SILENCE_LEVEL || out[i] < -PCM_SILENCE_LEVEL) {
         activityNote();
         break;
       }
     }
-    for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> 8);
+    for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> AUDIO_GAIN_SHIFT);
     if (stopping || pcmFadePos < PCM_FADE_FULL) {
       for (int i = 0; i < n; i++) {
         if (stopping) {

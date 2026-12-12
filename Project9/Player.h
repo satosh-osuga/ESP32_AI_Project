@@ -8,6 +8,8 @@
 // 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
 // Bluetooth 入力モード（BtInput.h）では、曲の再生を止めて、受信係のESP32から I2S で受けた音を出力する。
+// WiFi が切れて再生できなくなった曲は、つなぎ直した後に、同じ曲を頭から再生する（playerTask）。
+// 音量は NVS に覚えて、電源の入れ直しの後も引き継ぐ（音が途切れないよう、音が出ていないところで書く）。
 
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -132,7 +134,8 @@ void playerGetBtTrack(String& title, String& artist) {
 // ========== スリープをまたぐ引き継ぎ ==========
 // 音量・再生モード・再生中の曲・Bluetooth 入力モードは、ディープスリープ中も内容が残る RTC メモリーに置く（フラッシュには書かない）。
 // 電源の入れ直しやリセットでは RTC メモリーは初期化されるので、引き継ぐのはスリープからの復帰だけ。
-// ただし Bluetooth 入力モードだけは NVS（フラッシュ）にも覚えて、電源の入れ直しやリセットの後も引き継ぐ
+// ただし Bluetooth 入力モードと音量は NVS（フラッシュ）にも覚えて、電源の入れ直しやリセットの後も引き継ぐ
+// （スリープからの復帰では RTC の値を使う）
 struct SleepResume {
   bool valid;
   uint8_t volume;
@@ -162,6 +165,38 @@ static void playerSaveBtMode() {
     Serial.println("Failed to save the Bluetooth input mode");
   }
   prefs.end();
+}
+
+// ========== 音量の記憶（NVS） ==========
+// 電源の入れ直しやリセットの後も、音量を引き継ぐ。フラッシュの書き込み中は処理が一時的に止まって音が途切れるので、
+// 値が変わっているときだけ、音が出ていないところで書く（DisplayConfig.txt の保存と同じ考え方）：
+//   曲のつなぎ目（再生タスク）、停止・一時停止中に音量を変えて VOLUME_SAVE_DELAY_MS たったとき（描画タスク）、
+//   Bluetooth 入力モードの出入りで音を消した後、スリープの前
+// 再生タスクと描画タスクの両方から呼ばれるので、排他する（書き込みは1回で、値は取りこぼさない）
+static const char* const VOL_PREF_KEY = "vol";
+static const unsigned long VOLUME_SAVE_DELAY_MS = 3000;  // 停止・一時停止中に、最後に音量を変えてから書くまで
+static SemaphoreHandle_t volSaveMutex = nullptr;
+static uint8_t volStored = DEFAULT_VOLUME;               // NVS に書いてある値（無いときは、初期値と同じとみなす）
+static volatile unsigned long volChangedMs = 0;          // 最後に音量が変わった時刻
+
+static bool playerVolumeUnsaved() { return playerVolume != volStored; }
+
+// 音量が NVS の値と違っていれば、書く。書き込み中に音量が変わっても、次に呼んだときに書く
+static void playerSaveVolume() {
+  if (!volSaveMutex) return;
+  xSemaphoreTake(volSaveMutex, portMAX_DELAY);
+  const uint8_t v = playerVolume;  // 排他の中で読む（待っている間に、他のタスクが書いたかもしれない）
+  if (v != volStored) {
+    Preferences prefs;
+    if (prefs.begin(BT_PREF_NAMESPACE, false) && prefs.putUChar(VOL_PREF_KEY, v)) {
+      volStored = v;
+      Serial.printf("Volume saved: %u\n", (unsigned)v);
+    } else {
+      Serial.println("Failed to save the volume");
+    }
+    prefs.end();
+  }
+  xSemaphoreGive(volSaveMutex);
 }
 
 // ========== プレイリストファイル ==========
@@ -436,7 +471,18 @@ void playerTogglePause() {
   playerPaused = !playerPaused;
   portEXIT_CRITICAL(&pauseMux);
 }
-void playerSetVolume(int v) { playerVolume = constrain(v, 0, 100); }
+void playerSetVolume(int v) {
+  const uint8_t volume = constrain(v, 0, 100);
+  if (volume != playerVolume) volChangedMs = millis();
+  playerVolume = volume;
+}
+// 描画タスクから定期的に呼ぶ：停止・一時停止中に音量を変えて、操作が落ち着いたら保存する
+// （再生中は、曲のつなぎ目まで待つ。一時停止のフェードアウト中は、音がとぎれないように待つ）
+void playerSaveVolumeWhenSettled() {
+  if (!playerVolumeUnsaved() || millis() - volChangedMs < VOLUME_SAVE_DELAY_MS) return;
+  if (playerPaused && !audioOutPauseDone()) return;
+  if (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR) playerSaveVolume();
+}
 // 再生モード：指定した番号にする。範囲外なら次のモードへ（通常 → フォルダーリピート → フォルダーランダム → 1曲リピート → 通常）
 void playerSetMode(int mode) {
   playerMode = (mode >= 0 && mode < PLAYMODE_COUNT) ? (uint8_t)mode : (uint8_t)((playerMode + 1) % PLAYMODE_COUNT);
@@ -499,24 +545,30 @@ void playerSaveForSleep() {
   strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
   sleepResume.valid = true;
   playerSaveBtMode();  // 切り替えた直後のスリープで、まだ書いていない場合
+  playerSaveVolume();  // 音量。低電圧のスリープも、ここを通る（音は消してある）
 }
 
 // 起動時に呼ぶ（画面と再生タスクの起動前）：スリープからの復帰なら、保存した内容に戻す。
-// 電源の入れ直しやリセットなら、Bluetooth 入力モードだけを、覚えた内容に戻す
+// 電源の入れ直しやリセットなら、Bluetooth 入力モードと音量を、覚えた内容に戻す
 void playerRestoreAfterSleep() {
+  volSaveMutex = xSemaphoreCreateMutex();
   Preferences prefs;
   if (prefs.begin(BT_PREF_NAMESPACE, true)) {  // 一度も書いていなければ、開けない
     btStored = prefs.getBool(BT_PREF_KEY, false);
+    const uint8_t v = prefs.getUChar(VOL_PREF_KEY, 255);  // 無ければ 255
+    if (v <= 100) volStored = v;                          // 範囲外や無いときは、初期値のまま
     prefs.end();
   }
   btRemember = btStored;
   if (!sleepResume.valid) {
+    playerSetVolume(volStored);  // 画面の起動前なので、音量の表示は出ない
     reqBt = btStored;
+    Serial.printf("Volume restored: %u\n", (unsigned)playerVolume);
     if (reqBt) Serial.println("Bluetooth input restored");
     return;
   }
   sleepResume.valid = false;
-  playerSetVolume(sleepResume.volume);
+  playerSetVolume(sleepResume.volume);  // スリープからの復帰は、RTC の値
   playerSetMode(sleepResume.mode);
   resumeTrack = sleepResume.track;  // Bluetooth 入力モードなら、モードを抜けたときに再生する
   reqBt = sleepResume.bt;
@@ -1417,6 +1469,10 @@ static bool playTrack(const String& track, bool fromNas) {
 static void playerTask(void*) {
   int cur = -1;
   bool lastPlayOk = true;  // 直前の曲を再生できたか（失敗した曲を1曲リピートで繰り返さないため）
+  // WiFi が切れて再生できなくなった曲（一覧の項目。URL を含む）。つなぎ直した後に、同じ曲を頭から再生する。
+  // 一覧が入れ替わっても見つけられるよう、位置ではなく項目で覚える。曲やフォルダーの操作・読み直し・Bluetooth 入力への
+  // 切り替えがあれば、そちらを優先して消す。WiFi が切れていない失敗（NAS や曲の不具合）は、これまでどおり次の曲へ進む
+  String replayEntry;
   for (;;) {
     if (reqStop) {  // スリープ前：曲の通信は閉じ終わっている。NASの接続も閉じて、ここで止まる
       nasDisconnect();
@@ -1424,6 +1480,7 @@ static void playerTask(void*) {
       vTaskSuspend(nullptr);
     }
     if (reqBt) {  // Bluetooth 入力はWiFiが無くても使える
+      replayEntry = "";
       btRun();
       continue;
     }
@@ -1435,6 +1492,7 @@ static void playerTask(void*) {
     }
 
     if (reqReload) {
+      replayEntry = "";
       reqReload = false;
       reqNext = false;
       reqPrev = false;
@@ -1456,6 +1514,7 @@ static void playerTask(void*) {
     String url;
     int idx = -1;
     int selected, step;
+    bool operated = false, replaying = false;
     takeFolderRequest(selected, step);
     int track = takeTrackRequest();
     xSemaphoreTake(playerMutex, portMAX_DELAY);
@@ -1491,6 +1550,18 @@ static void playerTask(void*) {
           idx = (cur + 1) % n;
         }
       }
+      // WiFi が切れて終わった曲は、つなぎ直した後に同じ曲を頭から再生する（どの再生モードでも）。操作があれば、そちらを優先する。
+      // 一覧から消えていたら、これまでどおり次の曲へ。一時停止は解除しない
+      operated = track >= 0 || hasSelected || step != 0 || reqNext || reqPrev;
+      if (replayEntry.length() && !operated) {
+        auto it = std::find(playlist.begin(), playlist.end(), replayEntry);
+        if (it != playlist.end()) {
+          idx = it - playlist.begin();
+          replaying = true;
+          Serial.printf("WiFi reconnected: replaying %s\n", entryLabel(replayEntry).c_str());
+        }
+      }
+      replayEntry = "";  // 1回だけ（また WiFi が切れて失敗したら、覚え直す）
       // スリープからの復帰後、一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する。
       // NASにつながらず playlist.txt で代替している間は、曲が見つからなくても覚えておく
       if (resumeTrack.length()) {
@@ -1502,7 +1573,7 @@ static void playerTask(void*) {
       url = playlist[idx];
     }
     // 操作で曲やフォルダーを切り替えたときは、多めにためてから出す（曲が終わって次へ進むときは、間を空けないよう通常どおり）
-    if (track >= 0 || selected >= 0 || step != 0 || reqNext || reqPrev) audioOutPrime();
+    if (operated || replaying || track >= 0 || selected >= 0 || step != 0 || reqNext || reqPrev) audioOutPrime();
     reqNext = false;
     reqPrev = false;
     currentIndex = idx;
@@ -1511,6 +1582,7 @@ static void playerTask(void*) {
 
     positionNewTrack();
     if (idx < 0) {
+      replayEntry = "";
       cur = -1;
       playerState = (nasMode && !scanOk) ? PLAYER_ERROR : PLAYER_IDLE;
       delay(300);
@@ -1519,15 +1591,22 @@ static void playerTask(void*) {
     cur = idx;
 
     displayTrackGap();  // 曲のつなぎ目は音が途切れても目立たないので、ここで設定を書き込む
+    playerSaveVolume();  // 音量も、変わっていれば同じところで書く
     playerState = PLAYER_CONNECTING;
     bool ok = playTrack(url, nasMode);
     lastPlayOk = ok;
     if (!ok) {
       playerState = PLAYER_ERROR;
       Serial.printf("Playback failed: %s\n", url.c_str());
-      // 失敗時は一定時間待ってから次へ（操作・更新があれば即中断）
+      // 失敗時は一定時間待ってから次へ（操作・更新があれば即中断）。
+      // 失敗した時点か、この待ちの間に WiFi が切れていたら、つなぎ直した後に同じ曲を再生する
+      bool wifiLost = WiFi.status() != WL_CONNECTED;
       unsigned long t0 = millis();
-      while (millis() - t0 < TRACK_RETRY_DELAY_MS && !abortRequested()) delay(50);
+      while (millis() - t0 < TRACK_RETRY_DELAY_MS && !abortRequested()) {
+        if (WiFi.status() != WL_CONNECTED) wifiLost = true;
+        delay(50);
+      }
+      if (wifiLost) replayEntry = url;
     }
   }
 }

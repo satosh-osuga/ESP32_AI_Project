@@ -91,6 +91,7 @@ static void btRun() {
   positionNewTrack();  // 再生位置とシークは無し
   displayTrackGap();   // 変更された表示設定を保存する
   playerSaveBtMode();  // 前の音は消してあるので、ここで書き込む
+  playerSaveVolume();
   btSignal = false;
   playerRate = 0;
   playerBitrate = 0;
@@ -224,6 +225,7 @@ static void btRun() {
   Serial.println("BT input: stop");
   if (reqStop) return;
   playerSaveBtMode();  // 音は消してあるので、ここで書き込む
+  playerSaveVolume();
   // モード中に受け付けた曲の操作は捨てる
   reqNext = false;
   reqPrev = false;

@@ -6,6 +6,8 @@
 // NASの共有フォルダ（SMB2/3）：設定ファイル、接続、フォルダ内のMP3の列挙、ファイルの読み出し。
 // SMBは src/libsmb2/（LGPL-2.1）を使う。libsmb2はスレッドセーフではないので、
 // このファイルの接続・列挙・読み出しはすべて再生タスクから呼ぶこと。
+// 列挙の途中で通信が途切れたときは、一部しか列挙できていないので、全体を失敗にする（nasScan が false を返し、
+// 呼び出し側は今の一覧を使い続けて、保存済みの一覧も書き換えない）。サーバーがエラーを返したサブフォルダーは飛ばして続ける。
 
 #include <FFat.h>
 #include <fcntl.h>
@@ -167,12 +169,44 @@ static bool isSkipped(const char* name) {
   return name[0] == '.' || name[0] == '@' || name[0] == '#' || name[0] == '$';
 }
 
-static bool scanDir(const String& path, int depth, std::vector<NasTrack>& out) {
+// opendir が失敗した理由が「通信の失敗」か（サーバーが応答しなかった、切れた、時間切れ）
+// 「そのフォルダーを読めない」（サーバーがエラーを返した：権限なし、見つからない 等）かを調べる。
+// libsmb2 は、サーバーから状態が返ったときだけ nterror に入れる。呼ぶ前に smb2_set_error(ctx, "") で 0 に戻しておくこと
+static bool smbIsCommFailure() {
+  if ((int)smb2_get_fd(nasCtx) < 0) return true;  // 接続が閉じている（無効なソケットは -1）
+  const uint32_t nt = (uint32_t)smb2_get_nterror(nasCtx);
+  switch (nt) {
+    case 0:  // サーバーの応答が無い（受信の失敗、待ち時間切れ、内部のエラー）
+    case SMB2_STATUS_SHUTDOWN:
+    case SMB2_STATUS_CANCELLED:
+    case SMB2_STATUS_IO_TIMEOUT:
+    case SMB2_STATUS_NO_MEMORY:
+    case SMB2_STATUS_USER_SESSION_DELETED:
+    case SMB2_STATUS_NETWORK_NAME_DELETED:
+    case SMB2_STATUS_NETWORK_UNREACHABLE:
+    case SMB2_STATUS_HOST_UNREACHABLE:
+    case SMB2_STATUS_CONNECTION_DISCONNECTED:
+    case SMB2_STATUS_CONNECTION_RESET:
+    case SMB2_STATUS_CONNECTION_ABORTED:
+    case SMB2_STATUS_CONNECTION_INVALID:
+      return true;
+    default:
+      return false;
+  }
+}
+
+enum ScanResult { SCAN_OK, SCAN_SKIPPED, SCAN_COMM_FAILED };  // SCAN_SKIPPED：読めないフォルダー（飛ばす）
+
+static ScanResult scanDir(const String& path, int depth, std::vector<NasTrack>& out) {
+  smb2_set_error(nasCtx, "");  // nterror を 0 に戻す（通信の失敗とサーバーのエラーを見分けるため）
   struct smb2dir* dir = smb2_opendir(nasCtx, path.c_str());
   if (!dir) {
     nasLastError = "SMB opendir failed: " + path + ": " + smb2_get_error(nasCtx);
-    Serial.println(nasLastError);
-    return false;
+    nasLastError.trim();
+    const bool comm = smbIsCommFailure();
+    Serial.printf("%s (nterror 0x%08x, %s)\n", nasLastError.c_str(), (unsigned)smb2_get_nterror(nasCtx),
+                  comm ? "communication failure" : "folder skipped");
+    return comm ? SCAN_COMM_FAILED : SCAN_SKIPPED;
   }
   std::vector<String> subDirs;
   struct smb2dirent* ent;
@@ -188,10 +222,11 @@ static bool scanDir(const String& path, int depth, std::vector<NasTrack>& out) {
   smb2_closedir(nasCtx, dir);
   for (const String& sub : subDirs) {
     if ((int)out.size() >= NAS_MAX_TRACKS) break;
-    // 読めないサブフォルダ（権限なし等）は飛ばして続ける
-    scanDir(sub, depth + 1, out);
+    // 読めないサブフォルダ（権限なし等）は飛ばして続ける。通信が途切れたときは、
+    // 一部しか列挙できていないので、全体を失敗にする（途中までの一覧を成功として保存しない）
+    if (scanDir(sub, depth + 1, out) == SCAN_COMM_FAILED) return SCAN_COMM_FAILED;
   }
-  return true;
+  return SCAN_OK;
 }
 
 // フォルダー部分を比べ、同じならファイル名を比べる（大文字小文字を区別しない）
@@ -220,7 +255,7 @@ static bool nasScan(std::vector<NasTrack>& out) {
   nasDisconnect();  // 長時間使っていない接続は切れていることがあるので、つなぎ直す
   if (!nasConnect()) return false;
   nasLastError = "";
-  if (!scanDir(nasConfig.folder, 0, out)) {
+  if (scanDir(nasConfig.folder, 0, out) != SCAN_OK) {  // 設定フォルダー自体が読めない場合も、途中で通信が途切れた場合も失敗
     nasFailCount = nasFailCount + 1;  // 接続はできてもフォルダが読めない場合も数える
     nasDisconnect();
     return false;

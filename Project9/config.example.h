@@ -120,6 +120,9 @@ const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";
 const char* NTP_TIMEZONE = "JST-9";                   // 日本標準時（UTC+9）
 const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;        // 再同期の間隔（1時間）
 
+// ========== 自動スリープ ==========
+#define AUTO_SLEEP_MS (3 * 60 * 1000UL)               // 音も操作も無い状態がこれを超えたらスリープする（ミリ秒。0 なら自動ではスリープしない）
+
 // ========== その他の設定 ==========
 const int SERIAL_BAUDRATE = 115200;
 

@@ -9,6 +9,10 @@
 // 手順：サーバーの記述（rootDesc.xml）から ContentDirectory の controlURL を調べ、
 // SOAP の Browse（BrowseDirectChildren）でフォルダを順にたどって、MP3の URL を集める。
 // 一覧の項目は「表示用のパス<TAB>URL」。再生は URL を HttpSource で取得する。
+//
+// 列挙の途中で通信が途切れたとき（接続できない、時間切れ、本文が途中で切れた・空）は、
+// 少し待ってもう1回だけ試し、それでも駄目なら列挙全体を失敗にする（途中までの一覧を成功として扱わない）。
+// サーバーがHTTPエラーやSOAPエラーを返したフォルダーは、読めないものとして飛ばして続ける。
 
 #include <HTTPClient.h>
 #include <WiFiUdp.h>
@@ -84,13 +88,19 @@ static bool containsNoCase(const String& text, const String& word) {
 }
 
 // ========== HTTP ==========
+enum DlnaHttpResult {
+  DLNA_HTTP_OK,
+  DLNA_HTTP_SERVER_ERROR,  // サーバーがHTTPのエラーを返した（404、500 等）
+  DLNA_HTTP_COMM_ERROR     // 通信の失敗：接続できない、時間切れ、本文が途中で切れた・空
+};
+
 // body が nullptr なら GET、あれば Browse の SOAP を POST する
-static bool dlnaHttp(const String& url, const String* body, String& out) {
+static DlnaHttpResult dlnaHttpEx(const String& url, const String* body, String& out) {
   HTTPClient http;
   http.setConnectTimeout(NAS_TIMEOUT_S * 1000);
   http.setTimeout(NAS_TIMEOUT_S * 1000);
   http.setUserAgent("ESP32-Player");
-  if (!http.begin(url)) return false;
+  if (!http.begin(url)) return DLNA_HTTP_COMM_ERROR;
   int code;
   if (body) {
     http.addHeader("Content-Type", "text/xml; charset=\"utf-8\"");
@@ -102,11 +112,21 @@ static bool dlnaHttp(const String& url, const String* body, String& out) {
   if (code != HTTP_CODE_OK) {
     Serial.printf("DLNA HTTP error %d: %s\n", code, url.c_str());
     http.end();
-    return false;
+    return code < 0 ? DLNA_HTTP_COMM_ERROR : DLNA_HTTP_SERVER_ERROR;
   }
+  const int expected = http.getSize();  // Content-Length（chunked などで分からないときは -1）
   out = http.getString();
   http.end();
-  return out.length() > 0;
+  if (out.length() == 0) return DLNA_HTTP_COMM_ERROR;
+  if (expected > 0 && (int)out.length() < expected) {
+    Serial.printf("DLNA HTTP body truncated (%u of %d bytes): %s\n", (unsigned)out.length(), expected, url.c_str());
+    return DLNA_HTTP_COMM_ERROR;
+  }
+  return DLNA_HTTP_OK;
+}
+
+static bool dlnaHttp(const String& url, const String* body, String& out) {
+  return dlnaHttpEx(url, body, out) == DLNA_HTTP_OK;
 }
 
 // ========== サーバーの探索 ==========
@@ -194,8 +214,27 @@ static String dlnaSafeTitle(String t) {
   return t;
 }
 
+// Browse の応答が最後まで届いているか。NumberReturned があり、Result が閉じていること（空のフォルダーは正常）
+static bool dlnaBrowseComplete(const String& resp) {
+  if (resp.indexOf("<NumberReturned") < 0) return false;
+  const int a = resp.indexOf("<Result");
+  if (a < 0) return false;
+  const int gt = resp.indexOf('>', a);
+  if (gt < 0) return false;
+  if (resp[gt - 1] == '/') return true;  // <Result/>
+  return resp.indexOf("</Result>", gt) >= 0;
+}
+
+enum DlnaListResult {
+  DLNA_LIST_OK,
+  DLNA_LIST_SKIPPED,      // サーバーがエラーを返した（このフォルダーは読めない）
+  DLNA_LIST_COMM_FAILED   // 通信の失敗（1回やり直しても駄目だった）
+};
+
+static const unsigned long DLNA_RETRY_WAIT_MS = 1500;  // 通信の失敗のあと、やり直すまでの待ち
+
 // 1つのコンテナーの直下を全件（ページごとに）読む。サブコンテナーは subs へ、MP3は tracks へ（nullptrなら集めない）
-static bool dlnaList(const String& id, const String& label, std::vector<DlnaChild>& subs, std::vector<NasTrack>* tracks) {
+static DlnaListResult dlnaList(const String& id, const String& label, std::vector<DlnaChild>& subs, std::vector<NasTrack>* tracks) {
   int start = 0;
   for (int page = 0; page < 200; page++) {
     String body =
@@ -206,9 +245,23 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
       "<StartingIndex>" + String(start) + "</StartingIndex><RequestedCount>" + String(DLNA_PAGE_SIZE) +
       "</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>";
     String resp;
-    if (!dlnaHttp(dlnaBase + dlnaControl, &body, resp)) {
-      nasLastError = "DLNA: Browse failed (" + id + ")";
-      return false;
+    DlnaHttpResult r = DLNA_HTTP_COMM_ERROR;
+    for (int attempt = 0; attempt < 2; attempt++) {  // 通信の失敗は、少し待って1回だけやり直す
+      r = dlnaHttpEx(dlnaBase + dlnaControl, &body, resp);
+      if (r == DLNA_HTTP_OK && !dlnaBrowseComplete(resp)) {
+        Serial.printf("DLNA Browse %s: incomplete response (%u bytes)\n", id.c_str(), (unsigned)resp.length());
+        r = DLNA_HTTP_COMM_ERROR;
+      }
+      if (r != DLNA_HTTP_COMM_ERROR) break;
+      if (attempt == 0) {
+        Serial.printf("DLNA Browse %s: communication failure. Retrying\n", id.c_str());
+        resp = "";
+        delay(DLNA_RETRY_WAIT_MS);
+      }
+    }
+    if (r != DLNA_HTTP_OK) {
+      nasLastError = String(r == DLNA_HTTP_COMM_ERROR ? "DLNA: communication failed (" : "DLNA: Browse failed (") + id + ")";
+      return r == DLNA_HTTP_COMM_ERROR ? DLNA_LIST_COMM_FAILED : DLNA_LIST_SKIPPED;
     }
     const int returned = xmlText(resp, "NumberReturned", 0, -1).toInt();
     const int total = xmlText(resp, "TotalMatches", 0, -1).toInt();
@@ -260,30 +313,36 @@ static bool dlnaList(const String& id, const String& label, std::vector<DlnaChil
     start += returned;
     if (returned <= 0 || start >= total) break;
   }
-  return true;
+  return DLNA_LIST_OK;
 }
 
 static int dlnaFolderCount = 0;  // 曲があったフォルダーの数（DLNA_MAX_FOLDERS の判定用）
 
 static bool dlnaFolderLimitReached() { return nasConfig.dlnaMaxFolders > 0 && dlnaFolderCount >= nasConfig.dlnaMaxFolders; }
 
-static void dlnaWalk(const String& id, const String& label, int depth, std::vector<NasTrack>& out) {
+// false：通信が途切れて、列挙を続けられない（サーバーがエラーを返したフォルダーは飛ばして true）
+static bool dlnaWalk(const String& id, const String& label, int depth, std::vector<NasTrack>& out) {
   std::vector<DlnaChild> subs;
   const size_t before = out.size();
-  if (!dlnaList(id, label, subs, &out)) return;  // 読めないフォルダは飛ばして続ける
+  const DlnaListResult r = dlnaList(id, label, subs, &out);
+  if (r == DLNA_LIST_COMM_FAILED) return false;
+  if (r == DLNA_LIST_SKIPPED) return true;  // 読めないフォルダは飛ばして続ける
   if (out.size() > before) dlnaFolderCount++;
-  if (depth >= DLNA_MAX_DEPTH) return;
+  if (depth >= DLNA_MAX_DEPTH) return true;
   for (const DlnaChild& sub : subs) {
     if ((int)out.size() >= NAS_MAX_TRACKS || dlnaFolderLimitReached()) break;
-    dlnaWalk(sub.id, (label.length() ? label + "/" : String()) + dlnaSafeTitle(sub.title), depth + 1, out);
+    if (!dlnaWalk(sub.id, (label.length() ? label + "/" : String()) + dlnaSafeTitle(sub.title), depth + 1, out)) return false;
   }
+  return true;
 }
 
 // 「A/B/C」の形のコンテナー名を、ルート（ID "0"）からたどってIDを調べる。"id:64" ならIDを直接指定
-static bool dlnaFindContainer(const String& path, String& id) {
+// 戻り値：DLNA_LIST_OK 見つかった、DLNA_LIST_SKIPPED 見つからない（サーバーのエラーを含む。次の候補を試してよい）、
+// DLNA_LIST_COMM_FAILED 通信の失敗（候補を進めずに、列挙全体を失敗にすること。nasLastError に内容が残る）
+static DlnaListResult dlnaFindContainer(const String& path, String& id) {
   if (path.startsWith("id:")) {
     id = path.substring(3);
-    return id.length() > 0;
+    return id.length() > 0 ? DLNA_LIST_OK : DLNA_LIST_SKIPPED;
   }
   id = "0";
   int pos = 0;
@@ -293,7 +352,8 @@ static bool dlnaFindContainer(const String& path, String& id) {
     pos = slash < 0 ? path.length() + 1 : slash + 1;
     if (!name.length()) continue;
     std::vector<DlnaChild> subs;
-    if (!dlnaList(id, "", subs, nullptr)) return false;
+    const DlnaListResult r = dlnaList(id, "", subs, nullptr);
+    if (r != DLNA_LIST_OK) return r;
     bool found = false;
     for (const DlnaChild& s : subs) {
       if (s.title.equalsIgnoreCase(name)) {
@@ -302,9 +362,9 @@ static bool dlnaFindContainer(const String& path, String& id) {
         break;
       }
     }
-    if (!found) return false;
+    if (!found) return DLNA_LIST_SKIPPED;
   }
-  return true;
+  return DLNA_LIST_OK;
 }
 
 // DLNA_FOLDER 以下のMP3を、サーバーの並び順で列挙する
@@ -325,7 +385,12 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
   String id;
   bool found = false;
   for (const String& c : candidates) {
-    if (dlnaFindContainer(c, id)) {
+    const DlnaListResult r = dlnaFindContainer(c, id);
+    if (r == DLNA_LIST_COMM_FAILED) {  // 一瞬の通信の失敗で、別の候補のフォルダーの一覧を作らない
+      Serial.println(nasLastError);
+      return false;
+    }
+    if (r == DLNA_LIST_OK) {
       Serial.printf("DLNA folder: %s (id %s)\n", c.c_str(), id.c_str());
       found = true;
       nasLastError = "";
@@ -338,7 +403,10 @@ static bool dlnaScan(std::vector<NasTrack>& out) {
     return false;
   }
   dlnaFolderCount = 0;
-  dlnaWalk(id, "", 0, out);
+  if (!dlnaWalk(id, "", 0, out)) {  // 途中で通信が途切れた：一部しか列挙できていないので失敗にする
+    Serial.println(nasLastError);
+    return false;
+  }
   if (out.empty() && nasLastError.length()) return false;
   Serial.printf("DLNA scan: %u audio files\n", (unsigned)out.size());
   return true;

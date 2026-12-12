@@ -1682,6 +1682,7 @@ static void displayTask(void*) {
           (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR)) {
         displaySaveIfDirty();
       }
+      playerSaveVolumeWhenSettled();  // 音量の保存も、同じ考え方（停止・一時停止中に、操作が落ち着いてから）
     }
 
     // 表示モードに応じて、スペクトラムまたはメーターを動かす（時刻モードは動く部分なし）

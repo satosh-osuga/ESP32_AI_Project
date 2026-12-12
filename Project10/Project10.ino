@@ -25,6 +25,9 @@
 // "WAKE"、モード外では、こちらが送る "LINK" への返事の "IDLE"）。形式の合わない行は数えない。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
+// 更新した直後の最初の起動（確定前）は、待機の起動でも、通常どおり I2S と Bluetooth を起動して自己診断し、
+// Bluetooth が動き出したら確定して、待機に入る（スマートフォンへは接続せず、前回の接続先も変えない）。
+// 起動に失敗したら前のプログラムに戻す。止まったときは、20秒で再起動して戻る。
 // 状態表示の LED：ゆっくり明るくなって消える（くり返し）のはスマートフォンが接続中、点滅はファームウェアの更新中、
 // 消灯はそれ以外（接続待ち、待機中）。
 // 起動状態の LED：起きている間は点灯、待機中は消灯（待機中に本体からの受信などで短時間起きても、点灯しない）。
@@ -46,7 +49,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 107
+#define FW_VERSION 108
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -401,6 +404,18 @@ void sendVolumeToPhone(int volume) {
   a2dpSink.set_volume(volume);
 }
 
+// スマートフォンとつながっていれば、切断して、終わるのを待つ
+void disconnectPhone() {
+  if (a2dpSink.get_connection_state() == ESP_A2D_CONNECTION_STATE_DISCONNECTED) return;
+  a2dpSink.disconnect();
+  const uint32_t startMs = millis();
+  while (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED &&
+         millis() - startMs < DISCONNECT_WAIT_MS) {
+    delay(20);
+  }
+  delay(200);  // 切断の通信が終わるのを待つ
+}
+
 // 待機する：スマートフォンを切断して再起動し、待機する（戻らない）。
 // ライブラリの end() は前回の接続先を消すので使わず、再起動で Bluetooth を止める
 void enterStandby() {
@@ -411,15 +426,7 @@ void enterStandby() {
   resumeMagic = resume ? RESUME_MAGIC : 0;
   LOGT("Standby: enter (%s)", playing ? "playing" : resume ? "resume pending" : "not playing");
   bootReconnect = true;  // ライブラリからの再接続を止める
-  if (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
-    a2dpSink.disconnect();
-    const uint32_t startMs = millis();
-    while (a2dpSink.get_connection_state() != ESP_A2D_CONNECTION_STATE_DISCONNECTED &&
-           millis() - startMs < DISCONNECT_WAIT_MS) {
-      delay(20);
-    }
-    delay(200);  // 切断の通信が終わるのを待つ
-  }
+  disconnectPhone();
   restartToStandby();
 }
 
@@ -753,13 +760,22 @@ void setup() {
   const bool swReset = esp_reset_reason() == ESP_RST_SW;
   const bool standby = swReset && standbyMagic == STANDBY_MAGIC;
   standbyMagic = 0;
-  if (standby) standbyUntilWake();
+  // 更新した直後の最初の起動（確定前）。確定できないまま止まったら、見張りが再起動して、前のプログラムに戻る
+  const bool verifying = fwPendingVerify();
+  if (verifying) {
+    fwVerifyWatchdogStart();
+    LOGT("FW: self-check (%s)", standby ? "then standby" : "normal start");
+  }
+  if (standby && !verifying) standbyUntilWake();
+  const bool verifyToStandby = standby && verifying;  // 自己診断のあとで待機に入る（resumeMagic は次の復帰に残す）
   ledsBegin();
   ledSet(POWER_LED_PIN, true);  // ここから先は、起きている
   ledBreathTicker.attach_ms(LED_BREATH_STEP_MS, ledBreathStep);
   // 待機から復帰する再起動でだけ、再開する（待機する起動では、ここまで来ないので resumeMagic は残る）
-  resumePlay = swReset && resumeMagic == RESUME_MAGIC;
-  resumeMagic = 0;
+  if (!verifyToStandby) {
+    resumePlay = swReset && resumeMagic == RESUME_MAGIC;
+    resumeMagic = 0;
+  }
   if (resumePlay) LOGT("Resume: pending");
 
   Serial2.begin(115200, SERIAL_8N1, UART_RX_PIN, UART_TX_PIN);
@@ -769,7 +785,7 @@ void setup() {
   i2s.setPins(I2S_BCLK_PIN, I2S_LRCK_PIN, I2S_DOUT_PIN);
   if (!i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH)) {
     Serial.println("I2S initialization failed");
-    while (true) delay(1000);
+    fwBootFailed();
   }
 
   a2dpSink.set_on_connection_state_changed(onConnectionState);
@@ -784,12 +800,18 @@ void setup() {
   a2dpSink.set_avrc_metadata_callback(onMetadata);
   a2dpSink.set_avrc_rn_track_change_callback(onTrackChange);
   a2dpSink.set_reconnect_delay(0);  // start() 内の待ち（初期値 1 秒）は不要。接続は pollBootReconnect で要求する
-  a2dpSink.start(BT_NAME, true);  // 電源を入れ直したときは、前の相手に接続し直す
+  // 電源を入れ直したときは、前の相手に接続し直す。自己診断のあとで待機に入る起動では、接続しない
+  a2dpSink.start(BT_NAME, !verifyToStandby);
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
     Serial.println("Bluetooth start failed");
-    while (true) delay(1000);
+    fwBootFailed();
   }
   fwConfirmRunning();
+  if (verifyToStandby) {
+    LOGT("FW: self-check passed, standby");
+    disconnectPhone();  // 起動の間に、スマートフォンのほうから接続された場合
+    restartToStandby();
+  }
   const bool hasLast = a2dpSink.hasLastDevice();
   if (!hasLast) bootReconnect = false;
   Serial.printf("Last device: %s\n", hasLast ? "saved" : "none");

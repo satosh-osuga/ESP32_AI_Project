@@ -19,8 +19,14 @@
 //   A5 5A | 番号(2) | 長さ(2) | データ（1024 バイト。最後だけ短い） | CRC32(4。番号からデータの末尾まで)
 //   長さ 0 のブロックは、中止の指示。
 // 書き込み先は、使っていないほうのアプリ領域（OTA）。全体の MD5 とイメージの検証に成功したときだけ起動先を切り替えるので、
-// 途中で電源が切れても、失敗しても、前のプログラムで起動する。新しいプログラムが起動の途中で止まる場合は、
-// 次のリセットで前のプログラムに戻る（ロールバック）。
+// 途中で電源が切れても、失敗しても、前のプログラムで起動する。
+// 更新した直後の最初の起動（確定前）では、確定の前に自己診断をする（Project10.ino の setup）：
+//   I2S と Bluetooth を普通に起動し、Bluetooth が動き出したら確定して、待機に入る（スマートフォンへは接続しない）。
+//   I2S か Bluetooth の起動に失敗したら、すぐに前のプログラムに戻す。起動の途中で止まったときは、
+//   FW_VERIFY_WATCHDOG_MS（20秒）で再起動する。確定する前に再起動（例外・ウォッチドッグを含む）すると、
+//   ブートローダーが前のプログラムに戻す（ロールバック。CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE）。
+// 本体（BtFirmware.h）は、"FW OK" の後、2秒待ってから最長30秒、"FW CHECK" で新しいバージョンになったかを確かめる。
+// 20秒で戻る場合も、前のプログラムの起動の時間を入れて、その中に収まる。
 // パーティションは、OTA できる構成（PartitionScheme=min_spiffs）が必要。
 // 更新中は、状態表示の LED を点滅させ、起動状態の LED を点灯する（再起動するまで）。
 // Project10.ino の中（FW_VERSION、LED_PIN、POWER_LED_PIN、ledsBegin、ledSet、LOGT、restartToStandby の定義の後）で読み込む。
@@ -29,6 +35,7 @@
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
+#include <esp_timer.h>
 
 static_assert(FW_VERSION >= 100 && FW_VERSION <= 999, "FW_VERSION は3桁の整数（100 = 1.00）");
 
@@ -46,17 +53,49 @@ const uint32_t FW_BLOCK_TIMEOUT_MS = 10000;    // この時間、次のブロッ
 const uint32_t FW_BYTE_TIMEOUT_MS = 500;       // ブロックの途中で、続きを待つ時間
 const int FW_REPLY_REPEAT = 3;                 // 結果を続けて送る回数
 const uint32_t FW_LED_BLINK_MS = 250;          // 更新中に LED の点灯と消灯を切り替える間隔
+const uint32_t FW_VERIFY_WATCHDOG_MS = 20000;  // 更新直後の起動で、確定できないまま過ぎたら再起動（前のプログラムに戻る）する時間
 
 // 新しいプログラムが起動できたことを確認するまで、ロールバックの対象にしておく（コアの自動の確定を止める）
 extern "C" bool verifyRollbackLater() { return true; }
 
+// 更新した直後の最初の起動で、まだ確定していないか（USB で書き込んだプログラムは、false）
+bool fwPendingVerify() {
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK) return false;
+  return state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+static esp_timer_handle_t fwVerifyTimer = nullptr;
+
+// 確定の前に動き出さなくなったときのための見張り（タイマーのタスクで動くので、loop が止まっていても働く）。
+// 時間が来たら再起動する。確定前の再起動なので、ブートローダーが前のプログラムに戻す
+void fwVerifyWatchdogStart() {
+  esp_timer_create_args_t args = {};
+  args.callback = [](void*) {
+    esp_rom_printf("FW: self-check timeout, restarting (rollback)\n");
+    esp_restart();
+  };
+  args.name = "fwVerify";
+  if (esp_timer_create(&args, &fwVerifyTimer) != ESP_OK) return;
+  esp_timer_start_once(fwVerifyTimer, (uint64_t)FW_VERIFY_WATCHDOG_MS * 1000);
+}
+
 // 起動できたので、このプログラムを確定する（更新直後でなければ、何もしない）。再起動する処理より前に呼ぶ
 void fwConfirmRunning() {
-  esp_ota_img_states_t state;
-  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK) return;
-  if (state != ESP_OTA_IMG_PENDING_VERIFY) return;
+  if (!fwPendingVerify()) return;
+  if (fwVerifyTimer) esp_timer_stop(fwVerifyTimer);
   esp_ota_mark_app_valid_cancel_rollback();
   LOGT("FW: new firmware confirmed");
+}
+
+// 起動に失敗した（戻らない）。更新直後なら、すぐに前のプログラムに戻す。そうでなければ止まる
+void fwBootFailed() {
+  if (fwPendingVerify()) {
+    LOGT("FW: self-check failed, rolling back");
+    Serial.flush();
+    esp_ota_mark_app_invalid_rollback_and_reboot();  // 失敗したときだけ戻ってくる。そのときは見張りが再起動する
+  }
+  while (true) delay(1000);
 }
 
 // "FW CHECK v" への返事
