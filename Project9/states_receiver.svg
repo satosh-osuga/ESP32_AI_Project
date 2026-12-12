@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="620" viewBox="0 0 760 620" role="img" aria-label="受信係の状態遷移図">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;text-anchor:middle}
+.name{font-size:19px;font-weight:bold}
+.small{fill:#9aa5b4;font-size:14px}
+.label{font-size:15px}
+.l{text-anchor:start}
+.r{text-anchor:end}
+.frame{fill:none;stroke:#9aa5b4;stroke-dasharray:6 5}
+.main{fill:#14181e;stroke:#ff5a5f;stroke-width:2.5}
+.part{fill:#14181e;stroke:#9aa5b4;stroke-width:1.5}
+.line{stroke:#9aa5b4;stroke-width:2;fill:none}
+</style>
+<rect x="0" y="0" width="760" height="620" fill="#000"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<circle cx="160" cy="20" r="7" fill="#e6e9ee"/>
+<polyline class="line" points="160,20 160,58" marker-end="url(#a)"/>
+<text class="label l" x="174" y="26">電源 ON、リセット</text>
+<rect class="part" x="60" y="60" width="200" height="70" rx="10"/>
+<text class="name" x="160" y="92">接続待ち</text>
+<text class="small" x="160" y="114">スマートフォンに再接続</text>
+<rect class="main" x="520" y="60" width="200" height="70" rx="10"/>
+<text class="name" x="620" y="92">接続中</text>
+<text class="small" x="620" y="114">音を本体へ送る</text>
+<rect class="part" x="60" y="280" width="200" height="70" rx="10"/>
+<text class="name" x="160" y="312">待機</text>
+<text class="small" x="160" y="334">Bluetooth オフ、省電力</text>
+<rect class="part" x="520" y="280" width="200" height="70" rx="10"/>
+<text class="name" x="620" y="312">接続の維持</text>
+<text class="small" x="620" y="334">スマートフォンを一時停止</text>
+<rect class="part" x="60" y="460" width="200" height="70" rx="10"/>
+<text class="name" x="160" y="502">ファーム更新中</text>
+<rect class="part" x="520" y="460" width="200" height="70" rx="10"/>
+<text class="name" x="620" y="492">自己診断</text>
+<text class="small" x="620" y="514">新しいプログラムの確認</text>
+<polyline class="line" points="260,80 518,80" marker-end="url(#a)"/>
+<text class="label" x="390" y="70">スマートフォンと接続</text>
+<polyline class="line" points="520,110 262,110" marker-end="url(#a)"/>
+<text class="label" x="390" y="130">スマートフォンと切断</text>
+<polyline class="line" points="120,130 120,278" marker-end="url(#a)"/>
+<text class="label" x="70" y="186">IDLE、</text>
+<text class="label" x="70" y="205">SLEEP、</text>
+<text class="label" x="70" y="224">無通信3分</text>
+<polyline class="line" points="200,280 200,132" marker-end="url(#a)"/>
+<text class="label l" x="208" y="180">WAKE</text>
+<text class="label l" x="208" y="199">（再起動）</text>
+<polyline class="line" points="600,130 600,278" marker-end="url(#a)"/>
+<text class="label r" x="592" y="190">IDLE</text>
+<polyline class="line" points="660,280 660,132" marker-end="url(#a)"/>
+<text class="label l" x="668" y="190">WAKE</text>
+<polyline class="line" points="540,130 540,235 310,235 310,298 262,298" marker-end="url(#a)"/>
+<text class="label" x="430" y="225">SLEEP、無通信3分</text>
+<polyline class="line" points="520,325 262,325" marker-end="url(#a)"/>
+<text class="label" x="390" y="345">3分経過、SLEEP、</text>
+<text class="label" x="390" y="364">スマートフォンの切断</text>
+<polyline class="line" points="120,350 120,458" marker-end="url(#a)"/>
+<text class="label r" x="112" y="398">FW</text>
+<text class="label r" x="112" y="417">BEGIN</text>
+<polyline class="line" points="170,460 170,352" marker-end="url(#a)"/>
+<text class="label l" x="178" y="445">失敗</text>
+<polyline class="line" points="260,495 518,495" marker-end="url(#a)"/>
+<text class="label" x="390" y="485">書き込み成功（再起動）</text>
+<polyline class="line" points="580,460 580,410 230,410 230,352" marker-end="url(#a)"/>
+<text class="label" x="405" y="400">正常（プログラムを確定）</text>
+<polyline class="line" points="620,530 620,590 14,590 14,95 58,95" marker-end="url(#a)"/>
+<text class="label" x="330" y="580">異常（前のプログラムに戻して再起動）</text>
+</svg>

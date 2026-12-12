@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="510" viewBox="0 0 760 510" role="img" aria-label="曲の再生の状態遷移図">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;text-anchor:middle}
+.name{font-size:19px;font-weight:bold}
+.small{fill:#9aa5b4;font-size:14px}
+.label{font-size:15px}
+.l{text-anchor:start}
+.r{text-anchor:end}
+.frame{fill:none;stroke:#9aa5b4;stroke-dasharray:6 5}
+.main{fill:#14181e;stroke:#ff5a5f;stroke-width:2.5}
+.part{fill:#14181e;stroke:#9aa5b4;stroke-width:1.5}
+.line{stroke:#9aa5b4;stroke-width:2;fill:none}
+</style>
+<rect x="0" y="0" width="760" height="510" fill="#000"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<circle cx="100" cy="14" r="7" fill="#e6e9ee"/>
+<polyline class="line" points="100,14 100,48" marker-end="url(#a)"/>
+<rect class="part" x="20" y="50" width="160" height="64" rx="10"/>
+<text class="name" x="100" y="79">停止</text>
+<text class="small" x="100" y="101">IDLE</text>
+<rect class="part" x="300" y="50" width="160" height="64" rx="10"/>
+<text class="name" x="380" y="79">接続中</text>
+<text class="small" x="380" y="101">CONNECTING</text>
+<rect class="part" x="580" y="50" width="160" height="64" rx="10"/>
+<text class="name" x="660" y="79">読み込み中</text>
+<text class="small" x="660" y="101">BUFFERING</text>
+<rect class="part" x="20" y="230" width="160" height="64" rx="10"/>
+<text class="name" x="100" y="259">エラー</text>
+<text class="small" x="100" y="281">ERROR</text>
+<rect class="main" x="580" y="230" width="160" height="64" rx="10"/>
+<text class="name" x="660" y="259">再生中</text>
+<text class="small" x="660" y="281">PLAYING</text>
+<rect class="part" x="580" y="420" width="160" height="64" rx="10"/>
+<text class="name" x="660" y="449">一時停止</text>
+<text class="small" x="660" y="471">PAUSED</text>
+<polyline class="line" points="180,82 298,82" marker-end="url(#a)"/>
+<text class="label" x="238" y="72">WiFi 接続</text>
+<polyline class="line" points="460,82 578,82" marker-end="url(#a)"/>
+<text class="label" x="518" y="72">曲を開けた</text>
+<polyline class="line" points="660,114 660,228" marker-end="url(#a)"/>
+<text class="label r" x="652" y="176">デコード開始</text>
+<polyline class="line" points="580,255 420,255 420,116" marker-end="url(#a)"/>
+<text class="label" x="503" y="226">曲の終わり、</text>
+<text class="label" x="503" y="245">曲の操作</text>
+<polyline class="line" points="350,114 350,278 182,278" marker-end="url(#a)"/>
+<text class="label" x="265" y="297">曲を開けない</text>
+<polyline class="line" points="180,244 315,244 315,116" marker-end="url(#a)"/>
+<text class="label" x="248" y="215">5秒後、</text>
+<text class="label" x="248" y="234">次の曲へ</text>
+<polyline class="line" points="100,230 100,116" marker-end="url(#a)"/>
+<text class="label r" x="92" y="176">WiFi 切断</text>
+<polyline class="line" points="580,280 500,280 500,335 100,335 100,296" marker-end="url(#a)"/>
+<text class="label" x="240" y="355">再生の失敗、WiFi 切断</text>
+<polyline class="line" points="630,294 630,418" marker-end="url(#a)"/>
+<text class="label r" x="622" y="360">一時停止</text>
+<polyline class="line" points="690,420 690,296" marker-end="url(#a)"/>
+<text class="label l" x="698" y="360">再開</text>
+<polyline class="line" points="580,452 385,452 385,116" marker-end="url(#a)"/>
+<text class="label" x="483" y="442">曲の操作</text>
+</svg>

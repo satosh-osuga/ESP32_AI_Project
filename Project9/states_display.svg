@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="490" viewBox="0 0 760 490" role="img" aria-label="本体の画面の状態遷移図">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;text-anchor:middle}
+.name{font-size:19px;font-weight:bold}
+.small{fill:#9aa5b4;font-size:14px}
+.label{font-size:15px}
+.l{text-anchor:start}
+.r{text-anchor:end}
+.frame{fill:none;stroke:#9aa5b4;stroke-dasharray:6 5}
+.main{fill:#14181e;stroke:#ff5a5f;stroke-width:2.5}
+.part{fill:#14181e;stroke:#9aa5b4;stroke-width:1.5}
+.line{stroke:#9aa5b4;stroke-width:2;fill:none}
+</style>
+<rect x="0" y="0" width="760" height="490" fill="#000"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<rect class="part" x="280" y="16" width="200" height="56" rx="10"/>
+<text class="name" x="380" y="51">起動画面</text>
+<polyline class="line" points="380,72 380,118" marker-end="url(#a)"/>
+<text class="label l" x="392" y="101">WiFi 接続と曲一覧の作成が完了</text>
+<rect class="frame" x="20" y="120" width="720" height="172" rx="12"/>
+<text class="label" x="380" y="146">通常の表示（画面モードスイッチの短押しで切り替え）</text>
+<rect class="main" x="40" y="164" width="140" height="60" rx="10"/>
+<text class="name" x="110" y="191">スペクトラム</text>
+<text class="small" x="110" y="213">モード 1</text>
+<rect class="main" x="220" y="164" width="140" height="60" rx="10"/>
+<text class="name" x="290" y="191">VUメーター</text>
+<text class="small" x="290" y="213">モード 2</text>
+<rect class="main" x="400" y="164" width="140" height="60" rx="10"/>
+<text class="name" x="470" y="191">時刻</text>
+<text class="small" x="470" y="213">モード 3</text>
+<rect class="main" x="580" y="164" width="140" height="60" rx="10"/>
+<text class="name" x="650" y="191">星空</text>
+<text class="small" x="650" y="213">モード 4</text>
+<polyline class="line" points="180,194 218,194" marker-end="url(#a)"/>
+<polyline class="line" points="360,194 398,194" marker-end="url(#a)"/>
+<polyline class="line" points="540,194 578,194" marker-end="url(#a)"/>
+<polyline class="line" points="650,224 650,264 110,264 110,226" marker-end="url(#a)"/>
+<rect class="part" x="20" y="400" width="210" height="64" rx="10"/>
+<text class="name" x="125" y="429">自動の星空</text>
+<text class="small" x="125" y="451">スクリーンセーバー</text>
+<rect class="part" x="300" y="400" width="170" height="64" rx="10"/>
+<text class="name" x="385" y="439">診断画面</text>
+<rect class="part" x="560" y="400" width="180" height="64" rx="10"/>
+<text class="name" x="650" y="439">バッテリー診断</text>
+<polyline class="line" points="95,292 95,398" marker-end="url(#a)"/>
+<text class="label r" x="87" y="340">操作なし</text>
+<text class="label r" x="87" y="359">60秒</text>
+<polyline class="line" points="165,398 165,294" marker-end="url(#a)"/>
+<text class="label l" x="173" y="350">スイッチ操作</text>
+<polyline class="line" points="370,292 370,398" marker-end="url(#a)"/>
+<text class="label r" x="362" y="350">同時押し</text>
+<polyline class="line" points="430,400 430,294" marker-end="url(#a)"/>
+<text class="label l" x="438" y="350">短押し</text>
+<polyline class="line" points="470,432 558,432" marker-end="url(#a)"/>
+<text class="label" x="513" y="422">同時押し</text>
+<polyline class="line" points="600,400 600,294" marker-end="url(#a)"/>
+<text class="label l" x="608" y="350">同時押し、短押し</text>
+</svg>

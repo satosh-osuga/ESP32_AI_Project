@@ -8,6 +8,7 @@
 | [Web画面と Web API](web.md) | ブラウザーでの操作、API、アクセスの制限 |
 | [設定ファイル](settings.md) | NAS と DLNA、DisplayConfig.txt、SFTP（WinSCP）、曲一覧の保存、起動ログ |
 | [タスク構成](tasks.md) | FreeRTOS のタスクと2つのコアの分担 |
+| [状態遷移図](states.md) | 動作モード、曲の再生、受信係、画面の状態と切り替わる条件 |
 | [Bluetooth 受信係との接続仕様](bluetooth.md) | 配線図、通信コマンド、受信係が無い場合の処理 |
 | [配線図（ピン番号つき）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html) | スイッチ、PCM5102A、Bluetooth 受信係の接続 |
 
