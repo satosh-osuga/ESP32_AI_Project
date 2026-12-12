@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="560" viewBox="0 0 760 560" role="img" aria-label="受信係のプログラム領域と更新のブロック図">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;text-anchor:middle}
+.name{font-size:19px;font-weight:bold}
+.small{fill:#9aa5b4;font-size:14px}
+.label{font-size:15px}
+.l{text-anchor:start}
+.r{text-anchor:end}
+.frame{fill:none;stroke:#9aa5b4;stroke-dasharray:6 5}
+.main{fill:#14181e;stroke:#ff5a5f;stroke-width:2.5}
+.part{fill:#14181e;stroke:#9aa5b4;stroke-width:1.5}
+.line{stroke:#9aa5b4;stroke-width:2;fill:none}
+</style>
+<rect x="0" y="0" width="760" height="560" fill="#000"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<text class="name" x="110" y="30">通常</text>
+<rect class="frame" x="10" y="44" width="200" height="350" rx="12"/>
+<rect class="part" x="40" y="60" width="150" height="50" rx="10"/>
+<text class="name" x="115" y="92">起動先：①</text>
+<text class="name" x="380" y="30">更新中</text>
+<rect class="frame" x="280" y="44" width="200" height="350" rx="12"/>
+<rect class="part" x="310" y="60" width="150" height="50" rx="10"/>
+<text class="name" x="385" y="92">起動先：①</text>
+<text class="name" x="650" y="30">更新後</text>
+<rect class="frame" x="550" y="44" width="200" height="350" rx="12"/>
+<rect class="part" x="580" y="60" width="150" height="50" rx="10"/>
+<text class="name" x="655" y="92">起動先：②</text>
+<rect class="main" x="40" y="160" width="150" height="72" rx="10"/>
+<text class="name" x="115" y="193">① 元</text>
+<text class="small" x="115" y="215">動作中</text>
+<rect class="part" x="40" y="300" width="150" height="72" rx="10"/>
+<text class="name" x="115" y="333">②</text>
+<text class="small" x="115" y="355">空き、または以前の版</text>
+<rect class="main" x="310" y="160" width="150" height="72" rx="10"/>
+<text class="name" x="385" y="193">① 元</text>
+<text class="small" x="385" y="215">動作中</text>
+<rect class="part" x="310" y="300" width="150" height="72" rx="10"/>
+<text class="name" x="385" y="333">② 新</text>
+<text class="small" x="385" y="355">書き換え中</text>
+<rect class="part" x="580" y="160" width="150" height="72" rx="10"/>
+<text class="name" x="655" y="193">① 元</text>
+<text class="small" x="655" y="215">残しておく</text>
+<rect class="main" x="580" y="300" width="150" height="72" rx="10"/>
+<text class="name" x="655" y="333">② 新</text>
+<text class="small" x="655" y="355">動作中</text>
+<polyline class="line" points="115,110 115,158" marker-end="url(#a)"/>
+<polyline class="line" points="385,110 385,158" marker-end="url(#a)"/>
+<polyline class="line" points="580,85 564,85 564,336 578,336" marker-end="url(#a)"/>
+<polyline class="line" points="385,232 385,298" marker-end="url(#a)"/>
+<text class="label l" x="393" y="270">書き込む</text>
+<polyline class="line" points="210,218 278,218" marker-end="url(#a)"/>
+<text class="label" x="244" y="208">更新</text>
+<polyline class="line" points="480,218 548,218" marker-end="url(#a)"/>
+<text class="label" x="514" y="189">成功</text>
+<text class="label" x="514" y="208">リセット</text>
+<rect class="part" x="280" y="470" width="470" height="64" rx="10"/>
+<text class="name" x="515" y="499">失敗した場合は ① で起動する</text>
+<text class="small" x="515" y="521">起動先を ① のまま変えない、または ① に戻す</text>
+<polyline class="line" points="380,394 380,468" marker-end="url(#a)"/>
+<text class="label l" x="388" y="436">書き込みの失敗</text>
+<polyline class="line" points="650,394 650,468" marker-end="url(#a)"/>
+<text class="label r" x="642" y="436">起動の失敗</text>
+<polyline class="line" points="280,502 110,502 110,396" marker-end="url(#a)"/>
+<text class="label" x="195" y="492">リセット</text>
+</svg>
