@@ -312,7 +312,7 @@ struct ScreenData {
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
-  int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中）
+  int splash = 0;     // 起動中のスプラッシュ画面（0:なし、1:WiFi接続中、2:曲の一覧を作成中、3:Bluetooth の開始中）
   uint32_t rate = 0, kbps = 0;  // サンプリングレート（Hz）と平均ビットレート（kbps）。VUメーターの台座に出す
   DiagData diag;                // 診断画面の値（診断画面の表示中だけ集める）
   int vsysCv = 0;               // バッテリー診断画面の VSYS 電圧（0.01V単位）
@@ -386,6 +386,14 @@ static bool updateAutoSaver(bool blocked) {
                      millis() - operationMs >= displaySaverMs;
   return displayAutoSaver;
 }
+
+// Bluetooth 入力モードで起動（スリープからの復帰を含む）したときのスプラッシュ画面。曲の一覧は作らないので、
+// WiFi につながるまで表示し、時間は下の範囲にする（通常の起動の見え方にそろえる。WiFi が無くても終わる）。
+// 表示だけで、音や受信係との接続は待たせない。起動後にモードを切り替えたときは出さない
+const unsigned long DISPLAY_BT_SPLASH_MIN_MS = 3000;
+const unsigned long DISPLAY_BT_SPLASH_MAX_MS = 8000;
+static bool displayBtSplash = false;  // 表示中（一度終えたら、次の起動まで出さない）
+static unsigned long displayBtSplashMs = 0;
 
 static void collectScreenData(ScreenData& d) {
   NetState net = displayNet;
@@ -480,10 +488,19 @@ static void collectScreenData(ScreenData& d) {
     d.clock = elapsed;
   }
   d.historySerial = d.mode == MODE_BATTERY ? batteryHistorySerial : 0;
-  d.splash = !playerIsStarting() || net == NET_FATAL || playerBtMode() ? 0 : net == NET_CONNECTED ? 2 : 1;
+  const bool bt = playerBtMode();
+  if (displayBtSplash) {
+    const unsigned long shownMs = millis() - displayBtSplashMs;
+    if (!bt || net == NET_FATAL || shownMs >= DISPLAY_BT_SPLASH_MAX_MS ||
+        (net == NET_CONNECTED && shownMs >= DISPLAY_BT_SPLASH_MIN_MS)) {
+      displayBtSplash = false;  // モードを抜けた場合は、下の通常の起動の表示になる
+    }
+  }
+  if (bt) d.splash = !displayBtSplash ? 0 : net == NET_CONNECTED ? 3 : 1;
+  else d.splash = !playerIsStarting() || net == NET_FATAL ? 0 : net == NET_CONNECTED ? 2 : 1;
   if (d.splash) d.title = "Music Player";
-  if (playerBtMode()) {  // Bluetooth 入力：曲名の位置にスマートフォンの曲名（またはモード名）、取得元の位置に「Bluetooth」
-    if (d.mode != MODE_BATTERY) d.title = playerBtReceiving() ? btScreenTitle() : String("Bluetooth input - no signal");
+  if (bt) {  // Bluetooth 入力：曲名の位置にスマートフォンの曲名（またはモード名）、取得元の位置に「Bluetooth」
+    if (d.mode != MODE_BATTERY && !d.splash) d.title = playerBtReceiving() ? btScreenTitle() : String("Bluetooth input - no signal");
     d.source = "Bluetooth";
     d.sourceColor = RGB565_SKYBLUE;
   }
@@ -1454,7 +1471,9 @@ static void drawSplash(const ScreenData& d) {
   const int x = (DISPLAY_WIDTH - w) / 2 + d.shiftX;
   const int y = 6 + d.shiftY + SPECTRUM_Y + (SPECTRUM_HEIGHT - h) / 2;
   const int logoX = (w - SPLASH_LOGO_W) / 2, logoY = 4;
-  const String message = d.splash == 1 ? "Connecting WiFi..." : "Making track list...";
+  const String message = d.splash == 1   ? "Connecting WiFi..."
+                         : d.splash == 2 ? "Making track list..."
+                                         : "Starting Bluetooth...";
   canvas->fillRect(x, y, w, h, RGB565_BLUE);
   for (int row = border; row < h - border; row++) {
     for (int col = border; col < w - border; col++) {
@@ -1724,6 +1743,8 @@ bool displayInit() {
   displaySprite.fillSprite(RGB565_BLACK);
   if (!spectrumInit()) return false;
   if (!saverInit()) Serial.println("Screen saver initialization failed");  // セーバーが黒いままになるだけで、続行する
+  displayBtSplash = playerBtMode();  // Bluetooth 入力モードは、ここより前に復元してある
+  displayBtSplashMs = millis();
   displayPanel->setBrightness(DISPLAY_BRIGHTNESS_LEVELS[displayLevel - 1]);
   displayUserActivity();
   return xTaskCreatePinnedToCore(displayTask, "display", DISPLAY_TASK_STACK, nullptr, DISPLAY_TASK_PRIORITY,
