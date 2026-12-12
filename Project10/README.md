@@ -138,19 +138,12 @@ USB シリアルが CP2102 のボードは、Windows にドライバー（Silico
 └─ NotoSansJP24.vlw
 ```
 
-ファーム更新で使うファイル（`/BACKUP/esp32fw/`）:
-
 | ファイル | 内容 | 用意する方法 |
 |---|---|---|
-| `esp32fw_xxx.bin` | 受信係のプログラム（xxx は3桁のバージョン番号） | **SFTP でコピーする** |
-| `update.log` | 更新の結果と、失敗の理由 | 自動で作成 |
-| `update.log.old` | 古いログ（`update.log` が 8KB を超えると移す） | 自動で作成 |
-| `update.state` | 失敗した回数（更新に成功すると消える） | 自動で作成 |
-
-そのほかのファイル:
-
-| ファイル | 内容 | 用意する方法 |
-|---|---|---|
+| **`/BACKUP/esp32fw/esp32fw_xxx.bin`** | 受信係のプログラム（xxx は3桁のバージョン番号） | **SFTP でコピーする** |
+| `/BACKUP/esp32fw/update.log` | ファーム更新の結果と、失敗の理由 | 自動で作成 |
+| `/BACKUP/esp32fw/update.log.old` | 古いログ（`update.log` が 8KB を超えると移す） | 自動で作成 |
+| `/BACKUP/esp32fw/update.state` | ファーム更新に失敗した回数（更新に成功すると消える） | 自動で作成 |
 | `/Log/boot.log` | 起動とスリープの記録 | 自動で作成 |
 | `/DisplayConfig.txt` | 表示モード、明るさ | 自動で作成 |
 | `/index.html` | Web 画面 | 自動で作成 |
