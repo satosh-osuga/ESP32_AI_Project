@@ -4,6 +4,7 @@
 
 | 資料 | 内容 |
 |---|---|
+| [システム構成図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_System.html) | 本体、受信係、DAC、アンプ、つながる機器と信号の流れ |
 | [画面](screens.md) | 表示モード、スクリーンセーバー、バッテリー表示、診断画面 |
 | [Web画面と Web API](web.md) | ブラウザーでの操作、API、アクセスの制限 |
 | [設定ファイル](settings.md) | NAS と DLNA、DisplayConfig.txt、SFTP（WinSCP）、曲一覧の保存、起動ログ |
