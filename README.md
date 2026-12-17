@@ -83,11 +83,42 @@ Project9 は、Project7 の機能に次を追加したプレーヤーです。�
 - 漢字とカタカナの曲名表示（日本語フォントを本体にコピーした場合）
 - 星空のスクリーンセーバー、無音が3分続いたときの自動スリープ
 
+### システム構成
+
+![Project9 システム構成図](_Doc/Project9_System.svg)
+
+赤の実線は音声（WiFi、I2S、アナログ）、赤の破線は Bluetooth の音声、灰色は操作・設定・通信を表す。[HTML 版](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_System.html)
+
+| 機器 | 役割 |
+|---|---|
+| 本体（LilyGo T-Display-S3 AMOLED、ESP32-S3） | 曲の受信とデコード、画面表示、Web 画面、SFTP、スリープ。Bluetooth 入力モードでは、受信係の音声を再生する |
+| 受信係（ESP32-WROOM-32） | スマートフォンの音声を Bluetooth（A2DP）で受け、I2S で本体へ送る。ESP32-S3 は A2DP に対応していないため、別のマイコンで受ける |
+| PCM5102A | I2S のデジタル音声をアナログに変換する（DAC） |
+| ヘッドホンアンプ（LME49721 + BUF602） | ヘッドホンを鳴らす（[回路図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/HeadphoneAmp_LME49721_BUF602.html)。設計値で、実機は未確認）。スピーカー系につなぐ場合は使わない |
+| スイッチ（7個）と本体のボタン | 音量、再生/一時停止、フォルダー移動、表示モード、明るさ。長押しで Bluetooth 入力とスリープ |
+| LiPo 電池 | 本体の電源（任意）。USB 接続中は充電する。電圧は画面に表示し、下がるとスリープする |
+
+| 経路 | 方式 | 内容 |
+|---|---|---|
+| 取得元 → 本体 | WiFi（SMB2/3、DLNA、HTTP / HTTPS） | MP3、FLAC、AAC、M4A を受信してデコードする |
+| パソコン・スマートフォン ⇔ 本体 | WiFi（HTTP、SFTP） | Web 画面での操作と状態の表示。SFTP で設定ファイル、日本語フォント、受信係のファームを転送する |
+| NTP サーバー → 本体 | WiFi（NTP） | 時刻を合わせる（画面の時計、ログの時刻） |
+| スマートフォン → 受信係 | Bluetooth（A2DP、AVRCP） | SBC 形式、44.1 / 48 kHz の音声。曲名、音量、曲送りもやり取りする |
+| 受信係 → 本体 | I2S（受信係がマスター） | 16 bit、ステレオの音声 |
+| 本体 ⇔ 受信係 | UART（115200 bps） | 音量の連動、曲名、曲送り、待機の指示、ファーム更新 |
+| 本体 → PCM5102A | I2S（本体がマスター） | 32 bit、ステレオ。音量は本体でかける |
+| PCM5102A → ヘッドホンアンプ | アナログ（L、R、AGND） | 最大 2.1 Vrms |
+
+電源は、本体と受信係でそれぞれ別の USB から取る（電源線どうしは接続せず、GND だけを共通にする）。本体は LiPo 電池でも動作する。PCM5102A は本体の VSYS から、ヘッドホンアンプは 3.3V の電源から供給する。
+
+### 資料
+
 | 資料 | 内容 |
 |---|---|
 | [Project9 の目次](Project9/README.md) | 機能の説明、画面、Web 画面、設定ファイル、タスク構成 |
 | [Project10 の README](Project10/README.md) | 受信係の配線、書き込み、ファームウェアの更新、LED の表示 |
 | [接続仕様](Project9/bluetooth.md) | 本体と受信係の通信 |
+| [システム構成図（HTML 版）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_System.html) | 上の図と表 |
 | [配線図（ピン番号つき）](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html) | スイッチ、PCM5102A、Bluetooth 受信係の接続 |
 
 ### セットアップ

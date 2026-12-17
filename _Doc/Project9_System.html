@@ -13,18 +13,7 @@ h1 { font-size: 1.4rem; border-bottom: 2px solid #2f6feb; padding-bottom: 6px; }
 h2 { font-size: 1.15rem; margin-top: 28px; }
 .note { background: #101a2b; border-left: 4px solid #2f6feb; padding: 8px 14px; }
 .scroll { overflow-x: auto; }
-svg { width: 100%; height: auto; min-width: 900px; }
-svg text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, system-ui, sans-serif; }
-svg .head { font-size: 17px; font-weight: bold; }
-svg .name2 { font-size: 15px; font-weight: bold; }
-svg .small { font-size: 13px; fill: #9aa5b4; }
-svg .main { fill: none; stroke: #ff5a5f; stroke-width: 2.5; }
-svg .part { fill: #14181e; stroke: #9aa5b4; stroke-width: 1.5; }
-svg .dim { fill: #0a0c10; stroke: #4a525e; stroke-width: 1.5; stroke-dasharray: 5 4; }
-svg .ext { fill: #101a2b; stroke: #2f6feb; stroke-width: 1.5; }
-svg .data { stroke: #ff5a5f; stroke-width: 3.5; fill: none; }
-svg .bt { stroke: #ff5a5f; stroke-width: 3.5; fill: none; stroke-dasharray: 8 5; }
-svg .ctrl { stroke: #9aa5b4; stroke-width: 2; fill: none; }
+.scroll img { display: block; width: 100%; height: auto; min-width: 900px; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; vertical-align: top; }
 </style>
@@ -32,122 +21,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; vertica
 <body>
 <h1>Project9 システム構成図（ネットワーク音楽プレーヤー）</h1>
 <p class="note">本体（Project9）と Bluetooth 受信係（Project10）を中心に、つながる機器と信号の流れを示します。ピン番号は<a href="Project9_Wiring.html">配線図</a>を参照してください。</p>
-<div class="scroll"><svg viewBox="0 0 1220 830" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="システム構成図">
-<defs>
-<marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5a5f"/></marker>
-<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
-<marker id="acs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
-</defs>
-<rect class="ext" x="20" y="30" width="250" height="120" rx="8"/>
-<text class="head" x="145" y="56" text-anchor="middle">音楽ファイルの取得元</text>
-<text class="" x="145" y="84" text-anchor="middle">NAS（SMB2/3）</text>
-<text class="" x="145" y="108" text-anchor="middle">DLNA サーバー（MiniDLNA など）</text>
-<text class="" x="145" y="132" text-anchor="middle">インターネット（HTTP / HTTPS）</text>
-<rect class="ext" x="20" y="160" width="250" height="104" rx="8"/>
-<text class="head" x="145" y="186" text-anchor="middle">パソコン・スマートフォン</text>
-<text class="" x="145" y="214" text-anchor="middle">ブラウザー（Web 画面で操作）</text>
-<text class="" x="145" y="240" text-anchor="middle">WinSCP（SFTP でファイル転送）</text>
-<rect class="ext" x="20" y="280" width="250" height="40" rx="8"/>
-<text class="head" x="145" y="306" text-anchor="middle">NTP サーバー（時刻）</text>
-<rect class="ext" x="20" y="620" width="250" height="104" rx="8"/>
-<text class="head" x="145" y="646" text-anchor="middle">iPhone / Android</text>
-<text class="" x="145" y="674" text-anchor="middle">音楽アプリで再生</text>
-<text class="small" x="145" y="700" text-anchor="middle">（ペアリング名 StellaOne-Player）</text>
-<rect class="main" x="360" y="30" width="400" height="440" rx="12"/>
-<text class="head" x="560" y="60" text-anchor="middle">本体：T-Display-S3 AMOLED（ESP32-S3）</text>
-<rect class="part" x="378" y="84" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="105" text-anchor="middle">WiFi</text>
-<text class="small" x="464" y="124" text-anchor="middle">2.4 GHz</text>
-<rect class="part" x="378" y="146" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="167" text-anchor="middle">Web サーバー</text>
-<text class="small" x="464" y="186" text-anchor="middle">操作画面・API</text>
-<rect class="part" x="378" y="208" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="229" text-anchor="middle">SFTP サーバー</text>
-<text class="small" x="464" y="248" text-anchor="middle">設定・フォント・ファーム</text>
-<rect class="part" x="378" y="270" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="291" text-anchor="middle">時刻合わせ</text>
-<text class="small" x="464" y="310" text-anchor="middle">NTP</text>
-<rect class="dim" x="378" y="332" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="353" text-anchor="middle">Bluetooth</text>
-<text class="small" x="464" y="372" text-anchor="middle">未使用（A2DP 非対応）</text>
-<rect class="part" x="378" y="394" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="415" text-anchor="middle">スイッチ入力</text>
-<text class="small" x="464" y="434" text-anchor="middle">GPIO 割り込み</text>
-<rect class="part" x="570" y="84" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="105" text-anchor="middle">AMOLED 画面</text>
-<text class="small" x="656" y="124" text-anchor="middle">曲名・スペクトラムなど</text>
-<rect class="part" x="570" y="146" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="167" text-anchor="middle">FATFS（フラッシュ）</text>
-<text class="small" x="656" y="186" text-anchor="middle">設定・曲一覧・ログ</text>
-<rect class="part" x="570" y="208" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="229" text-anchor="middle">I2S 出力</text>
-<text class="small" x="656" y="248" text-anchor="middle">マスター、32 bit</text>
-<rect class="part" x="570" y="270" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="291" text-anchor="middle">I2S 入力</text>
-<text class="small" x="656" y="310" text-anchor="middle">スレーブ、16 bit</text>
-<rect class="part" x="570" y="332" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="353" text-anchor="middle">UART</text>
-<text class="small" x="656" y="372" text-anchor="middle">115200 bps</text>
-<rect class="part" x="570" y="394" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="415" text-anchor="middle">ADC</text>
-<text class="small" x="656" y="434" text-anchor="middle">電池・VSYS の電圧</text>
-<rect class="part" x="378" y="500" width="172" height="56" rx="8"/>
-<text class="name2" x="464" y="524" text-anchor="middle">スイッチ ×7</text>
-<text class="small" x="464" y="544" text-anchor="middle">＋本体のボタン 1個</text>
-<rect class="part" x="570" y="500" width="172" height="56" rx="8"/>
-<text class="name2" x="656" y="524" text-anchor="middle">LiPo 電池</text>
-<text class="small" x="656" y="544" text-anchor="middle">USB から充電</text>
-<polyline class="ctrl" points="464,500 464,452" marker-end="url(#ac)"/>
-<polyline class="ctrl" points="656,500 656,452" marker-end="url(#ac)"/>
-<rect class="main" x="360" y="590" width="400" height="170" rx="12"/>
-<text class="head" x="560" y="618" text-anchor="middle">受信係：ESP32-WROOM-32</text>
-<rect class="part" x="378" y="634" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="655" text-anchor="middle">Bluetooth</text>
-<text class="small" x="464" y="674" text-anchor="middle">A2DP・AVRCP 受信</text>
-<rect class="part" x="570" y="634" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="655" text-anchor="middle">I2S 出力</text>
-<text class="small" x="656" y="674" text-anchor="middle">マスター、16 bit</text>
-<rect class="part" x="378" y="696" width="172" height="48" rx="6"/>
-<text class="name2" x="464" y="717" text-anchor="middle">LED ×2</text>
-<text class="small" x="464" y="736" text-anchor="middle">起動状態・接続状態</text>
-<rect class="part" x="570" y="696" width="172" height="48" rx="6"/>
-<text class="name2" x="656" y="717" text-anchor="middle">UART</text>
-<text class="small" x="656" y="736" text-anchor="middle">115200 bps</text>
-<rect class="part" x="860" y="192" width="340" height="92" rx="8"/>
-<text class="head" x="1030" y="222" text-anchor="middle">PCM5102A（DAC）</text>
-<text class="" x="1030" y="248" text-anchor="middle">デジタル → アナログ</text>
-<text class="small" x="1030" y="270" text-anchor="middle">32 bit、最大 96 kHz</text>
-<rect class="part" x="860" y="334" width="340" height="92" rx="8"/>
-<text class="head" x="1030" y="364" text-anchor="middle">ヘッドホンアンプ</text>
-<text class="" x="1030" y="390" text-anchor="middle">LME49721 + BUF602</text>
-<text class="small" x="1030" y="412" text-anchor="middle">3.3 V 電源（設計値）</text>
-<rect class="part" x="860" y="476" width="340" height="58" rx="8"/>
-<text class="head" x="1030" y="511" text-anchor="middle">ヘッドホン</text>
-<polyline class="data" points="270,108 376,108" marker-end="url(#ad)"/>
-<text class="small" x="323" y="98" text-anchor="middle">音楽</text>
-<polyline class="data" points="742,238 858,238" marker-end="url(#ad)"/>
-<text class="small" x="800" y="228" text-anchor="middle">I2S</text>
-<polyline class="data" points="1030,284 1030,332" marker-end="url(#ad)"/>
-<text class="small" x="1040" y="314" text-anchor="start">アナログ（L・R）</text>
-<polyline class="data" points="1030,426 1030,474" marker-end="url(#ad)"/>
-<polyline class="bt" points="270,664 376,664" marker-end="url(#ad)"/>
-<text class="small" x="323" y="654" text-anchor="middle">Bluetooth</text>
-<polyline class="data" points="742,658 790,658 790,300 744,300" marker-end="url(#ad)"/>
-<text class="small" x="782" y="582" text-anchor="end">I2S（音声）</text>
-<polyline class="ctrl" points="270,176 376,176" marker-end="url(#ac)"/>
-<polyline class="ctrl" points="270,238 376,238" marker-end="url(#ac)"/>
-<text class="small" x="323" y="166" text-anchor="middle">WiFi</text>
-<polyline class="ctrl" points="270,300 376,300" marker-end="url(#ac)"/>
-<polyline class="ctrl" points="742,720 830,720 830,362 744,362" marker-start="url(#acs)" marker-end="url(#ac)"/>
-<text class="small" x="838" y="560" text-anchor="start">UART（音量・曲名・</text>
-<text class="small" x="838" y="578" text-anchor="start">曲送り・ファーム更新）</text>
-<polyline class="data" points="30,800 80,800"/>
-<text class="" x="90" y="805" text-anchor="start">音声（WiFi・I2S・アナログ）</text>
-<polyline class="bt" points="330,800 380,800"/>
-<text class="" x="390" y="805" text-anchor="start">音声（Bluetooth）</text>
-<polyline class="ctrl" points="560,800 610,800"/>
-<text class="" x="620" y="805" text-anchor="start">操作・設定・通信</text>
-</svg></div>
+<div class="scroll"><a href="Project9_System.svg"><img src="Project9_System.svg" alt="Project9 システム構成図"></a></div>
 
 <h2>機器の一覧</h2>
 <table>
