@@ -134,6 +134,7 @@ static void displaySaveConfig() {
   f.print("# SpecTop: spectrum color of the top row and the peak block (#RRGGBB)\r\n");
   f.print("# SpecHigh / SpecMid: spectrum block colors of the next " + String(SPEC_HIGH_ROWS) + " rows / the " + String(SPEC_MID_ROWS) + " rows below them (#RRGGBB)\r\n");
   f.print("# SpecLow: spectrum block color of the remaining lower rows (#RRGGBB)\r\n");
+  f.print("# Color samples: Red=#FF0000, Orange=#FF8000, SkyBlue=#88D0E8, LightGreen=#A0FF40, White=#FFFFFF\r\n");
   f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
   f.print("Bright=" + String((int)displayLevel) + "\r\n");
   f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
