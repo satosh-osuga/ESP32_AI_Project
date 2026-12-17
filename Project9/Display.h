@@ -68,6 +68,46 @@ static const MeterFaceStyle METER_FACE_STYLES[] = {
 const int METER_FACE_STYLE_COUNT = sizeof(METER_FACE_STYLES) / sizeof(METER_FACE_STYLES[0]);
 static volatile int meterFaceStyle = 0;  // METER_FACE_STYLES の番号
 
+// スペクトラムのブロックの色（24bit の 0xRRGGBB）。DisplayConfig.txt の SpecLow / SpecMid / SpecHigh / SpecTop で変える。
+// 初期値は RGB565_SKYBLUE（RGB565(136, 208, 232)）と RGB565_WHITE に相当する色
+const uint32_t SPEC_COLOR_DEFAULT = 0x88D0E8;
+const uint32_t SPEC_TOP_COLOR_DEFAULT = 0xFFFFFF;
+const int SPEC_TOP_ROWS = 1;   // TOP の段数（最上段から）
+const int SPEC_HIGH_ROWS = 3;  // 上部の段数（TOP の下）
+const int SPEC_MID_ROWS = 3;   // 中部の段数（上部の下）。残りの段が下部
+static uint32_t specColorLow = SPEC_COLOR_DEFAULT;   // 下部（中部より下の残りの段）
+static uint32_t specColorMid = SPEC_COLOR_DEFAULT;   // 中部
+static uint32_t specColorHigh = SPEC_COLOR_DEFAULT;  // 上部
+static uint32_t specColorTop = SPEC_TOP_COLOR_DEFAULT;  // 最上段のブロックと、最高点のブロック
+
+// 24bit の色を RGB565 にする
+static uint16_t rgb24To565(uint32_t c) { return RGB565((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF); }
+
+// 「#RRGGBB」（# は省略可、大文字小文字どちらでも可）を読む。読めなければ false
+static bool parseColor24(String val, uint32_t& out) {
+  if (val.startsWith("#")) val = val.substring(1);
+  if (val.length() != 6) return false;
+  uint32_t c = 0;
+  for (unsigned int i = 0; i < 6; i++) {
+    char ch = val[i];
+    int v;
+    if (ch >= '0' && ch <= '9') v = ch - '0';
+    else if (ch >= 'a' && ch <= 'f') v = ch - 'a' + 10;
+    else if (ch >= 'A' && ch <= 'F') v = ch - 'A' + 10;
+    else return false;
+    c = (c << 4) | v;
+  }
+  out = c;
+  return true;
+}
+
+// 色を「#RRGGBB」（大文字の16進）にする
+static String color24ToString(uint32_t c) {
+  char buf[8];
+  snprintf(buf, sizeof(buf), "#%06lX", (unsigned long)(c & 0xFFFFFF));
+  return String(buf);
+}
+
 // 設定ファイル（FATFS）。変更から DISPLAY_CONFIG_SAVE_DELAY_MS 後に書き込む（連続操作での書き込みを避ける）
 const char* DISPLAY_CONFIG_FILE = "/DisplayConfig.txt";
 const unsigned long DISPLAY_CONFIG_SAVE_DELAY_MS = 3000;
@@ -91,10 +131,17 @@ static void displaySaveConfig() {
   f.print("# Bright: 1-" + String(DISPLAY_LEVEL_COUNT) + " (brightness level)\r\n");
   f.print("# VuFace: color of the VU meter face (Yellow, Blue, Orange, White, Green, Red)\r\n");
   f.print("# SaverSec: seconds of no operation before the screen saver starts (0 = never)\r\n");
+  f.print("# SpecTop: spectrum color of the top row and the peak block (#RRGGBB)\r\n");
+  f.print("# SpecHigh / SpecMid: spectrum block colors of the next " + String(SPEC_HIGH_ROWS) + " rows / the " + String(SPEC_MID_ROWS) + " rows below them (#RRGGBB)\r\n");
+  f.print("# SpecLow: spectrum block color of the remaining lower rows (#RRGGBB)\r\n");
   f.print("DisplayMode=" + String((int)displayMode) + "\r\n");
   f.print("Bright=" + String((int)displayLevel) + "\r\n");
   f.print("VuFace=" + String(METER_FACE_STYLES[meterFaceStyle].name) + "\r\n");
   f.print("SaverSec=" + String(displaySaverMs / 1000UL) + "\r\n");
+  f.print("SpecLow=" + color24ToString(specColorLow) + "\r\n");
+  f.print("SpecMid=" + color24ToString(specColorMid) + "\r\n");
+  f.print("SpecHigh=" + color24ToString(specColorHigh) + "\r\n");
+  f.print("SpecTop=" + color24ToString(specColorTop) + "\r\n");
   f.close();
 }
 
@@ -142,11 +189,16 @@ void displayLoadConfig() {
       for (int i = 0; i < METER_FACE_STYLE_COUNT; i++) {
         if (val.equalsIgnoreCase(METER_FACE_STYLES[i].name)) meterFaceStyle = i;
       }
-    }
+    } else if (key == "SPECLOW") parseColor24(val, specColorLow);
+    else if (key == "SPECMID") parseColor24(val, specColorMid);
+    else if (key == "SPECHIGH") parseColor24(val, specColorHigh);
+    else if (key == "SPECTOP") parseColor24(val, specColorTop);
   }
   f.close();
-  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s, SaverSec=%lu)\n", DISPLAY_CONFIG_FILE, (int)displayMode, (int)displayLevel,
-                METER_FACE_STYLES[meterFaceStyle].name, displaySaverMs / 1000UL);
+  Serial.printf("Loaded %s (DisplayMode=%d, Bright=%d, VuFace=%s, SaverSec=%lu, SpecLow=%s, SpecMid=%s, SpecHigh=%s, SpecTop=%s)\n", DISPLAY_CONFIG_FILE,
+                (int)displayMode, (int)displayLevel, METER_FACE_STYLES[meterFaceStyle].name, displaySaverMs / 1000UL,
+                color24ToString(specColorLow).c_str(), color24ToString(specColorMid).c_str(), color24ToString(specColorHigh).c_str(),
+                color24ToString(specColorTop).c_str());
 }
 
 // 減光を解除する
@@ -552,22 +604,35 @@ static bool updateBars() {
 }
 
 // 左半分に左チャンネル、右半分に右チャンネルを描く。
-// バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点だけ白いブロックで描く
+// バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点は SpecTop の色（初期値は白）のブロックで描く。
+// ブロックの色は段の位置で決める：上から SPEC_TOP_ROWS 段が SpecTop、次の SPEC_HIGH_ROWS 段が SpecHigh、
+// 次の SPEC_MID_ROWS 段が SpecMid、残りが SpecLow の色
 static void drawSpectrum(const ScreenData& d) {
   const int pitch = 21, width = 17, centerGap = 12;
   const int total = SPECTRUM_BARS * pitch - (pitch - width) + centerGap;
   const int left = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
   const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
   const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH - 1;  // 最上段のブロックの位置（領域からはみ出さない）
+  const int rows = maxBlock + 1;
+  const int topStart = rows - SPEC_TOP_ROWS;           // ここから上が TOP
+  const int highStart = topStart - SPEC_HIGH_ROWS;     // ここから上が上部
+  const int midStart = highStart - SPEC_MID_ROWS;      // ここから上が中部、これより下が下部
+  const uint16_t colorLow = rgb24To565(specColorLow);
+  const uint16_t colorMid = rgb24To565(specColorMid);
+  const uint16_t colorHigh = rgb24To565(specColorHigh);
+  const uint16_t colorTop = rgb24To565(specColorTop);
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int i = 0; i < SPECTRUM_BARS; i++) {
     int x = left + i * pitch + (i >= SPECTRUM_BANDS ? centerGap : 0);
-    int blocks = min(barHeights[i] / BLOCK_PITCH, maxBlock + 1);
-    for (int k = 0; k < blocks; k++) canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_SKYBLUE);
+    int blocks = min(barHeights[i] / BLOCK_PITCH, rows);
+    for (int k = 0; k < blocks; k++) {
+      uint16_t color = k >= topStart ? colorTop : k >= highStart ? colorHigh : k >= midStart ? colorMid : colorLow;
+      canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, color);
+    }
     if (peakHeights[i] > 0) {
       int k = min(peakHeights[i] / BLOCK_PITCH, maxBlock);
-      canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, RGB565_WHITE);
+      canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, colorTop);
     }
   }
 }
