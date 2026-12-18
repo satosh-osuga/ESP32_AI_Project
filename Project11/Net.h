@@ -3,7 +3,7 @@
 #ifndef NET_H
 #define NET_H
 
-// WiFi の接続（DHCP）と時刻の同期。待たずに戻るので、画面やボタンは止まらない。
+// WiFi の接続（固定 IP）と時刻の同期。待たずに戻るので、画面やボタンは止まらない。
 // 切れたときの再接続は、電波強度画面の間だけ止められるように、ライブラリの自動再接続を使わず netUpdate() で行う。
 // SSID・パスワード・IP アドレスはシリアルに出さない。
 
@@ -14,6 +14,7 @@
 #include "config.h"
 #include "Settings.h"
 
+static IPAddress localIp = LOCAL_IP;             // 使う IP アドレス（ipconfig.txt があれば、その値に変わる。SftpServer.h）
 static volatile bool ntpSynced = false;          // 起動後に一度でも時刻を合わせた
 static volatile unsigned long ntpSyncedMs = 0;   // 最後に時刻を合わせた時刻（millis）
 static bool netWasConnected = false;
@@ -33,6 +34,7 @@ static void onTimeSync(struct timeval* tv) {
 static void netConnect() {
   netAttemptMs = millis();
   WiFi.disconnectAsync();  // 前の接続の試行が残っていれば取り消す
+  if (!WiFi.config(localIp, GATEWAY, SUBNET, PRIMARY_DNS, SECONDARY_DNS)) Serial.println("Static IP configuration failed");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 

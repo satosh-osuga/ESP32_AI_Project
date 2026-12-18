@@ -292,15 +292,16 @@ static void rssiLeave() {
 }
 
 // 電波強度画面の間、loop() から呼ぶ。描き直しが必要なら true
-// 非同期スキャン：終わったら集計し、前回の開始から SCAN_INTERVAL_MS 経ったら次を始める
-static bool rssiUpdate() {
+// 非同期スキャン：終わったら集計し、前回の開始から SCAN_INTERVAL_MS 経ったら次を始める。
+// hold が true の間は、次を始めない（スキャン中は接続先のチャンネルを離れ、SFTP の転送を妨げるため）
+static bool rssiUpdate(bool hold) {
   bool redraw = false;
   const int16_t result = WiFi.scanComplete();
   if (result >= 0) {
     collectResults(result);
     redraw = true;
   }
-  if (result != WIFI_SCAN_RUNNING && millis() - scanMs >= SCAN_INTERVAL_MS) {
+  if (!hold && result != WIFI_SCAN_RUNNING && millis() - scanMs >= SCAN_INTERVAL_MS) {
     if (result == WIFI_SCAN_FAILED) WiFi.scanDelete();
     scanMs = millis();
     startScan();

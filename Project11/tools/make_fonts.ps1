@@ -11,7 +11,10 @@
 #   powershell -ExecutionPolicy Bypass -File Project11\tools\make_fonts.ps1 -Name FontTest30 -Chars '0123' -EmSize 30
 #
 # 元のフォントは Noto Sans JP（SIL Open Font License 1.1。Windows 11 に入っている可変フォント）。
-# 使う文字だけを収録する。地点名などの文字を変えたら、表の文字を直して作り直すこと。
+# 引数なしのときは、本体の FATFS に置く日本語フォント Project11/data/NotoSansJP42.vlw も作る（-DataOnly なら、それだけを作る）。
+# こちらは JIS 第1水準漢字・かな・英数字・記号を収録する。文字コードの順に並べる（本体が確認するので、順番を変えないこと）。
+#
+# ヘッダーのフォントは、使う文字だけを収録する。地点名などの文字を変えたら、表の文字を直して作り直すこと。
 # 元のフォントに無い文字があればエラーにする。
 param(
   [string]$Name = '',        # 配列名。ファイル名は <配列名>.h
@@ -19,7 +22,8 @@ param(
   [int]$EmSize = 0,          # 文字の大きさ（画素）。漢字の幅になる
   [string]$Weight = 'Bold',
   [string]$FontFile = "$env:WINDIR\Fonts\NotoSansJP-VF.ttf",
-  [string]$OutputFolder = (Join-Path $PSScriptRoot '..')
+  [string]$OutputFolder = (Join-Path $PSScriptRoot '..'),
+  [switch]$DataOnly          # 日本語フォントのファイルだけを作る
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, WindowsBase, System.Xaml
@@ -45,8 +49,9 @@ public static class VlwFontBuilder {
     s.WriteByte((byte)v);
   }
 
-  // codes は昇順。戻り値は VLW 形式のデータ。元のフォントに無い文字があれば例外にする
-  public static byte[] Build(GlyphTypeface face, int[] codes, int em) {
+  // codes は昇順。戻り値は VLW 形式のデータ。元のフォントに無い文字があれば例外にする。
+  // allowEmpty なら、画素の無い文字（全角の空白）を、幅と高さが 0 の文字として収録する
+  public static byte[] Build(GlyphTypeface face, int[] codes, int em, bool allowEmpty) {
     // 1文字を描くマス目の大きさは、文字の大きさに合わせる（上下左右に余裕をとる）
     int cell = em * 2, originX = em / 2, baseline = em * 5 / 4;
     int maxAscent = 0, maxDescent = 0;
@@ -80,8 +85,14 @@ public static class VlwFontBuilder {
           y1 = Math.Max(y1, y);
         }
       }
-      if (x1 < 0) throw new Exception("Empty glyph: U+" + code.ToString("X4"));
-      if (x0 == 0 || y0 == 0 || x1 == cell - 1 || y1 == cell - 1) {
+      if (x1 < 0) {
+        if (!allowEmpty) throw new Exception("Empty glyph: U+" + code.ToString("X4"));
+        x0 = originX;
+        x1 = originX - 1;
+        y0 = baseline;
+        y1 = baseline - 1;
+      }
+      if (x0 <= 0 || y0 == 0 || x1 == cell - 1 || y1 == cell - 1) {
         throw new Exception("Glyph does not fit: U+" + code.ToString("X4"));
       }
 
@@ -135,7 +146,7 @@ public static class VlwFontBuilder {
 '@
 
 # ---------- 収録するフォント ----------
-$places = '札幌仙台東京横浜新潟名古屋大阪広島福岡那覇'   # Settings.h の LOCATIONS の漢字
+$places = '札幌仙台東京横浜新潟名古屋大阪広島福岡那覇-'   # Settings.h の LOCATIONS の漢字と、表示できない地点名の代わりの「---」
 $fonts = @(
   @{ Name = 'FontPlace44';   EmSize = 44;  Weight = 'Bold';   Chars = $places }
   @{ Name = 'FontList30';    EmSize = 30;  Weight = 'Bold';   Chars = $places }
@@ -154,18 +165,25 @@ $family = @([System.Windows.Media.Fonts]::GetFontFamilies($uri))[0]
 if (-not $family) { throw "Font not found: $FontFile" }
 $folder = (Resolve-Path $OutputFolder).Path
 
-foreach ($f in $fonts) {
+# 太さを選んで、字形を取り出す
+function Get-Face([string]$weight) {
   $typeface = New-Object System.Windows.Media.Typeface($family, [System.Windows.FontStyles]::Normal,
-    [System.Windows.FontWeights]::($f.Weight), [System.Windows.FontStretches]::Normal)
+    [System.Windows.FontWeights]::$weight, [System.Windows.FontStretches]::Normal)
   $face = $null
   if (-not $typeface.TryGetGlyphTypeface([ref]$face)) { throw "Cannot load glyphs: $FontFile" }
+  return $face
+}
+
+if ($DataOnly) { $fonts = @() }
+foreach ($f in $fonts) {
+  $face = Get-Face $f.Weight
 
   # 文字コードの順に並べ、重複を除く
   $codes = New-Object 'System.Collections.Generic.SortedSet[int]'
   foreach ($c in $f.Chars.ToCharArray()) { [void]$codes.Add([int]$c) }
   $array = New-Object 'int[]' $codes.Count
   $codes.CopyTo($array)
-  $data = [VlwFontBuilder]::Build($face, $array, $f.EmSize)
+  $data = [VlwFontBuilder]::Build($face, $array, $f.EmSize, $false)
 
   $list = -join ($array | ForEach-Object { [char]$_ })
   $guard = $f.Name.ToUpper() + '_H'
@@ -190,5 +208,36 @@ $([VlwFontBuilder]::ToC($data))};
 "@
   $path = Join-Path $folder ($f.Name + '.h')
   [System.IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
+  '{0}: {1} glyphs, {2:N0} bytes' -f $path, $array.Count, $data.Length
+}
+
+# ---------- 本体の FATFS に置く日本語フォント ----------
+if (-not $Name) {
+  $codes = New-Object 'System.Collections.Generic.SortedSet[int]'
+  function Add-Range([int]$from, [int]$to) { for ($c = $from; $c -le $to; $c++) { [void]$codes.Add($c) } }
+  Add-Range 0x0021 0x007E   # 英数字・記号（半角の空白は、本体が幅を決める）
+  Add-Range 0x2212 0x2212   # マイナス
+  Add-Range 0x301C 0x301C   # 波ダッシュ
+  Add-Range 0x3041 0x3096   # ひらがな
+  Add-Range 0x30A1 0x30FA   # カタカナ
+  Add-Range 0xFF01 0xFF5E   # 全角英数・記号
+
+  # JIS X 0208 の 1・2 区の先頭（基本の記号）と 16〜47 区（第1水準漢字）を、Shift_JIS の番号から求める
+  $sjis = [System.Text.Encoding]::GetEncoding(932)
+  foreach ($range in @(@(0x8140, 0x81AC), @(0x889F, 0x9872))) {
+    for ($n = $range[0]; $n -le $range[1]; $n++) {
+      $trail = $n -band 0xFF
+      if ($trail -lt 0x40 -or $trail -eq 0x7F -or $trail -gt 0xFC) { continue }
+      $text = $sjis.GetString([byte[]]@(($n -shr 8), $trail))
+      if ($text.Length -eq 1) { [void]$codes.Add([int][char]$text) }
+    }
+  }
+  $array = New-Object 'int[]' $codes.Count
+  $codes.CopyTo($array)
+  $data = [VlwFontBuilder]::Build((Get-Face 'Bold'), $array, 42, $true)
+  $dataFolder = Join-Path $folder 'data'
+  [void](New-Item -ItemType Directory -Force $dataFolder)
+  $path = Join-Path $dataFolder 'NotoSansJP42.vlw'
+  [System.IO.File]::WriteAllBytes($path, $data)
   '{0}: {1} glyphs, {2:N0} bytes' -f $path, $array.Count, $data.Length
 }

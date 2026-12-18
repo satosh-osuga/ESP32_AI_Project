@@ -4,7 +4,7 @@
 #define VLW_FONT_H
 
 // VLW形式（Processing / TFT_eSPI のスムーズフォント）の配列を、drawPixel を持つ描画先（TFT_eSPI のスプライト、Arduino_GFX の Arduino_Canvas など）に描画する。
-// Project9/VlwFont.h の写し。Project11 では、字間と背景色を指定して描く drawOn と、描く範囲を求める inkBounds を加えた。
+// Project9/VlwFont.h の写し。Project11 では、字間と背景色を指定して描く drawOn と、描く範囲を求める inkBounds、ベースラインの位置 baseline を加えた。
 // 形式（数値はビッグエンディアンの32bit）:
 //   ヘッダー24バイト: 文字数, 版, サイズ, 予約, ascent, descent
 //   文字ごとに28バイト: コード, 高さ, 幅, 送り幅, 上端（ベースラインからの高さ）, 左端のずれ, 予約
@@ -30,6 +30,9 @@ public:
   }
 
   int height() const { return ascent + descent; }
+
+  // 上端からベースラインまでの高さ（大きさの違うフォントの、文字の高さを揃えるときに使う）
+  int baseline() const { return ascent; }
 
   // ファイルから読んだデータ（size バイト）の文字数。ヘッダーがおかしければ 0
   static int glyphCount(const uint8_t* data, size_t size) {

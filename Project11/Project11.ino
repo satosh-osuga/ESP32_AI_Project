@@ -4,9 +4,13 @@
 // Project11 : 時計・天気と WiFi 電波強度（LILYGO T-Display-S3 AMOLED V1.0）
 //
 // WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
+// 地点の一覧と日本語フォントは、SFTP で FATFS に置ける。
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
+//   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
+//   Places.h         地点の表（locations.txt）
+//   PlaceFont.h      地点名のフォント（日本語フォントのファイルと内蔵フォント）
 //   Weather.h        天気の取得（別タスク）
 //   WeatherScreen.h  時計・天気の画面と地点リスト
 //   WeatherIcons.h   天気アイコン
@@ -14,6 +18,7 @@
 //   Display.h        画面の初期化と描画の補助
 
 #include <Arduino_GFX_Library.h>
+#include <FFat.h>
 #include <WiFi.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
@@ -22,6 +27,9 @@
 #include "Button.h"
 #include "Display.h"
 #include "Net.h"
+#include "SftpServer.h"
+#include "Places.h"
+#include "PlaceFont.h"
 #include "Weather.h"
 #include "WeatherScreen.h"
 #include "RssiScreen.h"
@@ -36,6 +44,7 @@ static Button powerButton = { POWER_PINS, sizeof(POWER_PINS), false, false, 0 };
 // ディープスリープに入る。電源ボタンのどれかを押すと復帰する（復帰は再起動と同じで setup() から始まる）
 static void enterSleep() {
   Serial.println("Entering sleep");
+  closeSftpSessions();  // 開いているファイルを閉じる
   WiFi.scanDelete();
   WiFi.mode(WIFI_OFF);
   canvas->fillScreen(RGB565_BLACK);
@@ -65,7 +74,7 @@ static void enterSleep() {
 }
 
 // ---------- メイン ----------
-static unsigned long activityMs = 0;  // 最後に操作した時刻
+static unsigned long operationMs = 0;  // 最後にボタンを操作した時刻
 static bool dimmed = false;
 
 static bool rssiMode = false;         // true: 電波強度画面、false: 時計・天気の画面
@@ -75,7 +84,7 @@ static unsigned long listMs = 0;      // 地点リストで最後に操作した
 static bool redraw = true;            // 描き直しが必要
 
 static void wakeScreen() {
-  activityMs = millis();
+  operationMs = millis();
   if (dimmed) {
     dimmed = false;
     panel->setBrightness(BRIGHTNESS_NORMAL);
@@ -106,7 +115,7 @@ static void closeList() {
 // 地点リストの選択を上下に動かす（端は反対側へ回る）
 static void moveCursor(int step) {
   if (!listOpen) return;
-  listCursor = (listCursor + step + LOCATION_COUNT) % LOCATION_COUNT;
+  listCursor = (listCursor + step + placeCount) % placeCount;
   listMs = millis();
   redraw = true;
 }
@@ -194,10 +203,17 @@ void setup() {
   labelLayout();
   clearResults();
 
-  netBegin();
+  // マウントできないときだけフォーマットする（Project9 と同じパーティションなので、置いてあるファイルはそのまま使える）
+  const bool fsOk = FFat.begin(true);
+  if (fsOk) loadIpConfig();
+  else Serial.println("FATFS mount failed. SFTP is disabled");
+  netBegin();  // 接続を待つ間に、残りの準備を進める
+  placesInit(fsOk);
+  placeFontInit(fsOk);
+  if (fsOk) sftpServerBegin();
   weatherBegin();
   weatherDayReset();
-  activityMs = millis();
+  operationMs = millis();
 }
 
 void loop() {
@@ -207,9 +223,10 @@ void loop() {
 
   updateButtons();
   netUpdate();
+  sftpServerUpdate();
 
   if (rssiMode) {
-    if (rssiUpdate()) redraw = true;
+    if (rssiUpdate(sftpBusy())) redraw = true;
   } else {
     weatherUpdate(netConnected() && timeSynced());
     if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) closeList();
@@ -226,12 +243,14 @@ void loop() {
     redraw = true;
   }
 
-  if (!dimmed && millis() - activityMs >= DIM_MS) {
+  if (!dimmed && millis() - operationMs >= DIM_MS) {
     dimmed = true;
     panel->setBrightness(BRIGHTNESS_DIM);
   }
   // 時計・天気の画面は、時計として使うため自動ではスリープしない
-  if (rssiMode && AUTO_SLEEP_MS > 0 && millis() - activityMs >= AUTO_SLEEP_MS) enterSleep();
+  if (rssiMode && AUTO_SLEEP_MS > 0 && millis() - operationMs >= AUTO_SLEEP_MS && !activityWithin(AUTO_SLEEP_MS)) {
+    enterSleep();
+  }
 
   if (rssiMode) {
     if (redraw) drawRssiScreen();
@@ -246,5 +265,5 @@ void loop() {
     }
   }
   redraw = false;
-  delay(5);
+  delay(activityWithin(SFTP_BUSY_MS) ? 1 : 5);  // 転送中は、待ち時間を短くする
 }

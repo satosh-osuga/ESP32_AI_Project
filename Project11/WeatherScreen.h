@@ -7,14 +7,13 @@
 
 #include "Display.h"
 #include "Net.h"
+#include "PlaceFont.h"
 #include "Settings.h"
 #include "VlwFont.h"
 #include "Weather.h"
 #include "WeatherIcons.h"
 #include "FontDate32.h"
-#include "FontList30.h"
 #include "FontPercent52.h"
-#include "FontPlace44.h"
 #include "FontText26.h"
 
 // 画面に出す内容。変わったときだけ描き直す
@@ -81,16 +80,16 @@ static String percentText(const WeatherView& v) {
 }
 
 // ---------- 描画 ----------
-static const VlwFont placeFont(FontPlace44);
-static const VlwFont listFont(FontList30);
 static const VlwFont dateFont(FontDate32);
 static const VlwFont textFont(FontText26);
 static const VlwFont percentFont(FontPercent52);
 
 // 配置（ずらす前の座標。ずらし分 6 ドットを右と下に残し、530x234 に収める）
 static const int LEFT_X = 10;             // 地点名と日付の左端
-static const int PLACE_Y = 6;             // 地点名の上端
+static const int PLACE_Y = 6;             // 地点名の上端（内蔵フォントのとき。ファイルのフォントは、ベースラインを揃える）
 static const int OFFLINE_X = 150;         // 「WiFi未接続」の左端（3文字の地点名の右）。下端は地点名に揃える
+static const int OFFLINE_PLACE_W = 134;   // 地点名の幅がこれを超えるときは、「WiFi未接続」を時刻と日付の間に出す
+static const int OFFLINE_LOW_Y = 181;     // そのときの「WiFi未接続」の下端
 static const int BOTTOM_Y = 225;          // 日付、「降水確率」、降水確率の数字の下端（この行まで描く）
 static const int RIGHT_CENTER_X = 402;    // 見出しとアイコンの中央
 static const int HEADING_Y = 8;           // 見出し（「今日」「明日」）の上端
@@ -177,11 +176,14 @@ static void drawWeatherScreen(const WeatherView& v) {
   canvas->fillScreen(RGB565_BLACK);
 
   // 左側：地点名、接続状態、時刻、日付
-  placeFont.draw(canvas, LOCATIONS[v.location].name, LEFT_X + x, PLACE_Y + y, COLOR_PLACE);
+  const PlaceLabel& label = placeLabels[v.location];
+  label.place->draw(canvas, label.text, LEFT_X + x, PLACE_Y + placeFont.baseline() - label.place->baseline() + y, COLOR_PLACE);
   if (!v.connected) {
     int left = 0, top = 0, right = 0, bottom = 0;
     placeFont.inkBounds("名古屋", 0, left, top, right, bottom);  // どの地点でも同じ高さにする
-    textFont.draw(canvas, "WiFi未接続", OFFLINE_X + x, topForBottom(textFont, "未接続", PLACE_Y + bottom - 1) + y, COLOR_OFFLINE);
+    const bool beside = label.place->width(label.text) <= OFFLINE_PLACE_W;
+    textFont.draw(canvas, "WiFi未接続", (beside ? OFFLINE_X : LEFT_X) + x,
+                  topForBottom(textFont, "未接続", beside ? PLACE_Y + bottom - 1 : OFFLINE_LOW_Y) + y, COLOR_OFFLINE);
   }
   drawTime(v.minutes, x, y);
   // 日付は漢字の下端で揃える（曜日のかっこは、少し下に出る）
@@ -196,10 +198,10 @@ static void drawWeatherScreen(const WeatherView& v) {
   canvas->flush();
 }
 
-// 地点リスト（2列。左の列を上から下、続けて右の列）
-static const int LIST_ROWS = (LOCATION_COUNT + 1) / 2;
-static const int LIST_LEFT = 2;           // 左の列の左端
-static const int LIST_TOP = 2;            // 1行目の上端
+// 地点リスト（5地点までは1列、それより多ければ2列。左の列を上から下、続けて右の列）
+static const int LIST_COLUMN_ROWS = 5;    // 1列に入る行数
+static const int LIST_AREA_W = 530;       // 表示に使う範囲（ずらし分 6 ドットを右と下に残す）。この中央に置く
+static const int LIST_AREA_H = 234;
 static const int LIST_CELL_W = 260;       // 選択枠の大きさ
 static const int LIST_CELL_H = 42;
 static const int LIST_PITCH_X = 266;      // 列の間隔
@@ -207,14 +209,20 @@ static const int LIST_PITCH_Y = 47;       // 行の間隔
 
 static void drawLocationList(int cursor) {
   canvas->fillScreen(RGB565_BLACK);
-  for (int i = 0; i < LOCATION_COUNT; i++) {
-    const int left = LIST_LEFT + i / LIST_ROWS * LIST_PITCH_X + shiftX;
-    const int top = LIST_TOP + i % LIST_ROWS * LIST_PITCH_Y + shiftY;
+  const int columns = placeCount <= LIST_COLUMN_ROWS ? 1 : 2;
+  const int rows = (placeCount + columns - 1) / columns;
+  const int originX = (LIST_AREA_W - (columns - 1) * LIST_PITCH_X - LIST_CELL_W) / 2;
+  const int originY = (LIST_AREA_H - (rows - 1) * LIST_PITCH_Y - LIST_CELL_H) / 2;
+  const int baseline = (LIST_CELL_H - listFont.height()) / 2 + listFont.baseline();  // 枠の上端からの高さ。どの地点でも揃える
+  for (int i = 0; i < placeCount; i++) {
+    const PlaceLabel& label = placeLabels[i];
+    const int left = originX + i / rows * LIST_PITCH_X + shiftX;
+    const int top = originY + i % rows * LIST_PITCH_Y + shiftY;
     const bool selected = i == cursor;
     if (selected) canvas->fillRoundRect(left, top, LIST_CELL_W, LIST_CELL_H, 8, COLOR_LIST_SELECTED_BG);
-    listFont.drawOn(canvas, LOCATIONS[i].name, left + (LIST_CELL_W - listFont.width(LOCATIONS[i].name)) / 2,
-                    top + (LIST_CELL_H - listFont.height()) / 2, selected ? COLOR_LIST_SELECTED_TEXT : COLOR_LIST_TEXT,
-                    selected ? COLOR_LIST_SELECTED_BG : RGB565_BLACK);
+    label.list->drawOn(canvas, label.text, left + (LIST_CELL_W - label.list->width(label.text)) / 2,
+                       top + baseline - label.list->baseline(), selected ? COLOR_LIST_SELECTED_TEXT : COLOR_LIST_TEXT,
+                       selected ? COLOR_LIST_SELECTED_BG : RGB565_BLACK);
   }
   canvas->flush();
 }

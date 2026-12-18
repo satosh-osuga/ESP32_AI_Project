@@ -5,9 +5,12 @@
 
 #include <Arduino.h>
 
-// ========== WiFi 接続（SSID とパスワードは config.h） ==========
+// ========== WiFi 接続（SSID・パスワード・IP アドレスは config.h） ==========
 const unsigned long WIFI_RETRY_INTERVAL_MS = 20000; // 接続できないときに、接続をやり直す間隔
 const unsigned long WIFI_RECONNECT_DELAY_MS = 1000; // 接続が切れてから、再接続を始めるまでの時間
+
+// ========== SFTP（ポートなどは config.h） ==========
+const uint32_t SFTP_BUSY_MS = 3000;                 // 最後の操作・転送からこの時間は、電波強度のスキャンを始めない
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";
@@ -16,7 +19,9 @@ const char* NTP_TIMEZONE = "JST-9";                 // 日本標準時（UTC+9�
 const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;      // 再同期の間隔（1時間）
 
 // ========== 天気（Open-Meteo。APIキー不要） ==========
-// 地点の表。漢字を変えたら、tools/make_fonts.ps1 の表も直してフォントを作り直す
+// 内蔵の地点の表。FATFS に地点ファイルが無いときに、この内容でファイルを作る。
+// 漢字を変えたら、tools/make_fonts.ps1 の表も直してフォントを作り直す。
+// 以前の版が保存した地点は、この表の番号として読むので、並びを変えないこと
 struct Location {
   const char* name;
   float latitude;   // 緯度
@@ -35,7 +40,10 @@ const Location LOCATIONS[] = {
   { "那覇", 26.2124f, 127.6809f },
 };
 const int LOCATION_COUNT = sizeof(LOCATIONS) / sizeof(LOCATIONS[0]);
-const int DEFAULT_LOCATION = 3;                     // 地点の初期値（表の番号、0 から）：横浜。選んだ地点が保存されていないときに使う
+const int DEFAULT_LOCATION = 3;                     // 地点の初期値（内蔵の表の番号、0 から）：横浜。選んだ地点が保存されていないか、表に無いときに使う
+const char* const LOCATIONS_FILE = "/locations.txt";      // 地点ファイル（FATFS）
+const int PLACE_MAX = 10;                                 // 地点の数の上限
+const char* const PLACE_FONT_FILE = "/NotoSansJP42.vlw";  // 地点名の日本語フォント（FATFS）
 const unsigned long WEATHER_INTERVAL_MS = 1800000;  // 天気を取得する間隔（30分）
 const unsigned long WEATHER_RETRY_MS = 60000;       // 取得に失敗したときの再試行までの時間
 const unsigned long WEATHER_EXPIRE_MS = 7200000;    // この時間更新できなかった天気は表示しない（2時間）
@@ -119,7 +127,7 @@ const uint8_t BRIGHTNESS_NORMAL = 160;              // 通常の明るさ（0-25
 const uint8_t BRIGHTNESS_DIM = 40;                  // 減光時の明るさ
 const unsigned long DIM_MS = 30000;                 // 操作が無い時間がこれを超えたら減光
 const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表示位置をずらす間隔
-const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作が無い時間がこれを超えたらスリープ（0 で無効）
+const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作も SFTP の転送も無い時間がこれを超えたらスリープ（0 で無効）
 
 // ========== その他 ==========
 const int LED_PIN = 38;                             // 本体の緑色LED（使わないので消灯する）

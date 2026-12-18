@@ -5,13 +5,14 @@
 
 // 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
 // 取得は別タスクで行い、loop() とは weatherMutex で守った変数で受け渡す。
-// 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点番号・コード・確率だけを出す。
+// 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点名・コード・確率だけを出す。
 
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <time.h>
 #include "Net.h"
+#include "Places.h"
 #include "Settings.h"
 
 static const int WEATHER_DAYS = 2;  // 取得する日数（0: 今日、1: 明日）
@@ -31,7 +32,7 @@ struct WeatherData {
 // ---------- タスク間で共有する変数（weatherMutex で守る） ----------
 static SemaphoreHandle_t weatherMutex = nullptr;
 static WeatherData weatherData;                         // 最後に取得できた天気
-static int selectedLocation = DEFAULT_LOCATION;         // 選んでいる地点
+static int selectedLocation = 0;                        // 選んでいる地点（地点の表の番号）
 static int requestedLocation = -1;                      // 最後に取得を頼んだ地点
 static bool fetchBusy = false;                          // 取得中
 static bool fetchFailed = false;                        // 最後の取得が失敗した
@@ -139,7 +140,7 @@ static bool fetchWeather(int location, WeatherData& out) {
   snprintf(url, sizeof(url),
            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
            "&daily=weather_code,precipitation_probability_max&timezone=Asia%%2FTokyo&forecast_days=%d",
-           LOCATIONS[location].latitude, LOCATIONS[location].longitude, WEATHER_DAYS);
+           places[location].latitude, places[location].longitude, WEATHER_DAYS);
 
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();  // コア付属のルート証明書で、サーバーの証明書とホスト名を検証する（期限は、コアの設定により確認されない）
@@ -207,22 +208,46 @@ static void weatherTask(void*) {
     xSemaphoreGive(weatherMutex);
 
     if (ok) {
-      Serial.printf("Weather: OK location=%d today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", location,
+      Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", places[location].name,
                     data.days[0].code, data.days[0].pop, data.days[1].code, data.days[1].pop, stale ? " (discarded)" : "");
     } else {
-      Serial.printf("Weather: failed location=%d\n", location);
+      Serial.printf("Weather: failed %s\n", places[location].name);
     }
   }
 }
 
 // ---------- loop() から使う関数 ----------
-static void weatherBegin() {
+static String savedPlace;  // 保存してある地点名（無ければ空）
+
+// 選んでいる地点の名前を保存する
+static void savePlace(const String& name) {
+  Preferences prefs;
+  if (!prefs.begin("weather", false)) return;
+  if (prefs.putString("place", name) > 0) {
+    savedPlace = name;
+    if (prefs.isKey("location")) prefs.remove("location");  // 以前の版が保存した番号
+  }
+  prefs.end();
+}
+
+// 保存してある地点を選ぶ。地点の表に無ければ初期値の横浜、それも無ければ先頭（保存した内容は変えない）
+static void restorePlace() {
+  int oldNumber = -1;  // 以前の版が保存した、内蔵の表の番号
   Preferences prefs;
   if (prefs.begin("weather", true)) {
-    const int saved = prefs.getInt("location", DEFAULT_LOCATION);
-    if (saved >= 0 && saved < LOCATION_COUNT) selectedLocation = saved;
+    if (prefs.isKey("place")) savedPlace = prefs.getString("place");
+    else if (prefs.isKey("location")) oldNumber = prefs.getInt("location", -1);
     prefs.end();
   }
+  if (oldNumber >= 0 && oldNumber < LOCATION_COUNT) savePlace(LOCATIONS[oldNumber].name);
+  int index = placeIndex(savedPlace);
+  if (index < 0) index = placeIndex(LOCATIONS[DEFAULT_LOCATION].name);
+  selectedLocation = max(index, 0);
+}
+
+// 地点の表を用意した後に呼ぶ
+static void weatherBegin() {
+  restorePlace();
   weatherMutex = xSemaphoreCreateMutex();
   if (weatherMutex == nullptr ||
       xTaskCreatePinnedToCore(weatherTask, "weather", WEATHER_TASK_STACK, nullptr, 1, &weatherTaskHandle, 0) != pdPASS) {
@@ -234,17 +259,14 @@ static void weatherBegin() {
 // 選んでいる地点の番号（書き換えるのは loop() 側だけなので、ロックせずに読む）
 static int weatherLocation() { return selectedLocation; }
 
-// 地点を選ぶ。変わったときだけ保存する
+// 地点を選ぶ。保存してある地点と違うときだけ保存する
 static void weatherSelect(int location) {
-  if (location == selectedLocation) return;
-  if (weatherMutex) xSemaphoreTake(weatherMutex, portMAX_DELAY);
-  selectedLocation = location;
-  if (weatherMutex) xSemaphoreGive(weatherMutex);
-  Preferences prefs;
-  if (prefs.begin("weather", false)) {
-    prefs.putInt("location", location);
-    prefs.end();
+  if (location != selectedLocation) {
+    if (weatherMutex) xSemaphoreTake(weatherMutex, portMAX_DELAY);
+    selectedLocation = location;
+    if (weatherMutex) xSemaphoreGive(weatherMutex);
   }
+  if (savedPlace != places[location].name) savePlace(places[location].name);
 }
 
 // 必要なときに取得を始める。ready は、WiFi につながっていて時刻も合っていること（TLS の検証と、日付の確認に時刻を使う）
