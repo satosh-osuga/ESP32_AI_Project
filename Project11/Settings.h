@@ -38,14 +38,6 @@ const unsigned long DIM_MS = 30000;                 // 操作が無い時間が�
 const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表示位置をずらす間隔
 const unsigned long AUTO_SLEEP_MS = 600000;         // 操作が無い時間がこれを超えたらスリープ（0 で無効）
 
-// ========== バッテリー電圧（GPIO4 のADCに1/2に分圧されて入る） ==========
-const int BATTERY_ADC_PIN = 4;
-const int BATTERY_EMPTY_MV = 3300;                  // この電圧を 0% とする
-const int BATTERY_FULL_MV = 4200;                   // この電圧を 100% とする
-const int BATTERY_SAMPLES = 16;                     // 1回の測定で平均する回数
-const unsigned long BATTERY_INTERVAL_MS = 10000;    // 測り直す間隔
-const int BATTERY_LOW_PERCENT = 20;                 // これ以下は赤で表示
-
 // ========== その他 ==========
 const int LED_PIN = 38;                             // 本体の緑色LED（使わないので消灯する）
 const int SERIAL_BAUDRATE = 115200;

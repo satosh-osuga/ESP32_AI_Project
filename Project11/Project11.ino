@@ -18,22 +18,12 @@
 static Button wakeButton = { WAKE_PINS, sizeof(WAKE_PINS), false, false, 0 };
 static Button powerButton = { POWER_PINS, sizeof(POWER_PINS), false, false, 0 };
 
-// ---------- バッテリー ----------
-static int batteryPercent() {
-  uint32_t sum = 0;
-  for (int i = 0; i < BATTERY_SAMPLES; i++) sum += analogReadMilliVolts(BATTERY_ADC_PIN);
-  const long mv = (long)(sum / BATTERY_SAMPLES) * 2;
-  const long percent = (mv - BATTERY_EMPTY_MV) * 100 / (BATTERY_FULL_MV - BATTERY_EMPTY_MV);
-  return (int)constrain(percent, 0L, 100L);
-}
-
 // ---------- スキャン結果 ----------
 static const int CHANNEL_COUNT = 14;
 static int maxRssi[CHANNEL_COUNT];       // チャンネルごとの最大 RSSI（AP が無ければ RSSI_MIN）
 static int apCount[CHANNEL_COUNT];       // チャンネルごとの AP 数
 static float shownRssi[CHANNEL_COUNT];   // 表示中のバーの値（目標値に少しずつ近づける）
 static int totalAps = 0;
-static bool scanned = false;             // 1回目のスキャンが終わったか
 
 static void clearResults() {
   for (int i = 0; i < CHANNEL_COUNT; i++) {
@@ -63,7 +53,6 @@ static void collectResults(int count) {
     totalAps++;
   }
   WiFi.scanDelete();
-  scanned = true;
 
   // シリアルにはチャンネルごとの最大 RSSI と AP 数だけを出す（SSID は出さない）
   Serial.printf("Scan: %d APs |", totalAps);
@@ -98,21 +87,23 @@ static const int SCREEN_WIDTH = 536;
 static const int SCREEN_HEIGHT = 240;
 
 // バーの配置（焼き付き対策のずらし分 6 ドットを残す）
-static const int COLUMN_WIDTH = 37;      // 1チャンネルの幅
-static const int COLUMN_LEFT = 6;        // 1ch の左端
-static const int BAR_WIDTH = 25;
-static const int BAR_TOP = 40;           // バーが最大のときの上端
-static const int BAR_BOTTOM = 186;       // バーの下端
-static const int CH_LABEL_Y = 192;       // チャンネル番号
-static const int AP_LABEL_Y = 214;       // AP 数
+static const int BAR_WIDTH = 36;         // 1本の幅
+static const int BAR_SPACING = 1;        // 隣のバーとの間隔
+static const int COLUMN_LEFT = 6;        // 1ch の左端（14本で 517 ドット）
+static const int DBM_LABEL_Y = 2;        // バーの上の最大 RSSI（size 2 で高さ 16）
+static const int BLOCK_HEIGHT = 6;       // 1ブロックの高さ
+static const int BLOCK_GAP = 2;          // ブロック間の縦のすき間
+static const int BLOCK_COUNT = 24;       // 1本のブロック数
+static const int BAR_BOTTOM = 212;       // バーの下端（この1つ上の行まで描く）
+static const int BAR_TOP = BAR_BOTTOM - (BLOCK_COUNT * (BLOCK_HEIGHT + BLOCK_GAP) - BLOCK_GAP);  // = 22
+static const int CH_LABEL_Y = 216;       // チャンネル番号（size 2 で高さ 16）
 
-static const uint16_t COLOR_FRAME = 0x2104;  // バーの枠（暗い灰色）
+static const uint16_t COLOR_BLOCK_OFF = 0x2104;  // 消灯ブロック（ごく暗い灰色）
 
 static Arduino_DataBus* bus = nullptr;
 static Arduino_RM67162* panel = nullptr;
 static Arduino_Canvas* canvas = nullptr;  // 全画面分をメモリに描いてから転送する（ちらつき防止）
 
-static int battery = 0;
 static int shiftX = 0, shiftY = 0;
 
 // 中央寄せで文字を描く（内蔵フォントは 1文字が 6x8 ドット × size）
@@ -123,66 +114,50 @@ static void drawCentered(const char* text, int centerX, int y, int size, uint16_
   canvas->print(text);
 }
 
-static void drawRight(const char* text, int rightX, int y, int size, uint16_t color) {
-  canvas->setTextSize(size);
-  canvas->setTextColor(color);
-  canvas->setCursor(rightX - (int)strlen(text) * 6 * size, y);
-  canvas->print(text);
-}
-
 static uint16_t rssiColor(int rssi) {
   if (rssi >= RSSI_GOOD) return RGB565_GREEN;
   if (rssi >= RSSI_FAIR) return RGB565_YELLOW;
   return RGB565_RED;
 }
 
-static int barHeight(float rssi) {
+// 点灯するブロック数
+static int litBlocks(float rssi) {
   const float ratio = (rssi - RSSI_MIN) / (float)(RSSI_MAX - RSSI_MIN);
-  return (int)(constrain(ratio, 0.0f, 1.0f) * (BAR_BOTTOM - BAR_TOP) + 0.5f);
+  return (int)(constrain(ratio, 0.0f, 1.0f) * BLOCK_COUNT + 0.5f);
 }
 
 static void draw() {
   const int x = shiftX, y = shiftY;
   canvas->fillScreen(RGB565_BLACK);
 
-  // 上部の1行：タイトル、合計 AP 数、電池残量
-  char text[24];
-  canvas->setTextSize(2);
-  canvas->setTextColor(RGB565_CYAN);
-  canvas->setCursor(COLUMN_LEFT + x, 6 + y);
-  canvas->print("WiFi Ch");
-  if (scanned) {
-    snprintf(text, sizeof(text), "APs %d", totalAps);
-  } else {
-    snprintf(text, sizeof(text), "SCANNING...");
-  }
-  drawCentered(text, SCREEN_WIDTH / 2 + x, 6 + y, 2, RGB565_WHITE);
-  snprintf(text, sizeof(text), "BAT %d%%", battery);
-  drawRight(text, SCREEN_WIDTH - 12 + x, 6 + y, 2, battery <= BATTERY_LOW_PERCENT ? RGB565_RED : RGB565_LIGHTGREY);
-
-  // チャンネルごとのバー
+  char text[8];
   for (int i = 0; i < CHANNEL_COUNT; i++) {
-    const int centerX = COLUMN_LEFT + COLUMN_WIDTH * i + COLUMN_WIDTH / 2 + x;
-    const int left = centerX - BAR_WIDTH / 2;
-    canvas->drawRect(left - 1, BAR_TOP - 1 + y, BAR_WIDTH + 2, BAR_BOTTOM - BAR_TOP + 2, COLOR_FRAME);
+    const int left = COLUMN_LEFT + (BAR_WIDTH + BAR_SPACING) * i + x;
+    const int centerX = left + BAR_WIDTH / 2;
 
-    const int h = barHeight(shownRssi[i]);
-    const int top = BAR_BOTTOM - h + y;
-    if (h > 0) canvas->fillRect(left, top, BAR_WIDTH, h, rssiColor(maxRssi[i]));
-
-    // バーの上に最大 RSSI（AP が無ければ "--"）
-    if (apCount[i] > 0) {
-      snprintf(text, sizeof(text), "%d", maxRssi[i]);
-      drawCentered(text, centerX, top - 10, 1, RGB565_WHITE);
-    } else {
-      drawCentered("--", centerX, BAR_BOTTOM - 10 + y, 1, RGB565_DARKGREY);
+    // ブロックを下から積む。点灯分はそのチャンネルの最大 RSSI で色分け、消灯分は暗い灰色（枠の代わり）
+    const int lit = litBlocks(shownRssi[i]);
+    const uint16_t litColor = rssiColor(maxRssi[i]);
+    for (int k = 0; k < BLOCK_COUNT; k++) {
+      const int blockBottom = BAR_BOTTOM - k * (BLOCK_HEIGHT + BLOCK_GAP) + y;
+      canvas->fillRect(left, blockBottom - BLOCK_HEIGHT, BAR_WIDTH, BLOCK_HEIGHT, k < lit ? litColor : COLOR_BLOCK_OFF);
     }
 
-    // 下にチャンネル番号と AP 数
+    // バーの上に最大 RSSI（AP が無ければ "--"）。幅に収まらない4文字のときだけ小さくする
+    if (apCount[i] > 0) {
+      snprintf(text, sizeof(text), "%d", maxRssi[i]);
+      if ((int)strlen(text) * 12 <= BAR_WIDTH) {
+        drawCentered(text, centerX, DBM_LABEL_Y + y, 2, RGB565_WHITE);
+      } else {
+        drawCentered(text, centerX, DBM_LABEL_Y + 4 + y, 1, RGB565_WHITE);
+      }
+    } else {
+      drawCentered("--", centerX, DBM_LABEL_Y + y, 2, RGB565_DARKGREY);
+    }
+
+    // バーの下にチャンネル番号
     snprintf(text, sizeof(text), "%d", i + 1);
     drawCentered(text, centerX, CH_LABEL_Y + y, 2, i == CHANNEL_COUNT - 1 ? RGB565_DARKGREY : RGB565_WHITE);
-    snprintf(text, sizeof(text), "%d", apCount[i]);
-    drawCentered(text, centerX, AP_LABEL_Y + y, 2, apCount[i] > 0 ? RGB565_LIGHTGREY : RGB565_DARKGREY);
   }
   canvas->flush();
 }
@@ -254,7 +229,6 @@ void setup() {
     Serial.println("Display init failed");
     while (true) delay(1000);
   }
-  battery = batteryPercent();
   clearResults();
   draw();
 
@@ -269,7 +243,7 @@ void setup() {
 
 void loop() {
   static bool powerHandled = true;  // 起動時から押されている電源ボタンは無視する
-  static unsigned long scanMs = 0, batteryMs = 0, shiftMs = 0, frameMs = 0;
+  static unsigned long scanMs = 0, shiftMs = 0, frameMs = 0;
   static int shiftStep = 0;
   static bool animating = false;
   bool redraw = false;
@@ -300,15 +274,6 @@ void loop() {
     frameMs = millis();
     animating = stepBars();
     redraw = true;
-  }
-
-  if (millis() - batteryMs >= BATTERY_INTERVAL_MS) {
-    batteryMs = millis();
-    const int now = batteryPercent();
-    if (now != battery) {
-      battery = now;
-      redraw = true;
-    }
   }
 
   // 焼き付き対策：表示位置を少しずつ動かす
