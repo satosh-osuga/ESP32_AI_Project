@@ -19,12 +19,13 @@ const float CH_AXIS_MIN = -1.5f;                    // 横軸の左端のチャ�
 const float CH_AXIS_MAX = 15.5f;                    // 横軸の右端のチャンネル
 const int RSSI_HIDE_AT_OR_BELOW = -97;              // この強さ（dBm）以下の AP はグラフに描かない（シリアルの集計には含める）
 const uint16_t COLOR_GRID = 0x6B4D;                 // 横グリッド線（灰色、破線）
-const int GRID_DASH_ON = 4;                         // 横グリッド線の破線：線の長さ（ドット）
-const int GRID_DASH_OFF = 4;                        // 横グリッド線の破線：すき間の長さ（ドット）
+const int GRID_DASH_ON = 5;                         // 横グリッド線の破線：線の長さ（ドット）
+const int GRID_DASH_OFF = 3;                        // 横グリッド線の破線：すき間の長さ（ドット）
 const uint16_t COLOR_AXIS_LABEL = 0xFFFF;           // 目盛り・単位・チャンネル番号（白）
 const uint16_t COLOR_CH14_LABEL = 0x7BEF;           // 14ch の番号（灰色）
-const uint16_t COLOR_RSSI_LABEL_BG = 0x630C;        // 右上の「RSSI」ラベルの背景（灰色）
+const uint16_t COLOR_RSSI_LABEL_BG = 0x632C;        // 右上の「RSSI」ラベルの背景（灰色。R/G/B を揃えた無彩色）
 const uint16_t COLOR_RSSI_LABEL_TEXT = 0xFFFF;      // 右上の「RSSI」ラベルの文字（白）
+const int RSSI_LABEL_SPACING = 3;                   // 右上の「RSSI」ラベルの字間（文字の送り幅に足すドット）
 // AP の線の色（黒背景で見やすい色、RGB565）。AP の BSSID ごとに割り当てる
 const uint16_t AP_COLORS[] = {
   0xF800,  // 赤

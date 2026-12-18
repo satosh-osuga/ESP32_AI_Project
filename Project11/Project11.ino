@@ -13,6 +13,8 @@
 #include <esp_sleep.h>
 #include "Settings.h"
 #include "Button.h"
+#include "VlwFont.h"
+#include "NotoSansMonoSCB20.h"
 
 // ---------- ボタン ----------
 static Button wakeButton = { WAKE_PINS, sizeof(WAKE_PINS), false, false, 0 };
@@ -167,18 +169,36 @@ static const int GRAPH_RIGHT = 530;      // グラフ領域の右端（この1�
 static const int GRAPH_TOP = 8;          // RSSI_TOP の線
 static const int GRAPH_BOTTOM = 208;     // RSSI_BOTTOM の線
 static const int CH_LABEL_Y = 214;       // チャンネル番号と単位 "dBm"（size 2 で高さ 16）
-static const int RSSI_LABEL_PAD_X = 4;   // 右上の "RSSI" ラベルの左右の余白
+static const int DBM_LABEL_X = LABEL_RIGHT - 3 * 12 + 24;  // 単位 "dBm" の左端（目盛りの右揃えから 2文字分右。size 2 で幅 36）
+static const int RSSI_LABEL_PAD_X = 4;   // 右上の "RSSI" ラベルの、文字の左右の余白
 static const int RSSI_LABEL_PAD_Y = 2;   // 同じく上下の余白
-static const int RSSI_LABEL_W = 4 * 12 + RSSI_LABEL_PAD_X * 2;    // 56（"RSSI" は size 2 で幅 48）
-static const int RSSI_LABEL_H = 16 + RSSI_LABEL_PAD_Y * 2;        // 20
-static const int RSSI_LABEL_X = SCREEN_WIDTH - 6 - RSSI_LABEL_W;  // 474（ずらし分 6 ドットを右に残す）
-static const int RSSI_LABEL_Y = 0;
+static const char RSSI_LABEL_TEXT[] = "RSSI";
+
+// 右上の "RSSI" ラベルのフォント（Noto Sans Mono SemiCondensed Bold 20px）
+static const VlwFont labelFont(NotoSansMonoSCB20);
+
+// "RSSI" ラベルの位置と大きさ（文字の実際の範囲から labelLayout() で求める）
+static int rssiLabelX, rssiLabelY, rssiLabelW, rssiLabelH;  // 背景の矩形（ずらし前）
+static int rssiTextX, rssiTextY;                            // 文字を描く位置（ずらし前）
 
 static Arduino_DataBus* bus = nullptr;
 static Arduino_RM67162* panel = nullptr;
 static Arduino_Canvas* canvas = nullptr;  // 全画面分をメモリに描いてから転送する（ちらつき防止）
 
 static int shiftX = 0, shiftY = 0;
+
+// "RSSI" ラベルの背景の大きさを文字に合わせて決め、画面右上（ずらし分 6 ドットを右に残す）に置く
+static void labelLayout() {
+  int left = 0, top = 0, right = 0, bottom = 0;
+  labelFont.inkBounds(RSSI_LABEL_TEXT, RSSI_LABEL_SPACING, left, top, right, bottom);
+  rssiLabelW = right - left + RSSI_LABEL_PAD_X * 2;
+  rssiLabelH = bottom - top + RSSI_LABEL_PAD_Y * 2;
+  rssiLabelX = SCREEN_WIDTH - 6 - rssiLabelW;
+  rssiLabelY = 0;
+  rssiTextX = rssiLabelX + RSSI_LABEL_PAD_X - left;
+  rssiTextY = rssiLabelY + RSSI_LABEL_PAD_Y - top;
+  Serial.printf("RSSI label: x=%d y=%d w=%d h=%d\n", rssiLabelX, rssiLabelY, rssiLabelW, rssiLabelH);
+}
 
 // 中央寄せで文字を描く（内蔵フォントは 1文字が 6x8 ドット × size）
 static void drawCentered(const char* text, int centerX, int y, int size, uint16_t color) {
@@ -255,8 +275,8 @@ static void draw() {
     canvas->print(text);
   }
 
-  // 単位（目盛りの数字の列に右揃え。"dBm" は size 2 で幅 36）
-  canvas->setCursor(LABEL_RIGHT - 3 * 12 + x, CH_LABEL_Y + y);
+  // 単位（チャンネル番号の行の左端。1ch の番号とは重ならない）
+  canvas->setCursor(DBM_LABEL_X + x, CH_LABEL_Y + y);
   canvas->print("dBm");
 
   // チャンネル番号
@@ -270,11 +290,9 @@ static void draw() {
   for (int i = 0; i < traceCount; i++) drawTrace(traces[i]);
 
   // 右上の "RSSI" ラベル（グリッド線や台形の上に出すため最後に描く）
-  canvas->fillRect(RSSI_LABEL_X + x, RSSI_LABEL_Y + y, RSSI_LABEL_W, RSSI_LABEL_H, COLOR_RSSI_LABEL_BG);
-  canvas->setTextSize(2);
-  canvas->setTextColor(COLOR_RSSI_LABEL_TEXT);
-  canvas->setCursor(RSSI_LABEL_X + RSSI_LABEL_PAD_X + x, RSSI_LABEL_Y + RSSI_LABEL_PAD_Y + y);
-  canvas->print("RSSI");
+  canvas->fillRect(rssiLabelX + x, rssiLabelY + y, rssiLabelW, rssiLabelH, COLOR_RSSI_LABEL_BG);
+  labelFont.drawOn(canvas, RSSI_LABEL_TEXT, rssiTextX + x, rssiTextY + y, COLOR_RSSI_LABEL_TEXT, COLOR_RSSI_LABEL_BG,
+                   RSSI_LABEL_SPACING);
 
   canvas->flush();
 }
@@ -346,6 +364,7 @@ void setup() {
     Serial.println("Display init failed");
     while (true) delay(1000);
   }
+  labelLayout();
   clearResults();
   draw();
 
