@@ -10,12 +10,36 @@ const char* WIFI_COUNTRY = "JP";                    // 国コード。JP で 1-1
 const unsigned long SCAN_INTERVAL_MS = 3000;        // スキャンを始める間隔（前回の開始から）
 const uint32_t SCAN_MS_PER_CHANNEL = 120;           // 1チャンネルあたりのスキャン時間
 const bool SCAN_SHOW_HIDDEN = true;                 // SSID を隠した AP も数える
-const int RSSI_MIN = -100;                          // バーの高さ 0 とする強さ（dBm）
-const int RSSI_MAX = -30;                           // バーの高さ最大とする強さ（dBm）
-const int RSSI_GOOD = -60;                          // これ以上は緑
-const int RSSI_FAIR = -75;                          // これ以上は黄、未満は赤
-const float BAR_SMOOTHING = 0.2f;                   // バーが目標値に近づく割合（1フレームごと、1.0 で即時）
-const unsigned long FRAME_MS = 33;                  // バーが動いている間の描画間隔
+
+// ========== グラフ（AP ごとの台形。縦軸 RSSI、横軸チャンネル） ==========
+const int RSSI_TOP = -20;                           // グラフ上端の強さ（dBm）。これより強い AP は上端に揃える
+const int RSSI_BOTTOM = -100;                       // グラフ下端の強さ（dBm）。これより弱い AP は下端に揃える
+const int RSSI_GRID_STEP = 20;                      // 横グリッド線と目盛りの間隔（dB）
+const float CH_AXIS_MIN = -1.5f;                    // 横軸の左端のチャンネル（1ch の台形が切れないように余白をとる）
+const float CH_AXIS_MAX = 15.5f;                    // 横軸の右端のチャンネル
+const uint16_t COLOR_GRID = 0x31A6;                 // 横グリッド線（暗い灰色）
+const uint16_t COLOR_AXIS_LABEL = 0xFFFF;           // 目盛りとチャンネル番号（白）
+const uint16_t COLOR_CH14_LABEL = 0x7BEF;           // 14ch の番号（灰色）
+// AP の線の色（黒背景で見やすい色、RGB565）。AP の BSSID ごとに割り当てる
+const uint16_t AP_COLORS[] = {
+  0xF800,  // 赤
+  0x07E0,  // 緑
+  0x347F,  // 青（明るめ）
+  0xFFE0,  // 黄
+  0xF81F,  // マゼンタ
+  0x07FF,  // シアン
+  0xFD20,  // オレンジ
+  0xA81F,  // 紫
+  0x9FE0,  // 黄緑
+  0xFB56,  // ピンク
+  0x2F7F,  // 水色
+  0xFEA0,  // 金
+  0x07F3,  // 青緑
+  0xC99F,  // 薄紫
+  0xFBE0,  // 朱
+  0xFFFF,  // 白
+};
+const int AP_COLOR_RELEASE_SCANS = 10;              // この回数のスキャンで見えなかった AP の色を解放する
 
 // ========== 操作ボタン（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
 const uint8_t WAKE_PINS[] = { 21 };                 // 押すと減光を解除：本体のボタン
