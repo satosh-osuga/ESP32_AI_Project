@@ -141,7 +141,7 @@ static void sftpServerUpdate() {
   handleSftp();
 }
 
-// 操作・転送中か、ログインの途中か（この間は、電波強度のスキャンを始めない）
+// 操作・転送中か、ログインの途中か（この間は、電波強度のスキャンと、天気・地震情報の取得を始めない）
 static bool sftpBusy() {
   for (const SshSession& s : sftpSessions) {
     if (s.active() && !s.authenticated()) return true;

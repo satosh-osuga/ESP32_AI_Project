@@ -27,6 +27,7 @@
 #include <WiFi.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
+#include <esp_task_wdt.h>
 #include "config.h"
 #include "Settings.h"
 #include "Button.h"
@@ -79,6 +80,17 @@ static void enterSleep() {
   esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   Serial.flush();
   esp_deep_sleep_start();
+}
+
+// ---------- 監視 ----------
+// タスクウォッチドッグの監視時間を延ばす。監視するのは、コアの初期設定と同じ CPU0 のアイドルタスクで、時間切れなら再起動する
+static void extendTaskWatchdog() {
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = TASK_WDT_TIMEOUT_MS;
+  config.idle_core_mask = 1 << 0;
+  config.trigger_panic = true;
+  const esp_err_t err = esp_task_wdt_reconfigure(&config);
+  if (err != ESP_OK) Serial.printf("Task watchdog reconfigure failed (%d)\n", (int)err);
 }
 
 // ---------- メイン ----------
@@ -288,6 +300,7 @@ static void updateButtons() {
 
 void setup() {
   Serial.begin(SERIAL_BAUDRATE);
+  extendTaskWatchdog();
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
 
@@ -331,7 +344,7 @@ void loop() {
 
   // 地震情報は、どの画面でも取得する。取得中は、次のスキャンを始めない
   const bool scanning = rssiMode && !quakeOpen && WiFi.scanComplete() == WIFI_SCAN_RUNNING;
-  const bool fetching = fetchUpdate(netConnected() && timeSynced(), !rssiMode, scanning);
+  const bool fetching = fetchUpdate(netConnected() && timeSynced(), !rssiMode, scanning, sftpBusy());
   quakeScreenUpdate();
 
   if (quakeOpen) {

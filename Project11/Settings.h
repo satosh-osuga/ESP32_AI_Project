@@ -10,7 +10,10 @@ const unsigned long WIFI_RETRY_INTERVAL_MS = 20000; // 接続できないとき�
 const unsigned long WIFI_RECONNECT_DELAY_MS = 1000; // 接続が切れてから、再接続を始めるまでの時間
 
 // ========== SFTP（ポートなどは config.h） ==========
-const uint32_t SFTP_BUSY_MS = 3000;                 // 最後の操作・転送からこの時間は、電波強度のスキャンを始めない
+const uint32_t SFTP_BUSY_MS = 3000;                 // 最後の操作・転送からこの時間は、電波強度のスキャンと、天気・地震情報の取得を始めない
+const size_t SFTP_WRITE_CHUNK = 8192;               // ファイルに続けて書く大きさ（バイト）。これごとに、次の時間だけ待つ
+const uint32_t SFTP_WRITE_REST_MS = 10;             // 書き込みの後に、CPU0 を休ませる時間（無いと、大きなファイルの転送中に監視で再起動する）
+const unsigned long SFTP_FETCH_HOLD_MS = 300000;    // SFTP の操作・転送が続くときに、天気・地震情報の取得を待たせる時間の上限（5分）
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";
@@ -158,6 +161,7 @@ const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表�
 const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作も SFTP の転送も無い時間がこれを超えたらスリープ（0 で無効）
 
 // ========== その他 ==========
+const uint32_t TASK_WDT_TIMEOUT_MS = 20000;         // CPU0 のアイドルタスクがこの時間動けなければ、再起動する（コアの初期値は 5秒）
 const int LED_PIN = 38;                             // 本体の緑色LED（使わないので消灯する）
 const int SERIAL_BAUDRATE = 115200;
 

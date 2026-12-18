@@ -3,13 +3,14 @@
 #ifndef SFTP_H
 #define SFTP_H
 
-// Project9/Sftp.h の写し（プログラムは同じ）。
+// Project9/Sftp.h をもとにした。書き込み（sftpWrite）だけは、CPU0 を休ませるために、分けて書いて待つように変えてある。
 // SFTP v3 サブシステム（FATFS上のファイル操作）
 #include <FFat.h>
 #include <utime.h>
 #include <time.h>
 #include "SshServer.h"
 #include "Activity.h"
+#include "Settings.h"
 
 #define FFAT_MOUNT_POINT "/ffat"
 
@@ -336,7 +337,9 @@ static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   return s.sendChannelData(sftpOut, w.n);
 }
 
-// WRITE：指定位置へ書き込む
+// WRITE：指定位置へ書き込む。
+// フラッシュの消去と書き込みの間は、CPU0 も止められる。続けて書くと CPU0 のアイドルタスクが動けず、
+// 監視（タスクウォッチドッグ）で再起動するので、小さく分けて書き、そのたびに待つ
 static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   SftpHandle* h = sftpFindHandle(r);
   uint64_t off = r.u64();
@@ -345,7 +348,12 @@ static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   if (!h || h->isDir || r.err) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
 
   if (h->file.position() != off && !h->file.seek((uint32_t)off)) return sftpStatus(s, id, FX_FAILURE, "Seek failed");
-  if (h->file.write(data, len) != len) return sftpStatus(s, id, FX_FAILURE, "Write failed (disk full?)");
+  for (size_t done = 0; done < len;) {
+    const size_t n = min(len - done, SFTP_WRITE_CHUNK);
+    if (h->file.write(data + done, n) != n) return sftpStatus(s, id, FX_FAILURE, "Write failed (disk full?)");
+    done += n;
+    delay(SFTP_WRITE_REST_MS);
+  }
   return sftpStatus(s, id, FX_OK);
 }
 

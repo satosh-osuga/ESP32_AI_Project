@@ -59,7 +59,7 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 ## SFTP で置くファイル
 
-Wi-Fi に接続している間、SFTP（WinSCP など）で本体の FATFS にファイルを置ける。接続方法と `ipconfig.txt` は [Project9 の SFTP接続](../Project9/settings.md#sftp接続winscp) と同じ。変更は、本体を再起動すると反映される。
+Wi-Fi に接続している間、SFTP（WinSCP など）で本体の FATFS にファイルを置ける。接続方法と `ipconfig.txt` は [Project9 の SFTP接続](../Project9/settings.md#sftp接続winscp) と同じ。変更は、本体を再起動すると反映される。転送中は、天気と地震情報の取得を待たせる（最大 5 分）。
 
 | ファイル（一番上のフォルダーに置く） | 内容 |
 |---|---|
