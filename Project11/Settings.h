@@ -5,9 +5,59 @@
 
 #include <Arduino.h>
 
-// ========== WiFi スキャン（接続はしない） ==========
+// ========== WiFi 接続（SSID とパスワードは config.h） ==========
+const unsigned long WIFI_RETRY_INTERVAL_MS = 20000; // 接続できないときに、接続をやり直す間隔
+const unsigned long WIFI_RECONNECT_DELAY_MS = 1000; // 接続が切れてから、再接続を始めるまでの時間
+
+// ========== 時刻同期（NTP） ==========
+const char* NTP_SERVER1 = "ntp.nict.jp";
+const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";
+const char* NTP_TIMEZONE = "JST-9";                 // 日本標準時（UTC+9）
+const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;      // 再同期の間隔（1時間）
+
+// ========== 天気（Open-Meteo。APIキー不要） ==========
+// 地点の表。漢字を変えたら、tools/make_fonts.ps1 の表も直してフォントを作り直す
+struct Location {
+  const char* name;
+  float latitude;   // 緯度
+  float longitude;  // 経度
+};
+const Location LOCATIONS[] = {
+  { "札幌", 43.0621f, 141.3544f },
+  { "仙台", 38.2682f, 140.8694f },
+  { "東京", 35.6895f, 139.6917f },
+  { "横浜", 35.4437f, 139.6380f },
+  { "新潟", 37.9161f, 139.0364f },
+  { "名古屋", 35.1815f, 136.9066f },
+  { "大阪", 34.6937f, 135.5023f },
+  { "広島", 34.3853f, 132.4553f },
+  { "福岡", 33.5904f, 130.4017f },
+  { "那覇", 26.2124f, 127.6809f },
+};
+const int LOCATION_COUNT = sizeof(LOCATIONS) / sizeof(LOCATIONS[0]);
+const int DEFAULT_LOCATION = 3;                     // 地点の初期値（表の番号、0 から）：横浜。選んだ地点が保存されていないときに使う
+const unsigned long WEATHER_INTERVAL_MS = 1800000;  // 天気を取得する間隔（30分）
+const unsigned long WEATHER_RETRY_MS = 60000;       // 取得に失敗したときの再試行までの時間
+const unsigned long WEATHER_EXPIRE_MS = 7200000;    // この時間更新できなかった天気は表示しない（2時間）
+const int WEATHER_TIMEOUT_MS = 10000;               // 接続と応答待ちのタイムアウト
+const uint32_t WEATHER_TASK_STACK = 12288;          // 取得タスクのスタック（TLS で多く使う）
+const unsigned long LIST_TIMEOUT_MS = 15000;        // 地点リストを、操作が無いときに閉じるまでの時間
+
+// ========== 時計・天気の画面の色（RGB565） ==========
+const uint16_t COLOR_PLACE = 0xFFFF;                // 地点名
+const uint16_t COLOR_TIME = 0xFFFF;                 // 時刻
+const uint16_t COLOR_DATE = 0xDEFB;                 // 日付
+const uint16_t COLOR_CAPTION = 0xDEFB;              // 「今日」「降水確率」
+const uint16_t COLOR_PERCENT = 0x5E7F;              // 降水確率の数字（水色）
+const uint16_t COLOR_OFFLINE = 0x9CD3;              // 「WiFi未接続」（灰色）
+const uint16_t COLOR_LIST_TEXT = 0xFFFF;            // 地点リストの文字
+const uint16_t COLOR_LIST_SELECTED_BG = 0xFFE0;     // 地点リストで選択中の背景（黄）
+const uint16_t COLOR_LIST_SELECTED_TEXT = 0x0000;   // 地点リストで選択中の文字
+
+// ========== WiFi スキャン（電波強度画面の間だけ行う） ==========
 const char* WIFI_COUNTRY = "JP";                    // 国コード。JP で 1-14ch をスキャンする
 const unsigned long SCAN_INTERVAL_MS = 3000;        // スキャンを始める間隔（前回の開始から）
+const unsigned long SCAN_START_DELAY_MS = 300;      // 電波強度画面に切り替えてから、最初のスキャンを始めるまでの時間
 const uint32_t SCAN_MS_PER_CHANNEL = 120;           // 1チャンネルあたりのスキャン時間
 const bool SCAN_SHOW_HIDDEN = true;                 // SSID を隠した AP も数える
 
@@ -48,8 +98,10 @@ const uint16_t AP_COLORS[] = {
 const int AP_COLOR_RELEASE_SCANS = 10;              // この回数のスキャンで見えなかった AP の色を解放する
 
 // ========== 操作ボタン（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
-const uint8_t WAKE_PINS[] = { 21 };                 // 押すと減光を解除：本体のボタン
-const uint8_t POWER_PINS[] = { 0 };                 // 長押しでスリープ、押すと復帰：本体の BOOT（RTC対応の 0-21）
+const uint8_t UP_PINS[] = { 41 };                   // 上
+const uint8_t DOWN_PINS[] = { 40 };                 // 下
+const uint8_t OK_PINS[] = { 42, 21 };               // 決定（長押しで画面の切り替え）：外付けの SW と本体のボタン
+const uint8_t POWER_PINS[] = { 0, 13 };             // 長押しでスリープ、押すと復帰：本体の BOOT と外付けの SW（RTC対応の 0-21）
 const unsigned long DEBOUNCE_MS = 30;               // チャタリング除去時間
 const unsigned long LONG_PRESS_MS = 700;            // 長押しとみなす時間
 
@@ -66,7 +118,7 @@ const uint8_t BRIGHTNESS_NORMAL = 160;              // 通常の明るさ（0-25
 const uint8_t BRIGHTNESS_DIM = 40;                  // 減光時の明るさ
 const unsigned long DIM_MS = 30000;                 // 操作が無い時間がこれを超えたら減光
 const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表示位置をずらす間隔
-const unsigned long AUTO_SLEEP_MS = 600000;         // 操作が無い時間がこれを超えたらスリープ（0 で無効）
+const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作が無い時間がこれを超えたらスリープ（0 で無効）
 
 // ========== その他 ==========
 const int LED_PIN = 38;                             // 本体の緑色LED（使わないので消灯する）

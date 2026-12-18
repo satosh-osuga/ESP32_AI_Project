@@ -10,7 +10,7 @@ ESP32-S3 の Arduino IDE スケッチ集。
 | [`Project8/`](Project8/README.md) | iPhone 用カメラシャッターリモコン（T-Display-S3 AMOLED版） |
 | [`Project9/`](Project9/README.md) | ネットワーク音楽プレーヤー（Project7 に Bluetooth 入力などを追加した版） |
 | [`Project10/`](Project10/README.md) | Project9 の Bluetooth 受信係（ESP32-WROOM-32 用） |
-| [`Project11/`](Project11/README.md) | Wi-Fi 電波強度測定器（T-Display-S3 AMOLED版） |
+| [`Project11/`](Project11/README.md) | 時計・天気と Wi-Fi 電波強度測定器（T-Display-S3 AMOLED版） |
 | [`Test/`](Test/README.md) | Project1～Project6（ESP32-S3 DevKit 用） |
 | `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10） |
 | `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)） |
