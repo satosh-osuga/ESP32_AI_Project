@@ -143,16 +143,11 @@ static void draw() {
       canvas->fillRect(left, blockBottom - BLOCK_HEIGHT, BAR_WIDTH, BLOCK_HEIGHT, k < lit ? litColor : COLOR_BLOCK_OFF);
     }
 
-    // バーの上に最大 RSSI（AP が無ければ "--"）。幅に収まらない4文字のときだけ小さくする
+    // バーの上に最大 RSSI をマイナスを取って表示（-45 → "45"）。AP が無ければ何も表示しない
+    // 3文字（"100"）でも size 2（1文字 12px）で BAR_WIDTH 36 に収まる
     if (apCount[i] > 0) {
-      snprintf(text, sizeof(text), "%d", maxRssi[i]);
-      if ((int)strlen(text) * 12 <= BAR_WIDTH) {
-        drawCentered(text, centerX, DBM_LABEL_Y + y, 2, RGB565_WHITE);
-      } else {
-        drawCentered(text, centerX, DBM_LABEL_Y + 4 + y, 1, RGB565_WHITE);
-      }
-    } else {
-      drawCentered("--", centerX, DBM_LABEL_Y + y, 2, RGB565_DARKGREY);
+      snprintf(text, sizeof(text), "%d", -maxRssi[i]);
+      drawCentered(text, centerX, DBM_LABEL_Y + y, 2, RGB565_WHITE);
     }
 
     // バーの下にチャンネル番号
