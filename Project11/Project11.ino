@@ -115,6 +115,8 @@ static void collectResults(int count) {
     if (rssi > maxRssi[ch - 1]) maxRssi[ch - 1] = rssi;
     totalAps++;
 
+    // 弱すぎる AP はグラフに描かない（色も割り当てない）
+    if (rssi <= RSSI_HIDE_AT_OR_BELOW) continue;
     const uint8_t color = colorForBssid(ap->bssid);
     if (traceCount >= MAX_TRACES) continue;
 
@@ -164,7 +166,13 @@ static const int GRAPH_LEFT = 42;        // グラフ領域の左端
 static const int GRAPH_RIGHT = 530;      // グラフ領域の右端（この1つ左まで描く）
 static const int GRAPH_TOP = 8;          // RSSI_TOP の線
 static const int GRAPH_BOTTOM = 208;     // RSSI_BOTTOM の線
-static const int CH_LABEL_Y = 214;       // チャンネル番号（size 2 で高さ 16）
+static const int CH_LABEL_Y = 214;       // チャンネル番号と単位 "dBm"（size 2 で高さ 16）
+static const int RSSI_LABEL_PAD_X = 4;   // 右上の "RSSI" ラベルの左右の余白
+static const int RSSI_LABEL_PAD_Y = 2;   // 同じく上下の余白
+static const int RSSI_LABEL_W = 4 * 12 + RSSI_LABEL_PAD_X * 2;    // 56（"RSSI" は size 2 で幅 48）
+static const int RSSI_LABEL_H = 16 + RSSI_LABEL_PAD_Y * 2;        // 20
+static const int RSSI_LABEL_X = SCREEN_WIDTH - 6 - RSSI_LABEL_W;  // 474（ずらし分 6 ドットを右に残す）
+static const int RSSI_LABEL_Y = 0;
 
 static Arduino_DataBus* bus = nullptr;
 static Arduino_RM67162* panel = nullptr;
@@ -239,11 +247,17 @@ static void draw() {
   canvas->setTextColor(COLOR_AXIS_LABEL);
   for (int rssi = RSSI_TOP; rssi >= RSSI_BOTTOM; rssi -= RSSI_GRID_STEP) {
     const int lineY = rssiToY(rssi) + y;
-    canvas->drawFastHLine(GRAPH_LEFT + x, lineY, GRAPH_RIGHT - GRAPH_LEFT, COLOR_GRID);
+    for (int dx = GRAPH_LEFT; dx < GRAPH_RIGHT; dx += GRID_DASH_ON + GRID_DASH_OFF) {
+      canvas->drawFastHLine(dx + x, lineY, min(GRID_DASH_ON, GRAPH_RIGHT - dx), COLOR_GRID);
+    }
     snprintf(text, sizeof(text), "%d", -rssi);
     canvas->setCursor(LABEL_RIGHT - (int)strlen(text) * 12 + x, lineY - 7);
     canvas->print(text);
   }
+
+  // 単位（目盛りの数字の列に右揃え。"dBm" は size 2 で幅 36）
+  canvas->setCursor(LABEL_RIGHT - 3 * 12 + x, CH_LABEL_Y + y);
+  canvas->print("dBm");
 
   // チャンネル番号
   for (int ch = 1; ch <= CHANNEL_COUNT; ch++) {
@@ -254,6 +268,13 @@ static void draw() {
 
   // AP ごとの台形（弱い順に描き、強い AP を上に重ねる）
   for (int i = 0; i < traceCount; i++) drawTrace(traces[i]);
+
+  // 右上の "RSSI" ラベル（グリッド線や台形の上に出すため最後に描く）
+  canvas->fillRect(RSSI_LABEL_X + x, RSSI_LABEL_Y + y, RSSI_LABEL_W, RSSI_LABEL_H, COLOR_RSSI_LABEL_BG);
+  canvas->setTextSize(2);
+  canvas->setTextColor(COLOR_RSSI_LABEL_TEXT);
+  canvas->setCursor(RSSI_LABEL_X + RSSI_LABEL_PAD_X + x, RSSI_LABEL_Y + RSSI_LABEL_PAD_Y + y);
+  canvas->print("RSSI");
 
   canvas->flush();
 }
