@@ -94,6 +94,15 @@ static void closeSftpSessions() {
   }
 }
 
+// 開いているファイルの、書き込んだ内容と大きさを確定する
+static void sftpFlushFiles() {
+  for (auto& set : sftpHandleSets) {
+    for (SftpHandle& h : set) {
+      if (h.used && !h.isDir) h.file.flush();
+    }
+  }
+}
+
 // 受け付けと、受信データの処理
 static void handleSftp() {
   if (sftpServer.hasClient()) {

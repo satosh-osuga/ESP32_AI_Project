@@ -10,6 +10,7 @@
 //
 //   Net.h            WiFi の接続と時刻の同期
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
+//   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
 //   Places.h         地点の表（locations.txt）
 //   FileFont.h       日本語フォントのファイルから、必要な文字だけを読み込む
 //   PlaceFont.h      地点名のフォント（日本語フォントのファイルと内蔵フォント）
@@ -34,6 +35,7 @@
 #include "Display.h"
 #include "Net.h"
 #include "SftpServer.h"
+#include "DiskTool.h"
 #include "Places.h"
 #include "PlaceFont.h"
 #include "Weather.h"
@@ -209,7 +211,10 @@ static void showLatestQuake() {
   openQuake(quakes[index]);
 }
 
-// シリアルから1行を読む。「quake」なら、地震の画面を出す
+// シリアルから1行を読んで、コマンドを実行する。
+//   quake       地震の画面を出す
+//   df          FATFS の容量とファイルの一覧を出す
+//   format yes  FATFS をフォーマットして再起動する（ファイルはすべて消える）
 static void handleSerial() {
   static char line[16];
   static size_t length = 0;  // line より長い行は、改行まで読み捨てる
@@ -220,9 +225,12 @@ static void handleSerial() {
       if (length <= sizeof(line)) length++;
       continue;
     }
-    const bool quake = length == 5 && memcmp(line, "quake", 5) == 0;
+    const String command = length <= sizeof(line) ? String(line, length) : String();
     length = 0;
-    if (quake) showLatestQuake();
+    if (command == "quake") showLatestQuake();
+    else if (command == "df") printDiskUsage();
+    else if (command == "format yes") formatDisk();
+    else if (command == "format") Serial.println("format: this erases ALL files. Type \"format yes\" to run it");
   }
 }
 
