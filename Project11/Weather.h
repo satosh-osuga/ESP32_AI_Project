@@ -3,7 +3,7 @@
 #ifndef WEATHER_H
 #define WEATHER_H
 
-// 今日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
+// 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
 // 取得は別タスクで行い、loop() とは weatherMutex で守った変数で受け渡す。
 // 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点番号・コード・確率だけを出す。
 
@@ -14,17 +14,23 @@
 #include "Net.h"
 #include "Settings.h"
 
+static const int WEATHER_DAYS = 2;  // 取得する日数（0: 今日、1: 明日）
+
+struct DayWeather {
+  int code = -1;  // WMO の天気コード（-1 なら値無し）
+  int pop = -1;   // 降水確率 %（-1 なら値無し）
+};
+
 struct WeatherData {
-  int location;      // 地点の番号（-1 ならデータ無し）
-  int date;          // 何日の天気か（yyyymmdd）
-  int code;          // WMO の天気コード（-1 なら値無し）
-  int pop;           // 降水確率 %（-1 なら値無し）
-  unsigned long ms;  // 取得した時刻（millis）
+  int location = -1;              // 地点の番号（-1 ならデータ無し）
+  int date = 0;                   // 1件目（今日）の日付（yyyymmdd）
+  DayWeather days[WEATHER_DAYS];  // 今日、明日
+  unsigned long ms = 0;           // 取得した時刻（millis）
 };
 
 // ---------- タスク間で共有する変数（weatherMutex で守る） ----------
 static SemaphoreHandle_t weatherMutex = nullptr;
-static WeatherData weatherData = { -1, 0, -1, -1, 0 };  // 最後に取得できた天気
+static WeatherData weatherData;                         // 最後に取得できた天気
 static int selectedLocation = DEFAULT_LOCATION;         // 選んでいる地点
 static int requestedLocation = -1;                      // 最後に取得を頼んだ地点
 static bool fetchBusy = false;                          // 取得中
@@ -42,8 +48,24 @@ static int todayNumber() {
 }
 
 // ---------- 応答の解析 ----------
-// "daily" の中の、キー名 key の配列の先頭の値を探す。無ければ nullptr
-static const char* firstValue(const char* daily, const char* key) {
+// 翌日の日付（どちらも yyyymmdd）。月末・年末・うるう年も正しく繰り上げる
+static int nextDate(int date) {
+  static const int DAYS[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  int y = date / 10000, m = date / 100 % 100, d = date % 100;
+  if (m < 1 || m > 12) return 0;
+  const bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+  if (++d > DAYS[m - 1] + (m == 2 && leap ? 1 : 0)) {
+    d = 1;
+    if (++m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+  return y * 10000 + m * 100 + d;
+}
+
+// "daily" の中の、キー名 key の配列の index 番目（0 から）の値を探す。無ければ nullptr
+static const char* arrayValue(const char* daily, const char* key, int index) {
   char pattern[48];
   snprintf(pattern, sizeof(pattern), "\"%s\"", key);
   const char* p = strstr(daily, pattern);
@@ -53,13 +75,17 @@ static const char* firstValue(const char* daily, const char* key) {
   if (*p++ != ':') return nullptr;
   while (*p == ' ') p++;
   if (*p++ != '[') return nullptr;
+  for (; index > 0; index--) {
+    while (*p != ',' && *p != ']' && *p != '\0') p++;
+    if (*p++ != ',') return nullptr;  // 要素が足りない
+  }
   while (*p == ' ') p++;
   return p;
 }
 
-// 配列の先頭の数値を 0〜maxValue の整数で読む。null なら -1 にする。それ以外のおかしな値なら false
-static bool readNumber(const char* daily, const char* key, int maxValue, int& out) {
-  const char* p = firstValue(daily, key);
+// 配列の index 番目の数値を 0〜maxValue の整数で読む。null なら -1 にする。それ以外のおかしな値なら false
+static bool readNumber(const char* daily, const char* key, int index, int maxValue, int& out) {
+  const char* p = arrayValue(daily, key, index);
   if (p == nullptr) return false;
   if (strncmp(p, "null", 4) == 0) {
     out = -1;
@@ -74,7 +100,15 @@ static bool readNumber(const char* daily, const char* key, int maxValue, int& ou
   return true;
 }
 
-// 応答（書き換える）から日付・天気コード・降水確率を取り出す
+// 配列の index 番目の日付を yyyymmdd で読む。おかしければ 0
+static int readDate(const char* daily, int index) {
+  const char* p = arrayValue(daily, "time", index);
+  int y, m, d;
+  if (p == nullptr || sscanf(p, "\"%4d-%2d-%2d\"", &y, &m, &d) != 3) return 0;
+  return y * 10000 + m * 100 + d;
+}
+
+// 応答（書き換える）から2日分の日付・天気コード・降水確率を取り出す
 static bool parseWeather(char* body, WeatherData& out) {
   // "daily_units" にも同じキー名があるので、"daily" の { } の中だけを見る
   char* daily = strstr(body, "\"daily\":");
@@ -86,13 +120,16 @@ static bool parseWeather(char* body, WeatherData& out) {
   if (end == nullptr) return false;  // 途中で切れている
   *end = '\0';
 
-  const char* date = firstValue(daily, "time");
-  int y, m, d;
-  if (date == nullptr || sscanf(date, "\"%4d-%2d-%2d\"", &y, &m, &d) != 3) return false;
-  out.date = y * 10000 + m * 100 + d;
-  if (!readNumber(daily, "weather_code", 99, out.code)) return false;
-  if (!readNumber(daily, "precipitation_probability_max", 100, out.pop)) return false;
-  return out.code >= 0 || out.pop >= 0;  // 両方とも null なら失敗とする
+  out.date = readDate(daily, 0);  // 今日であることは、呼び出し側で確認する
+  if (out.date == 0 || readDate(daily, 1) != nextDate(out.date)) return false;
+  bool any = false;
+  for (int i = 0; i < WEATHER_DAYS; i++) {
+    DayWeather& day = out.days[i];
+    if (!readNumber(daily, "weather_code", i, 99, day.code)) return false;
+    if (!readNumber(daily, "precipitation_probability_max", i, 100, day.pop)) return false;
+    if (day.code >= 0 || day.pop >= 0) any = true;
+  }
+  return any;  // 2日分とも、すべて null なら失敗とする
 }
 
 // ---------- 取得（別タスク） ----------
@@ -101,8 +138,8 @@ static bool fetchWeather(int location, WeatherData& out) {
   char url[256];
   snprintf(url, sizeof(url),
            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-           "&daily=weather_code,precipitation_probability_max&timezone=Asia%%2FTokyo&forecast_days=1",
-           LOCATIONS[location].latitude, LOCATIONS[location].longitude);
+           "&daily=weather_code,precipitation_probability_max&timezone=Asia%%2FTokyo&forecast_days=%d",
+           LOCATIONS[location].latitude, LOCATIONS[location].longitude, WEATHER_DAYS);
 
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();  // コア付属のルート証明書で、サーバーの証明書とホスト名を検証する（期限は、コアの設定により確認されない）
@@ -158,7 +195,7 @@ static void weatherTask(void*) {
     const int location = requestedLocation;
     xSemaphoreGive(weatherMutex);
 
-    WeatherData data = { -1, 0, -1, -1, 0 };
+    WeatherData data;
     const bool ok = fetchWeather(location, data);
 
     xSemaphoreTake(weatherMutex, portMAX_DELAY);
@@ -170,8 +207,8 @@ static void weatherTask(void*) {
     xSemaphoreGive(weatherMutex);
 
     if (ok) {
-      Serial.printf("Weather: OK location=%d code=%d pop=%d%s\n", location, data.code, data.pop,
-                    stale ? " (discarded)" : "");
+      Serial.printf("Weather: OK location=%d today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", location,
+                    data.days[0].code, data.days[0].pop, data.days[1].code, data.days[1].pop, stale ? " (discarded)" : "");
     } else {
       Serial.printf("Weather: failed location=%d\n", location);
     }
@@ -234,15 +271,15 @@ static void weatherUpdate(bool ready) {
   if (start) xTaskNotifyGive(weatherTaskHandle);
 }
 
-// 今表示してよい天気を返す。地点や日付が違うもの、古いものは false
-static bool weatherCurrent(int& code, int& pop) {
+// 今表示してよい天気を返す（day は 0: 今日、1: 明日）。地点や日付が違うもの、古いものは false
+static bool weatherCurrent(int day, int& code, int& pop) {
   if (weatherMutex == nullptr || !timeSynced()) return false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   const WeatherData d = weatherData;
   xSemaphoreGive(weatherMutex);
   if (d.location != selectedLocation || d.date != todayNumber() || millis() - d.ms >= WEATHER_EXPIRE_MS) return false;
-  code = d.code;
-  pop = d.pop;
+  code = d.days[day].code;
+  pop = d.days[day].pop;
   return true;
 }
 

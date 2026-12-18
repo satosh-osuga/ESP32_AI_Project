@@ -139,9 +139,8 @@ $places = '札幌仙台東京横浜新潟名古屋大阪広島福岡那覇'   # 
 $fonts = @(
   @{ Name = 'FontPlace44';   EmSize = 44;  Weight = 'Bold';   Chars = $places }
   @{ Name = 'FontList30';    EmSize = 30;  Weight = 'Bold';   Chars = $places }
-  @{ Name = 'FontTime104';   EmSize = 104; Weight = 'Medium'; Chars = '0123456789:-' }
   @{ Name = 'FontDate32';    EmSize = 32;  Weight = 'Medium'; Chars = '0123456789月日火水木金土()' }
-  @{ Name = 'FontText26';    EmSize = 26;  Weight = 'Medium'; Chars = '今日降水確率WiFi未接続' }
+  @{ Name = 'FontText26';    EmSize = 26;  Weight = 'Medium'; Chars = '今明日降水確率WiFi未接続' }
   @{ Name = 'FontPercent52'; EmSize = 52;  Weight = 'Bold';   Chars = '0123456789%-' }
 )
 if ($Name) {

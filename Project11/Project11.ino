@@ -3,7 +3,7 @@
 //
 // Project11 : 時計・天気と WiFi 電波強度（LILYGO T-Display-S3 AMOLED V1.0）
 //
-// WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日の天気・降水確率を表示する（起動時の画面）。
+// WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
@@ -91,7 +91,15 @@ static void toggleMode() {
   } else {
     rssiLeave();
     netResume();
+    weatherDayReset();
   }
+  redraw = true;
+}
+
+// 地点リストを閉じて、時計・天気の画面に戻る
+static void closeList() {
+  listOpen = false;
+  weatherDayReset();
   redraw = true;
 }
 
@@ -108,7 +116,7 @@ static void okShortPress() {
   if (rssiMode) return;
   if (listOpen) {
     weatherSelect(listCursor);
-    listOpen = false;
+    closeList();
   } else {
     listCursor = weatherLocation();
     listMs = millis();
@@ -120,8 +128,7 @@ static void okShortPress() {
 // 決定ボタンの長押し
 static void okLongPress() {
   if (listOpen) {
-    listOpen = false;  // 変更せずに閉じるだけ
-    redraw = true;
+    closeList();  // 変更せずに閉じるだけ
   } else {
     toggleMode();
   }
@@ -189,6 +196,7 @@ void setup() {
 
   netBegin();
   weatherBegin();
+  weatherDayReset();
   activityMs = millis();
 }
 
@@ -204,10 +212,8 @@ void loop() {
     if (rssiUpdate()) redraw = true;
   } else {
     weatherUpdate(netConnected() && timeSynced());
-    if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) {
-      listOpen = false;
-      redraw = true;
-    }
+    if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) closeList();
+    if (!listOpen) weatherDayUpdate();
   }
 
   // 焼き付き対策：表示位置を少しずつ動かす
