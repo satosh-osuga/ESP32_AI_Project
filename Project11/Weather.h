@@ -4,7 +4,7 @@
 #define WEATHER_H
 
 // 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
-// 取得は別タスクで行い、loop() とは weatherMutex で守った変数で受け渡す。
+// 取得は別タスク（FetchTask.h）で行い、loop() とは weatherMutex で守った変数で受け渡す。
 // 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点名・コード・確率だけを出す。
 
 #include <HTTPClient.h>
@@ -37,8 +37,6 @@ static int requestedLocation = -1;                      // 最後に取得を頼
 static bool fetchBusy = false;                          // 取得中
 static bool fetchFailed = false;                        // 最後の取得が失敗した
 static unsigned long fetchEndMs = 0;                    // 最後の取得が終わった時刻
-
-static TaskHandle_t weatherTaskHandle = nullptr;
 
 // 今日の日付（yyyymmdd）
 static int todayNumber() {
@@ -189,30 +187,28 @@ static bool fetchWeather(int location, WeatherData& out) {
   return true;
 }
 
-static void weatherTask(void*) {
-  while (true) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    xSemaphoreTake(weatherMutex, portMAX_DELAY);
-    const int location = requestedLocation;
-    xSemaphoreGive(weatherMutex);
+// 頼まれた地点の天気を取得する
+static void runWeatherFetch() {
+  xSemaphoreTake(weatherMutex, portMAX_DELAY);
+  const int location = requestedLocation;
+  xSemaphoreGive(weatherMutex);
 
-    WeatherData data;
-    const bool ok = fetchWeather(location, data);
+  WeatherData data;
+  const bool ok = fetchWeather(location, data);
 
-    xSemaphoreTake(weatherMutex, portMAX_DELAY);
-    const bool stale = location != selectedLocation;  // 取得中に地点が変わったら、結果を捨てる
-    data.ms = fetchEndMs = millis();
-    if (ok && !stale) weatherData = data;
-    fetchFailed = !ok;
-    fetchBusy = false;
-    xSemaphoreGive(weatherMutex);
+  xSemaphoreTake(weatherMutex, portMAX_DELAY);
+  const bool stale = location != selectedLocation;  // 取得中に地点が変わったら、結果を捨てる
+  data.ms = fetchEndMs = millis();
+  if (ok && !stale) weatherData = data;
+  fetchFailed = !ok;
+  fetchBusy = false;
+  xSemaphoreGive(weatherMutex);
 
-    if (ok) {
-      Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", places[location].name,
-                    data.days[0].code, data.days[0].pop, data.days[1].code, data.days[1].pop, stale ? " (discarded)" : "");
-    } else {
-      Serial.printf("Weather: failed %s\n", places[location].name);
-    }
+  if (ok) {
+    Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", places[location].name,
+                  data.days[0].code, data.days[0].pop, data.days[1].code, data.days[1].pop, stale ? " (discarded)" : "");
+  } else {
+    Serial.printf("Weather: failed %s\n", places[location].name);
   }
 }
 
@@ -249,11 +245,6 @@ static void restorePlace() {
 static void weatherBegin() {
   restorePlace();
   weatherMutex = xSemaphoreCreateMutex();
-  if (weatherMutex == nullptr ||
-      xTaskCreatePinnedToCore(weatherTask, "weather", WEATHER_TASK_STACK, nullptr, 1, &weatherTaskHandle, 0) != pdPASS) {
-    weatherTaskHandle = nullptr;
-    Serial.println("Weather task failed");
-  }
 }
 
 // 選んでいる地点の番号（書き換えるのは loop() 側だけなので、ロックせずに読む）
@@ -269,15 +260,17 @@ static void weatherSelect(int location) {
   if (savedPlace != places[location].name) savePlace(places[location].name);
 }
 
-// 必要なときに取得を始める。ready は、WiFi につながっていて時刻も合っていること（TLS の検証と、日付の確認に時刻を使う）
-static void weatherUpdate(bool ready) {
-  if (!ready || weatherTaskHandle == nullptr) return;
+// 取得が必要なら、取得中にして true を返す（呼び出し側が、取得タスクに頼む）。
+// spare が false なら、起動後の最初と、地点を変えた直後だけにする
+static bool weatherRequest(bool spare) {
   const int today = todayNumber();
   bool start = false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   if (!fetchBusy) {
     if (requestedLocation != selectedLocation) {
       start = true;  // 起動後の最初と、地点を変えた直後
+    } else if (!spare) {
+      start = false;
     } else if (fetchFailed) {
       start = millis() - fetchEndMs >= WEATHER_RETRY_MS;
     } else {
@@ -290,7 +283,7 @@ static void weatherUpdate(bool ready) {
     }
   }
   xSemaphoreGive(weatherMutex);
-  if (start) xTaskNotifyGive(weatherTaskHandle);
+  return start;
 }
 
 // 今表示してよい天気を返す（day は 0: 今日、1: 明日）。地点や日付が違うもの、古いものは false

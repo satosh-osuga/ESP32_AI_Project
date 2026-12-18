@@ -5,13 +5,18 @@
 //
 // WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
 // 地点の一覧と日本語フォントは、SFTP で FATFS に置ける。
+// 震度4以上か M5.8 以上の地震があると、どの画面からでも、地震情報の画面に自動で切り替わる（5分間）。
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   Places.h         地点の表（locations.txt）
+//   FileFont.h       日本語フォントのファイルから、必要な文字だけを読み込む
 //   PlaceFont.h      地点名のフォント（日本語フォントのファイルと内蔵フォント）
-//   Weather.h        天気の取得（別タスク）
+//   FetchTask.h      天気と地震情報を取得するタスク
+//   Weather.h        天気の取得
+//   Quake.h          地震情報の取得（QuakeParser.h: 応答の解析、QuakeTracker.h: 続報のまとめと、表示するかの判定）
+//   QuakeScreen.h    地震情報の画面
 //   WeatherScreen.h  時計・天気の画面と地点リスト
 //   WeatherIcons.h   天気アイコン
 //   RssiScreen.h     電波強度のスキャンとグラフ
@@ -32,6 +37,9 @@
 #include "PlaceFont.h"
 #include "Weather.h"
 #include "WeatherScreen.h"
+#include "Quake.h"
+#include "QuakeScreen.h"
+#include "FetchTask.h"
 #include "RssiScreen.h"
 
 // ---------- ボタン ----------
@@ -82,6 +90,12 @@ static bool listOpen = false;         // 時計・天気の画面で、地点リ
 static int listCursor = 0;            // 地点リストで選んでいる行
 static unsigned long listMs = 0;      // 地点リストで最後に操作した時刻
 static bool redraw = true;            // 描き直しが必要
+static bool okHandled = true;         // 決定ボタンの今の押下を、すでに処理した（起動時から押されていれば、離すまで無視する）
+
+static QuakeAlerts quakeAlerts;
+static bool quakeOpen = false;        // 地震の画面を出している（閉じると、rssiMode の画面に戻る）
+static Quake shownQuake;              // 表示している地震
+static unsigned long quakeOpenMs = 0; // 表示し始めた時刻
 
 static void wakeScreen() {
   operationMs = millis();
@@ -112,6 +126,95 @@ static void closeList() {
   redraw = true;
 }
 
+// ---------- 地震の画面 ----------
+// 地震の画面を出す。すでに出ていれば、その地震に替えて、表示時間を数え直す
+static void openQuake(const Quake& q) {
+  if (!quakeOpen) {
+    if (rssiMode) rssiLeave();  // 表示している間は、スキャンしない
+    listOpen = false;
+    okHandled = true;           // 押している途中の決定ボタンを、働かせない
+    quakeOpen = true;
+  }
+  shownQuake = q;
+  quakeOpenMs = millis();
+  updateQuakeName(q.name);
+  wakeScreen();
+  redraw = true;
+}
+
+// 元の画面に戻る
+static void closeQuake() {
+  quakeOpen = false;
+  okHandled = true;
+  if (rssiMode) rssiEnter();
+  else weatherDayReset();
+  wakeScreen();
+  redraw = true;
+}
+
+// 地震の画面でボタンを押したときは、閉じるだけにする。地震の画面でなければ false
+static bool quakeKeyPressed() {
+  if (!quakeOpen) return false;
+  if (millis() - quakeOpenMs >= QUAKE_KEY_GUARD_MS) closeQuake();
+  return true;
+}
+
+// 新しい地震や続報があれば、画面を切り替える
+static void quakeScreenUpdate() {
+  static Quake quakes[QUAKE_HISTORY_MAX];
+  static unsigned long checkMs = 0;
+  if (timeSynced() && millis() - checkMs >= 500) {
+    checkMs = millis();
+    Quake q;
+    const QuakeAction action = quakeAlerts.decide(quakes, copyQuakes(quakes), time(nullptr), quakeOpen ? &shownQuake : nullptr, q);
+    if (action == QUAKE_OPEN) {
+      printQuake("Quake: show", q);
+      openQuake(q);
+    } else if (action != QUAKE_KEEP) {
+      shownQuake = q;
+      if (action == QUAKE_EXTEND) quakeOpenMs = millis();
+      redraw = true;
+    }
+  }
+  if (!quakeOpen) return;
+  if (updateQuakeName(shownQuake.name)) redraw = true;
+  if (millis() - quakeOpenMs >= QUAKE_SHOW_MS) closeQuake();
+  else operationMs = millis();  // 表示中は、減光も自動スリープもしない
+}
+
+// 動作確認用：条件に合う最新の地震（無ければ最新の地震）を、発生からの時間によらず表示する
+static void showLatestQuake() {
+  static Quake quakes[QUAKE_HISTORY_MAX];
+  const int count = copyQuakes(quakes);
+  int index = newestQuake(quakes, count, true);
+  if (index < 0) index = newestQuake(quakes, count, false);
+  if (index < 0) {
+    Serial.println("Quake: no data yet");
+    return;
+  }
+  printQuake("Quake: test", quakes[index]);
+  quakeAlerts.record(quakes[index], tsunamiAlert(quakes[index]));
+  openQuake(quakes[index]);
+}
+
+// シリアルから1行を読む。「quake」なら、地震の画面を出す
+static void handleSerial() {
+  static char line[16];
+  static size_t length = 0;  // line より長い行は、改行まで読み捨てる
+  while (Serial.available() > 0) {
+    const char c = (char)Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (length < sizeof(line)) line[length] = c;
+      if (length <= sizeof(line)) length++;
+      continue;
+    }
+    const bool quake = length == 5 && memcmp(line, "quake", 5) == 0;
+    length = 0;
+    if (quake) showLatestQuake();
+  }
+}
+
+// ---------- 操作 ----------
 // 地点リストの選択を上下に動かす（端は反対側へ回る）
 static void moveCursor(int step) {
   if (!listOpen) return;
@@ -145,25 +248,24 @@ static void okLongPress() {
 
 static void updateButtons() {
   static bool powerHandled = true;   // 起動時から押されているボタンは、離すまで無視する
-  static bool okHandled = true;      // 今の押下をすでに処理した（長押しが成立した）
   static bool okShortAllowed = false;  // 減光中の押下は、短押しの機能を働かせない
 
   if (buttonChanged(upButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
-    if (upButton.pressed && !wasDimmed) moveCursor(-1);
+    if (upButton.pressed && !quakeKeyPressed() && !wasDimmed) moveCursor(-1);
   }
   if (buttonChanged(downButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
-    if (downButton.pressed && !wasDimmed) moveCursor(1);
+    if (downButton.pressed && !quakeKeyPressed() && !wasDimmed) moveCursor(1);
   }
 
   if (buttonChanged(okButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
     if (okButton.pressed) {
-      okHandled = false;
+      okHandled = quakeKeyPressed();  // 地震の画面を閉じた押下は、戻った先の操作にしない
       okShortAllowed = !wasDimmed;
     } else if (!okHandled) {
       okHandled = true;
@@ -212,6 +314,7 @@ void setup() {
   placeFontInit(fsOk);
   if (fsOk) sftpServerBegin();
   weatherBegin();
+  fetchBegin();
   weatherDayReset();
   operationMs = millis();
 }
@@ -224,11 +327,18 @@ void loop() {
   updateButtons();
   netUpdate();
   sftpServerUpdate();
+  handleSerial();
 
-  if (rssiMode) {
-    if (rssiUpdate(sftpBusy())) redraw = true;
+  // 地震情報は、どの画面でも取得する。取得中は、次のスキャンを始めない
+  const bool scanning = rssiMode && !quakeOpen && WiFi.scanComplete() == WIFI_SCAN_RUNNING;
+  const bool fetching = fetchUpdate(netConnected() && timeSynced(), !rssiMode, scanning);
+  quakeScreenUpdate();
+
+  if (quakeOpen) {
+    // 地震の画面の間は、スキャンも「今日」「明日」の切り替えもしない
+  } else if (rssiMode) {
+    if (rssiUpdate(sftpBusy() || fetching)) redraw = true;
   } else {
-    weatherUpdate(netConnected() && timeSynced());
     if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) closeList();
     if (!listOpen) weatherDayUpdate();
   }
@@ -252,7 +362,9 @@ void loop() {
     enterSleep();
   }
 
-  if (rssiMode) {
+  if (quakeOpen) {
+    if (redraw) drawQuakeScreen(shownQuake);
+  } else if (rssiMode) {
     if (redraw) drawRssiScreen();
   } else if (listOpen) {
     if (redraw) drawLocationList(listCursor);

@@ -1,7 +1,7 @@
 ﻿# Copyright (c) 2026 Satoshi.Osuga
 # SPDX-License-Identifier: MIT
 #
-# 時計・天気の画面用のフォント（VLW 形式の C 配列）を作る。Windows PowerShell 5.1 で動く（追加の道具は不要）。
+# 時計・天気と地震の画面用のフォント（VLW 形式の C 配列）を作る。Windows PowerShell 5.1 で動く（追加の道具は不要）。
 #
 #   powershell -ExecutionPolicy Bypass -File Project11\tools\make_fonts.ps1
 #
@@ -12,7 +12,7 @@
 #
 # 元のフォントは Noto Sans JP（SIL Open Font License 1.1。Windows 11 に入っている可変フォント）。
 # 引数なしのときは、本体の FATFS に置く日本語フォント Project11/data/NotoSansJP42.vlw も作る（-DataOnly なら、それだけを作る）。
-# こちらは JIS 第1水準漢字・かな・英数字・記号を収録する。文字コードの順に並べる（本体が確認するので、順番を変えないこと）。
+# こちらは JIS 第1水準漢字・かな・英数字・記号と、地名で使う第2水準漢字（$extraKanji）を収録する。文字コードの順に並べる（本体が確認するので、順番を変えないこと）。
 #
 # ヘッダーのフォントは、使う文字だけを収録する。地点名などの文字を変えたら、表の文字を直して作り直すこと。
 # 元のフォントに無い文字があればエラーにする。
@@ -147,12 +147,21 @@ public static class VlwFontBuilder {
 
 # ---------- 収録するフォント ----------
 $places = '札幌仙台東京横浜新潟名古屋大阪広島福岡那覇-'   # Settings.h の LOCATIONS の漢字と、表示できない地点名の代わりの「---」
+$quakeText = '最大震度地震情報震源地-深さごく浅い0123456789km月日:' +   # 地震の画面の見出しと文（QuakeScreen.h）
+  '津波の心配なし不明調査中若干の海面変動（被害）津波注意報津波予報（種類不明）'
+# 日本語フォントのファイルに足す、地名（震央地名、市区町村名など）で使う漢字。第1水準と重複してもよい
+$extraKanji = '檜渤嬬條檮竈籠耆諫鰺旛頸蘂'
 $fonts = @(
   @{ Name = 'FontPlace44';   EmSize = 44;  Weight = 'Bold';   Chars = $places }
   @{ Name = 'FontList30';    EmSize = 30;  Weight = 'Bold';   Chars = $places }
   @{ Name = 'FontDate32';    EmSize = 32;  Weight = 'Medium'; Chars = '0123456789月日火水木金土()' }
-  @{ Name = 'FontText26';    EmSize = 26;  Weight = 'Medium'; Chars = '今明日降水確率WiFi未接続' }
+  @{ Name = 'FontText26';    EmSize = 26;  Weight = 'Medium'; Chars = '今明日降水確率WiFi未接続気象庁発表' }
   @{ Name = 'FontPercent52'; EmSize = 52;  Weight = 'Bold';   Chars = '0123456789%-' }
+  # 地震の画面：震度の数字、弱・強、マグニチュード、見出しと文
+  @{ Name = 'FontQuake128';  EmSize = 128; Weight = 'Bold';   Chars = '1234567-' }
+  @{ Name = 'FontQuake72';   EmSize = 72;  Weight = 'Bold';   Chars = '弱強' }
+  @{ Name = 'FontQuake60';   EmSize = 60;  Weight = 'Bold';   Chars = 'M0123456789.-' }
+  @{ Name = 'FontQuake32';   EmSize = 32;  Weight = 'Bold';   Chars = $quakeText }
 )
 if ($Name) {
   if (-not $Chars -or $EmSize -le 0) { throw '-Name needs -Chars and -EmSize' }
@@ -232,6 +241,7 @@ if (-not $Name) {
       if ($text.Length -eq 1) { [void]$codes.Add([int][char]$text) }
     }
   }
+  foreach ($c in $extraKanji.ToCharArray()) { [void]$codes.Add([int]$c) }
   $array = New-Object 'int[]' $codes.Count
   $codes.CopyTo($array)
   $data = [VlwFontBuilder]::Build((Get-Face 'Bold'), $array, 42, $true)

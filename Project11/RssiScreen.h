@@ -293,7 +293,7 @@ static void rssiLeave() {
 
 // 電波強度画面の間、loop() から呼ぶ。描き直しが必要なら true
 // 非同期スキャン：終わったら集計し、前回の開始から SCAN_INTERVAL_MS 経ったら次を始める。
-// hold が true の間は、次を始めない（スキャン中は接続先のチャンネルを離れ、SFTP の転送を妨げるため）
+// hold が true の間は、次を始めない（スキャン中は接続先のチャンネルを離れ、SFTP の転送や地震情報の取得を妨げるため）
 static bool rssiUpdate(bool hold) {
   bool redraw = false;
   const int16_t result = WiFi.scanComplete();

@@ -49,8 +49,36 @@ const unsigned long WEATHER_RETRY_MS = 60000;       // 取得に失敗したと�
 const unsigned long WEATHER_EXPIRE_MS = 7200000;    // この時間更新できなかった天気は表示しない（2時間）
 const unsigned long WEATHER_DAY_SWITCH_MS = 30000;  // 「今日」と「明日」を切り替える間隔（30秒）
 const int WEATHER_TIMEOUT_MS = 10000;               // 接続と応答待ちのタイムアウト
-const uint32_t WEATHER_TASK_STACK = 12288;          // 取得タスクのスタック（TLS で多く使う）
+const uint32_t FETCH_TASK_STACK = 12288;            // 天気と地震情報の取得タスクのスタック（TLS で多く使う）
 const unsigned long LIST_TIMEOUT_MS = 15000;        // 地点リストを、操作が無いときに閉じるまでの時間
+
+// ========== 地震情報（P2P地震情報 JSON API v2。APIキー不要、60回/分まで） ==========
+const int QUAKE_MIN_SCALE = 40;                     // 最大震度がこれ以上なら表示する（40: 震度4、45: 5弱、50: 5強、55: 6弱、60: 6強、70: 7）
+const float QUAKE_MIN_MAGNITUDE = 5.8f;             // または、マグニチュードがこれ以上なら表示する
+const int QUAKE_MAX_AGE_S = 1800;                   // 発生からこの時間（秒）以内の地震だけを、自動で表示する（30分）
+const unsigned long QUAKE_SHOW_MS = 300000;         // 表示する時間（5分）
+const unsigned long QUAKE_KEY_GUARD_MS = 1000;      // 表示した直後の、ボタンを無視する時間（別の操作で閉じてしまうのを防ぐ）
+const unsigned long QUAKE_FONT_RETRY_MS = 30000;    // 震源地の文字を読み込めなかったときに、読み込み直すまでの時間
+const int QUAKE_FETCH_LIMIT = 20;                   // 1回の取得で頼む報の数（大きな地震では、1つの地震に 8 報ほど出る）
+const unsigned long QUAKE_INTERVAL_MS = 60000;      // 取得する間隔（1分）
+const unsigned long QUAKE_RETRY_MS = 120000;        // 取得に失敗したときの間隔（2分）
+const unsigned long QUAKE_RETRY_LONG_MS = 300000;   // 続けて失敗したときと、回数の制限で断られたときの間隔（5分）
+const int QUAKE_TIMEOUT_MS = 8000;                  // 接続と応答待ちのタイムアウト
+const unsigned long QUAKE_FETCH_MAX_MS = 30000;     // 1回の取得で、応答を読むのを打ち切る時間（取得の開始から）
+const unsigned long QUAKE_WEATHER_MARGIN_MS = 40000;  // 次の地震情報の取得までこの時間が無ければ、天気の定期の取得を始めない
+
+// ========== 地震の画面の色（RGB565） ==========
+const uint16_t COLOR_SCALE_4 = 0xFEA0;              // 最大震度の枠：震度4（黄）
+const uint16_t COLOR_SCALE_5 = 0xFC40;              // 5弱・5強（橙）
+const uint16_t COLOR_SCALE_6 = 0xD000;              // 6弱・6強（赤）
+const uint16_t COLOR_SCALE_7 = 0x9015;              // 7（紫）
+const uint16_t COLOR_SCALE_LOW = 0x2B55;            // 3 以下（青。M の条件だけで表示するとき）
+const uint16_t COLOR_SCALE_UNKNOWN = 0x632C;        // 不明（灰色）
+const uint16_t COLOR_QUAKE_TEXT = 0xFFFF;           // 震源地、深さ、発生時刻、津波
+const uint16_t COLOR_QUAKE_MAGNITUDE = 0xFFE0;      // マグニチュード（黄）
+const uint16_t COLOR_QUAKE_HEADING = 0xDEFB;        // 「地震情報」
+const uint16_t COLOR_QUAKE_SOURCE = 0x9CD3;         // 「気象庁発表」（灰色）
+const uint16_t COLOR_TSUNAMI_ALERT_BG = 0xD000;     // 津波注意報などの帯（赤）
 
 // ========== 時計・天気の画面の色（RGB565） ==========
 const uint16_t COLOR_PLACE = 0xFFFF;                // 地点名
