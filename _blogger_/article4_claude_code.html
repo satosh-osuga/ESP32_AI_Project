@@ -1,0 +1,202 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>Claude Code（AI）に日本語で頼んで、ESP32 のスケッチを作ってもらう手順です。<br>
+コードの作成だけでなく、コンパイルとエラーの修正、実機への書き込みまで任せられます。</p>
+
+<p>例えば次の画面は、この方法で作った時計・天気・地震情報のプログラム（Project11）です。</p>
+
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.38.33.jpg" alt="時計・天気の画面" style="width:260px;max-width:48%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.37.59.jpg" alt="地震情報の画面" style="width:260px;max-width:48%;">
+</p>
+<p>左：時計・天気の画面、右：地震情報の画面</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">しくみ</h2>
+
+<p>Arduino IDE には、<code style="color:#ffd479;">arduino-cli</code> というコマンド版のツールが入っています。<br>
+Claude Code がこれを使って、コンパイルと書き込みを行います。</p>
+
+<ol>
+<li>VSCode で、作りたいものを日本語で伝える</li>
+<li>Claude Code がスケッチ（.ino）を作る</li>
+<li><code style="color:#ffd479;">arduino-cli</code> でコンパイルし、エラーがあれば直す</li>
+<li>USB でつないだ ESP32 に書き込む</li>
+<li>動きを見て、直したいところを伝える</li>
+</ol>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">使ったもの</h2>
+
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">項目</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">内容</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">PC</td><td style="border:1px solid #888;padding:4px 8px;">Windows 11</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">エディター</td><td style="border:1px solid #888;padding:4px 8px;">VSCode 1.151.1</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">AI</td><td style="border:1px solid #888;padding:4px 8px;">VSCode の拡張機能「Claude Code」</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">開発環境</td><td style="border:1px solid #888;padding:4px 8px;">Arduino IDE（arduino-cli 1.6.0 を同梱）</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">ボードの定義</td><td style="border:1px solid #888;padding:4px 8px;">esp32（Espressif Systems）4.0.0</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">マイコン</td><td style="border:1px solid #888;padding:4px 8px;">ESP32-S3（Flash 16MB、PSRAM 8MB）</td></tr>
+</table>
+
+<p>Claude Code は、Claude の無料プランでは使えません。<br>
+Pro などの有料プランか、API の従量課金の契約が必要です（2026年12月時点）。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順1：Arduino IDE の準備</h2>
+
+<ol>
+<li><a style="color:#7cc4ff;" href="https://www.arduino.cc/en/software">Arduino の公式サイト</a>から Arduino IDE を入れる</li>
+<li>左側の「ボードマネージャ」で <code style="color:#ffd479;">esp32</code> を検索し、Espressif Systems のものを入れる</li>
+<li>「ツール」メニューで、ボードと Flash、PSRAM などを設定する</li>
+<li>簡単なスケッチを1つ書き込んで、ボードが動くことを確認する</li>
+</ol>
+
+<p>先に Arduino IDE だけで動かしておくと、<br>
+後で問題が出たときに原因を切り分けやすくなります。</p>
+
+<p>私の ESP32-S3 の設定です。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/arduino_ide_setting.jpg" alt="Arduino IDE のツールメニューの設定" style="width:260px;max-width:100%;"></p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順2：VSCode に Claude Code を入れる</h2>
+
+<ol>
+<li><a style="color:#7cc4ff;" href="https://code.visualstudio.com/">VSCode</a> を入れる</li>
+<li>拡張機能の画面（Ctrl+Shift+X）で「Claude Code」を検索する</li>
+<li>発行元が Anthropic のものをインストールする</li>
+<li>Ctrl+Shift+P を押して「Claude Code: Open in New Tab」を実行する</li>
+<li>サインインの画面が出るので、ブラウザーでログインする</li>
+</ol>
+
+<p>ターミナル版の Claude Code を別に入れる必要はありません。<br>
+<a style="color:#7cc4ff;" href="https://git-scm.com/">Git for Windows</a> は無くても動きますが、変更の履歴を残せるので入れておくと便利です。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順3：作業フォルダーとルールを作る</h2>
+
+<p>作業用のフォルダーを作り、VSCode の「ファイル」→「フォルダーを開く」で開きます。<br>
+その一番上に <code style="color:#ffd479;">CLAUDE.md</code> というファイルを置きます。<br>
+Claude Code が最初に読むファイルで、毎回同じ説明をしなくて済みます。</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;"># 作業ルール
+
+- 日本語で返事をする
+- スケッチは、プロジェクトごとのフォルダーに作る（例: LedTest/LedTest.ino）
+- 修正したら必ずコンパイルし、エラーが無い状態にする
+- 実機への書き込みは、指示があったときだけ行う
+- 書き込む前に arduino-cli board list でポートを確認する
+- config.h（WiFi のパスワードなど）の内容は表示しない
+
+## コンパイルの設定
+
+- arduino-cli: C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe
+- FQBN: esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi</pre>
+
+<p><code style="color:#ffd479;">arduino-cli</code> の場所は、Arduino IDE を入れた場所で変わります。<br>
+FQBN は、ボードの種類と「ツール」メニューの設定を1行で表したものです。<br>
+自分のボードに合わせて書き換えてください。</p>
+
+<p>分からないときは、Claude Code に聞けば調べてくれます。</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;">arduino-cli.exe の場所を探して。
+ボードは ESP32-S3（Flash 16MB、PSRAM 8MB OPI）。FQBN を調べて CLAUDE.md に書いて。</pre>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順4：スケッチを作ってもらう</h2>
+
+<p>ボード、ピン番号、動作を具体的に書くのがコツです。</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;">LedTest というスケッチを作って。
+・GPIO4 につないだ LED を、1秒ごとに点灯、消灯する
+・状態をシリアル（115200bps）に出力する
+・delay は使わない
+コンパイルまでやって。</pre>
+
+<p>次のようなコードができます。</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;">// 1秒ごとに LED の点灯と消灯を切り替え、状態をシリアルに出力する
+const uint8_t LED_PIN = 4;
+const uint32_t INTERVAL_MS = 1000;
+
+uint32_t lastMs = 0;
+bool ledOn = false;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_PIN, OUTPUT);
+}
+
+void loop() {
+  if (millis() - lastMs &gt;= INTERVAL_MS) {
+    lastMs += INTERVAL_MS;
+    ledOn = !ledOn;
+    digitalWrite(LED_PIN, ledOn ? HIGH : LOW);
+    Serial.println(ledOn ? "LED ON" : "LED OFF");
+  }
+}</pre>
+
+<p>上のコードは、esp32 4.0.0 でコンパイルが通ることを確認しています。<br>
+LED には抵抗（330Ω くらい）を直列に入れてください。</p>
+
+<p>ファイルの変更やコマンドの実行の前に、確認が出ることがあります。<br>
+確認の出し方は、入力欄の下にあるモードの切り替えで変えられます。</p>
+
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">モード</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">使いどころ</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Manual</td><td style="border:1px solid #888;padding:4px 8px;">1つずつ確認しながら進める。最初はこれがおすすめ</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Plan</td><td style="border:1px solid #888;padding:4px 8px;">先に計画だけを作ってもらう。大きな変更の前に</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Accept edits</td><td style="border:1px solid #888;padding:4px 8px;">ファイルの編集は確認なしで進める</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Auto</td><td style="border:1px solid #888;padding:4px 8px;">できるだけ任せて進める</td></tr>
+</table>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順5：実機に書き込む</h2>
+
+<p>ESP32 を USB でつないで、次のように頼みます。</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;">書き込んで</pre>
+
+<p>Claude Code が裏で実行しているのは、次のようなコマンドです。<br>
+（COM3 の部分は、PC によって変わります）</p>
+
+<pre style="background:#1a1a1a;color:#ddd;border:1px solid #555;padding:10px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;">arduino-cli board list
+arduino-cli compile --fqbn &lt;FQBN&gt; LedTest
+arduino-cli upload -p COM3 --fqbn &lt;FQBN&gt; LedTest</pre>
+
+<ul>
+<li>シリアルモニタを開いたままだと、ポートが使用中になって書き込めません。先に閉じます</li>
+<li>自動で書き込みモードに入らないときは、BOOT を押したまま RST を押して離し、その後 BOOT を離します</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">手順6：動きを見て直す</h2>
+
+<p>AI には実機の動きが見えません。<br>
+見たことを、そのまま言葉で伝えます。</p>
+
+<ul>
+<li>「点滅の間隔を0.5秒にして」</li>
+<li>「LED が点いたままになる。シリアルには LED ON と LED OFF が交互に出ている」</li>
+<li>「起動してすぐ再起動を繰り返す。ログはこれ」（シリアルの出力を貼る）</li>
+</ul>
+
+<p>実際のやり取りの画面です（Project11 の修正）。<br>
+直したいところは、まとめて頼むこともできます。</p>
+
+<p><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ClaudeCode/ClaudeCodeImage1.jpg"><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ClaudeCode/ClaudeCodeImage1.jpg" alt="VSCode で Claude Code に修正を頼んでいる画面" style="width:640px;max-width:100%;"></a></p>
+<p>画像を押すと大きく表示します。</p>
+
+<p>画面の表示がおかしいときは、写真を撮って貼り付けると伝わりやすくなります。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">気をつけること</h2>
+
+<ul>
+<li><b>パスワードを分ける</b><br>WiFi のパスワードなどは <code style="color:#ffd479;">config.h</code> に分けて、<code style="color:#ffd479;">.gitignore</code> に書いておきます。GitHub に公開してしまう事故を防げます。チャットにも書かないようにします</li>
+<li><b>配線は自分で確認する</b><br>ピン番号や電圧は、ボードの資料と見比べます。間違えると、部品を壊すことがあります</li>
+<li><b>コンパイルが通っても、正しく動くとは限らない</b><br>最後は実機で確認します</li>
+<li><b>小さく作って、少しずつ足す</b><br>1つ動いたら Git に記録しておくと、うまくいかないときに戻せます</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">この方法で作ったもの</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project">ESP32_AI_Project（GitHub）</a>：音楽プレーヤー、時計・天気・地震情報など</li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/">資料一覧（画面の写真、配線図）</a></li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">参考</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://code.claude.com/docs/en/vs-code">Claude Code の VSCode 拡張機能の説明（公式、英語）</a></li>
+</ul>
+</div>
