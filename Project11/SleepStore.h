@@ -3,11 +3,13 @@
 #ifndef SLEEP_STORE_H
 #define SLEEP_STORE_H
 
-// ディープスリープから復帰した直後に、時刻と天気を表示するための記録。RTC メモリに置く。
-// 使うのは、ディープスリープからの復帰のときだけ。電源投入・リセット・書き込みの後は消す。
+// 起動した直後に、時刻と天気を表示するための記録。
+// RTC メモリ（時刻の同期と天気）：使うのは、ディープスリープからの復帰のときだけ。電源投入・リセット・書き込みの後は消す。
+// NVS（天気だけ）：電源投入・リセットの後に使う。時計が合うまでは古さが分からないので、表示するのは時刻の同期の後になる。
 // 書いている途中でスリープに入った場合などに備えて、壊れていないかを確かめてから使う。
 // ESP32-S3 の RTC メモリは、ディープスリープ中も電源が切れない（電源の設定は要らない）。
 
+#include <Preferences.h>
 #include <esp_attr.h>
 #include <esp_system.h>
 #include <stddef.h>
@@ -80,10 +82,29 @@ static void saveWeather(SavedWeather& w) {
   savedWeather = w;
 }
 
-// 記録した天気を out に入れる。記録が無いか、壊れていれば false
+static bool savedWeatherValid(const SavedWeather& w) { return w.format == SAVED_WEATHER_FORMAT && w.check == savedWeatherCheck(w); }
+
+// saveWeather で記録した w を、NVS にも保存する
+static void storeWeather(const SavedWeather& w) {
+  Preferences prefs;
+  bool ok = prefs.begin("weather", false);
+  if (ok) {
+    ok = prefs.putBytes("data", &w, sizeof(w)) == sizeof(w);
+    prefs.end();
+  }
+  if (!ok) Serial.println("Weather: failed to save to NVS");
+}
+
+// 記録した天気を out に入れる。RTC メモリの記録を優先し、無ければ NVS から読む。どちらも無いか、壊れていれば false
 static bool loadWeather(SavedWeather& out) {
   out = savedWeather;
-  return out.format == SAVED_WEATHER_FORMAT && out.check == savedWeatherCheck(out);
+  if (savedWeatherValid(out)) return true;
+  Preferences prefs;
+  if (!prefs.begin("weather", true)) return false;
+  const bool ok = prefs.isKey("data") && prefs.getBytesLength("data") == sizeof(out) &&
+                  prefs.getBytes("data", &out, sizeof(out)) == sizeof(out);
+  prefs.end();
+  return ok && savedWeatherValid(out);
 }
 
 // 記録の中から、この地点の天気を探す。無ければ nullptr（地点ファイルを書き換えると番号が変わるので、名前と位置で判断する）

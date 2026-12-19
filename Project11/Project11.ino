@@ -9,7 +9,7 @@
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
-//   SleepStore.h     スリープから復帰した直後に表示する、時刻と天気の記録（RTC メモリ）
+//   SleepStore.h     起動した直後に表示する、時刻と天気の記録（RTC メモリと NVS）
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
 //   Places.h         地点の表（locations.txt）
@@ -21,6 +21,7 @@
 //   QuakeScreen.h    地震情報の画面
 //   WeatherScreen.h  時計・天気の画面と地点リスト
 //   WeatherIcons.h   天気アイコン
+//   WeatherTest.h    天気アイコンのテスト（シリアルの weather test）
 //   RssiScreen.h     電波強度のスキャンとグラフ
 //   Display.h        画面の初期化と描画の補助
 
@@ -146,6 +147,7 @@ static void closeList() {
 // ---------- 地震の画面 ----------
 // 地震の画面を出す。すでに出ていれば、その地震に替えて、表示時間を数え直す
 static void openQuake(const Quake& q) {
+  weatherTestStop();
   if (!quakeOpen) {
     if (rssiMode) rssiLeave();  // 表示している間は、スキャンしない
     listOpen = false;
@@ -175,6 +177,30 @@ static bool quakeKeyPressed() {
   if (millis() - quakeOpenMs >= QUAKE_KEY_GUARD_MS) closeQuake();
   return true;
 }
+
+// ---------- 天気アイコンのテスト ----------
+// テストを終えて、普通の表示に戻る。テスト中でなければ false
+static bool endWeatherTest() {
+  if (!weatherTestStop()) return false;
+  weatherDayReset();
+  redraw = true;
+  return true;
+}
+
+// 天気の画面に移って、テストを始める。テスト中なら終える
+static void toggleWeatherTest() {
+  wakeScreen();
+  if (endWeatherTest()) return;
+  if (quakeOpen) closeQuake();
+  if (rssiMode) toggleMode();
+  if (listOpen) closeList();
+  okHandled = true;  // 押している途中の決定ボタンを、働かせない
+  weatherTestStart();
+  redraw = true;
+}
+
+// 地震の画面やテストを閉じるだけの押下か（true なら、ボタンの本来の動作をさせない）
+static bool closingKeyPressed() { return endWeatherTest() || quakeKeyPressed(); }
 
 // 新しい地震や続報があれば、画面を切り替える
 static void quakeScreenUpdate() {
@@ -215,9 +241,10 @@ static void showLatestQuake() {
 }
 
 // シリアルから1行を読んで、コマンドを実行する。
-//   quake       地震の画面を出す
-//   df          FATFS の容量とファイルの一覧を出す
-//   format yes  FATFS をフォーマットして再起動する（ファイルはすべて消える）
+//   quake         地震の画面を出す
+//   df            FATFS の容量とファイルの一覧を出す
+//   format yes    FATFS をフォーマットして再起動する（ファイルはすべて消える）
+//   weather test  天気アイコンの全種類を順に表示する（もう一度送るか、ボタンを押すと終わる）
 static void handleSerial() {
   static char line[16];
   static size_t length = 0;  // line より長い行は、改行まで読み捨てる
@@ -233,6 +260,7 @@ static void handleSerial() {
     if (command == "quake") showLatestQuake();
     else if (command == "df") printDiskUsage();
     else if (command == "format yes") formatDisk();
+    else if (command == "weather test") toggleWeatherTest();
     else if (command == "format") Serial.println("format: this erases ALL files. Type \"format yes\" to run it");
   }
 }
@@ -276,19 +304,19 @@ static void updateButtons() {
   if (buttonChanged(upButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
-    if (upButton.pressed && !quakeKeyPressed() && !wasDimmed) moveCursor(-1);
+    if (upButton.pressed && !closingKeyPressed() && !wasDimmed) moveCursor(-1);
   }
   if (buttonChanged(downButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
-    if (downButton.pressed && !quakeKeyPressed() && !wasDimmed) moveCursor(1);
+    if (downButton.pressed && !closingKeyPressed() && !wasDimmed) moveCursor(1);
   }
 
   if (buttonChanged(okButton)) {
     const bool wasDimmed = dimmed;
     wakeScreen();
     if (okButton.pressed) {
-      okHandled = quakeKeyPressed();  // 地震の画面を閉じた押下は、戻った先の操作にしない
+      okHandled = closingKeyPressed();  // 地震の画面やテストを閉じた押下は、戻った先の操作にしない
       okShortAllowed = !wasDimmed;
     } else if (!okHandled) {
       okHandled = true;
@@ -303,6 +331,7 @@ static void updateButtons() {
   if (buttonChanged(powerButton)) {
     powerHandled = false;
     wakeScreen();
+    if (powerButton.pressed) endWeatherTest();
   }
   if (powerButton.pressed && !powerHandled && millis() - powerButton.changedMs >= LONG_PRESS_MS) {
     enterSleep();
@@ -365,7 +394,8 @@ void loop() {
     if (rssiUpdate(sftpBusy() || fetching)) redraw = true;
   } else {
     if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) closeList();
-    if (!listOpen) weatherDayUpdate();
+    if (weatherTesting()) weatherTestUpdate();
+    else if (!listOpen) weatherDayUpdate();
   }
 
   // 焼き付き対策：表示位置を少しずつ動かす

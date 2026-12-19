@@ -52,6 +52,7 @@ const unsigned long WEATHER_INTERVAL_MS = 1800000;  // 天気を取得する間�
 const unsigned long WEATHER_RETRY_MS = 60000;       // 取得に失敗したときの再試行までの時間
 const unsigned long WEATHER_EXPIRE_MS = 7200000;    // この時間更新できなかった天気は表示しない（2時間）
 const unsigned long WEATHER_DAY_SWITCH_MS = 30000;  // 「今日」と「明日」を切り替える間隔（30秒）
+const unsigned long WEATHER_TEST_MS = 10000;        // 天気アイコンのテスト（シリアルの weather test）で、種類を切り替える間隔（10秒）
 const int WEATHER_TIMEOUT_MS = 10000;               // 接続と応答待ちのタイムアウト
 const uint32_t FETCH_TASK_STACK = 12288;            // 天気と地震情報の取得タスクのスタック（TLS で多く使う）
 const unsigned long LIST_TIMEOUT_MS = 15000;        // 地点リストを、操作が無いときに閉じるまでの時間

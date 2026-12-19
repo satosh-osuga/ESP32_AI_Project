@@ -4,7 +4,7 @@
 #define FETCH_TASK_H
 
 // 地震情報と天気を取得するタスク。1つのタスクで順番に処理し、TLS の接続を同時に2本開かない（メモリを多く使うため）。
-// 両方を頼まれたときは、地震を先にする。
+// 両方を頼まれたときは、地震を先にする。ただし、起動後の最初だけは、天気アイコンを早く出すために、天気が終わってから地震を頼む。
 
 #include "Quake.h"
 #include "Settings.h"
@@ -50,7 +50,8 @@ static bool fetchUpdate(bool ready, bool weather, bool scanning, bool transferri
 
   const bool due = !quakeBusy && quakeFetchIn() == 0;
   const bool quakeHeld = transferring && millis() - quakeHoldMs < SFTP_FETCH_HOLD_MS;
-  if (due && !scanning && !quakeHeld) {
+  const bool weatherFirst = weather && weatherFirstPending();  // 天気を取得しない画面では、待たない
+  if (due && !scanning && !quakeHeld && !weatherFirst) {
     quakeBusy = true;
     quakeStartMs = quakeHoldMs = millis();
     xTaskNotify(fetchTaskHandle, FETCH_QUAKE, eSetBits);

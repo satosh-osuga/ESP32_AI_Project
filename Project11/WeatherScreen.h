@@ -12,6 +12,7 @@
 #include "VlwFont.h"
 #include "Weather.h"
 #include "WeatherIcons.h"
+#include "WeatherTest.h"
 #include "FontDate32.h"
 #include "FontPercent52.h"
 #include "FontText26.h"
@@ -63,7 +64,13 @@ static WeatherView currentWeatherView() {
     v.weekday = t.tm_wday;
   }
   v.day = shownDay;
-  weatherCurrent(v.day, v.code, v.pop);
+  if (weatherTesting()) {
+    v.day = 0;
+    v.code = WEATHER_SAMPLES[weatherTestIndex].code;
+    v.pop = WEATHER_SAMPLES[weatherTestIndex].pop;
+  } else {
+    weatherCurrent(v.day, v.code, v.pop);
+  }
   return v;
 }
 

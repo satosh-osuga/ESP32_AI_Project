@@ -7,7 +7,7 @@
 // 地点の表にある全地点を、1回の問い合わせでまとめて取得する。地点を変えても、持っている値をすぐに表示できる。
 // 利用の上限（無料は 1日 10,000 回）には、問い合わせ1回が地点の数だけ数えられる（10 地点なら 10 回分）。
 // 取得は別タスク（FetchTask.h）で行い、loop() とは weatherMutex で守った変数で受け渡す。
-// 最後に取得できた天気は RTC メモリにも記録し（SleepStore.h）、スリープから復帰した直後は、取り直すまでそれを表示する。
+// 最後に取得できた天気は RTC メモリと NVS にも記録し（SleepStore.h）、起動した直後は、取り直すまでそれを表示する。
 // 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには、選んでいる地点の名前・コード・確率と、取得できた地点の数だけを出す。
 
 #include <HTTPClient.h>
@@ -34,7 +34,7 @@ struct WeatherData {
   DayWeather days[WEATHER_DAYS];  // 今日、明日
   unsigned long ms = 0;           // 取得した時刻（millis）
   uint32_t time = 0;              // 取得した時刻（UNIX 時間の秒）
-  bool restored = false;          // スリープ前の記録から戻した（ms は使えない）
+  bool restored = false;          // 前回の記録から戻した（ms は使えない）
 };
 
 // ---------- タスク間で共有する変数（weatherMutex で守る） ----------
@@ -42,6 +42,7 @@ static SemaphoreHandle_t weatherMutex = nullptr;
 static WeatherData weatherData[PLACE_MAX];              // 最後に取得できた天気（地点の表の番号の順）
 static int selectedLocation = 0;                        // 選んでいる地点（地点の表の番号）
 static bool weatherRequested = false;                   // 起動後に一度でも取得を頼んだ
+static bool weatherFetched = false;                     // 起動後の最初の取得が終わった（成功でも失敗でも）
 static bool fetchBusy = false;                          // 取得中
 static bool fetchFailed = false;                        // 最後の取得が失敗した
 static unsigned long fetchEndMs = 0;                    // 最後の取得が終わった時刻（成功でも失敗でも）
@@ -280,8 +281,8 @@ static int fetchWeather(WeatherData* out) {
   return count;
 }
 
-// 持っている天気を、スリープからの復帰に備えて記録する（weatherMutex を取ってから呼ぶ）
-static void rememberWeather() {
+// 持っている天気を、スリープからの復帰に備えて記録する（weatherMutex を取ってから呼ぶ）。戻り値は、記録した内容
+static const SavedWeather& rememberWeather() {
   static_assert(sizeof(SavedPlace::name) >= sizeof(Place::name) && WEATHER_DAYS == 2, "SavedPlace is too small");
   static SavedWeather w;
   memset(&w, 0, sizeof(w));
@@ -300,12 +301,14 @@ static void rememberWeather() {
     }
   }
   saveWeather(w);
+  return w;
 }
 
 // 1回分の取得。値の無かった地点は、前の値を残す（古くなれば、表示するときに期限切れになる）
 static void runWeatherFetch() {
   static WeatherData data[PLACE_MAX];
   const int count = fetchWeather(data);
+  const SavedWeather* saved = nullptr;
 
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   const int location = selectedLocation;
@@ -316,10 +319,12 @@ static void runWeatherFetch() {
     data[i].time = (uint32_t)time(nullptr);
     weatherData[i] = data[i];
   }
-  if (count > 0) rememberWeather();
+  if (count > 0) saved = &rememberWeather();
   fetchFailed = count == 0;
   fetchBusy = false;
+  weatherFetched = true;
   xSemaphoreGive(weatherMutex);
+  if (saved != nullptr) storeWeather(*saved);  // 時間がかかるので、weatherMutex を返してから書く
 
   if (count > 0) {
     const DayWeather* days = data[location].days;
@@ -359,7 +364,7 @@ static void restorePlace() {
   selectedLocation = max(index, 0);
 }
 
-// スリープの前に記録した天気を、地点ごとに戻す。古さと日付は、表示するときに確かめる（weatherUsable）
+// 前回の記録の天気を、地点ごとに戻す。古さと日付は、表示するときに確かめる（weatherUsable）
 static void restoreWeather() {
   static SavedWeather w;
   if (!loadWeather(w)) return;
@@ -403,8 +408,16 @@ static void weatherSelect(int location) {
 // 今日の値で、期限内か
 static bool weatherUsable(const WeatherData& d) {
   if (d.date == 0 || d.date != todayNumber()) return false;
-  // スリープの前に取得したものは、millis() では経過が分からないので、時計で計る
+  // 起動の前に取得したものは、millis() では経過が分からないので、時計で計る
   return d.restored ? savedAge(time(nullptr), d.time, WEATHER_EXPIRE_MS / 1000) >= 0 : millis() - d.ms < WEATHER_EXPIRE_MS;
+}
+
+// 起動後の最初の取得が、まだ終わっていないか
+static bool weatherFirstPending() {
+  xSemaphoreTake(weatherMutex, portMAX_DELAY);
+  const bool pending = !weatherFetched;
+  xSemaphoreGive(weatherMutex);
+  return pending;
 }
 
 // 取得が必要なら、取得中にして true を返す（呼び出し側が、取得タスクに頼む）。
