@@ -19,7 +19,7 @@
 // 画面に出す内容。変わったときだけ描き直す
 struct WeatherView {
   int location = -1;
-  int minutes = -1;   // 0時からの分。-1 なら同期前
+  int minutes = -1;   // 0時からの分。-1 なら、まだ時刻が分からない
   int month = 0, date = 0, weekday = 0;
   int day = 0;        // 右側に出す天気（0: 今日、1: 明日）
   int code = -1;      // 天気コード。-1 ならアイコン無し
@@ -53,7 +53,7 @@ static WeatherView currentWeatherView() {
   WeatherView v;
   v.location = weatherLocation();
   v.connected = netConnected();
-  if (timeSynced()) {
+  if (clockUsable()) {
     const time_t now = time(nullptr);
     struct tm t;
     localtime_r(&now, &t);
@@ -142,7 +142,7 @@ static void drawDigit(int digit, int x, int y) {
   segmentH(left, right, middle, color(6));
 }
 
-// 時刻 HH:MM を描く。minutes が負（同期前）なら --:--
+// 時刻 HH:MM を描く。minutes が負（時刻が分からない）なら --:--
 static void drawTime(int minutes, int x, int y) {
   const int hour = minutes / 60, minute = minutes % 60;
   const int digits[] = { hour / 10, hour % 10, minute / 10, minute % 10 };

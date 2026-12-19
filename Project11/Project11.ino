@@ -9,6 +9,7 @@
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
+//   SleepStore.h     スリープから復帰した直後に表示する、時刻と天気の記録（RTC メモリ）
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
 //   Places.h         地点の表（locations.txt）
@@ -33,6 +34,7 @@
 #include "Settings.h"
 #include "Button.h"
 #include "Display.h"
+#include "SleepStore.h"
 #include "Net.h"
 #include "SftpServer.h"
 #include "DiskTool.h"
@@ -52,7 +54,8 @@ static Button okButton = { OK_PINS, sizeof(OK_PINS), false, false, 0 };
 static Button powerButton = { POWER_PINS, sizeof(POWER_PINS), false, false, 0 };
 
 // ---------- スリープ ----------
-// ディープスリープに入る。電源ボタンのどれかを押すと復帰する（復帰は再起動と同じで setup() から始まる）
+// ディープスリープに入る。電源ボタンのどれかを押すと復帰する（復帰は再起動と同じで setup() から始まる）。
+// 時計は進み続け、時刻の同期と天気の記録（SleepStore.h）も残る
 static void enterSleep() {
   Serial.println("Entering sleep");
   closeSftpSessions();  // 開いているファイルを閉じる
@@ -309,6 +312,7 @@ static void updateButtons() {
 void setup() {
   Serial.begin(SERIAL_BAUDRATE);
   extendTaskWatchdog();
+  sleepStoreBegin();
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
 

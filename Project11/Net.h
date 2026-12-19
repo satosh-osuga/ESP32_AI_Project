@@ -13,20 +13,26 @@
 #include <time.h>
 #include "config.h"
 #include "Settings.h"
+#include "SleepStore.h"
 
 static IPAddress localIp = LOCAL_IP;             // 使う IP アドレス（ipconfig.txt があれば、その値に変わる。SftpServer.h）
 static volatile bool ntpSynced = false;          // 起動後に一度でも時刻を合わせた
 static volatile unsigned long ntpSyncedMs = 0;   // 最後に時刻を合わせた時刻（millis）
+static uint32_t restoredSyncTime = 0;            // スリープから復帰したときの、最後に時刻を合わせた時刻（UNIX 時間の秒）。無ければ 0
 static bool netWasConnected = false;
 static bool netPaused = false;
 static unsigned long netAttemptMs = 0;           // 最後に接続を始めた時刻
 
 static bool netConnected() { return netWasConnected; }
 
-// 時刻の同期が済んでいるか（スリープ中も時計は進むが、ずれるので復帰後も同期を待つ）
+// 起動後に時刻の同期が済んでいるか。天気と地震情報の取得は、これを待つ（スリープ中も時計は進むが、ずれるため）
 static bool timeSynced() { return ntpSynced; }
 
+// 時刻を表示してよいか。同期の前でも、スリープから復帰したときは、最後の同期から CLOCK_KEEP_S 秒までは表示する
+static bool clockUsable() { return ntpSynced || savedAge(time(nullptr), restoredSyncTime, CLOCK_KEEP_S) >= 0; }
+
 static void onTimeSync(struct timeval* tv) {
+  saveSync(time(nullptr));
   ntpSyncedMs = millis();
   ntpSynced = true;
 }
@@ -39,6 +45,10 @@ static void netConnect() {
 }
 
 static void netBegin() {
+  setenv("TZ", NTP_TIMEZONE, 1);  // 同期の前から、日本時間で表示できるようにする
+  tzset();
+  restoredSyncTime = loadSync();
+  if (restoredSyncTime != 0) Serial.println(clockUsable() ? "Clock restored after sleep" : "Clock not restored (last sync is too old)");
   WiFi.persistent(false);  // 認証情報を NVS に書かない
   WiFi.setAutoReconnect(false);
   WiFi.mode(WIFI_STA);

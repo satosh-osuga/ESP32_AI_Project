@@ -20,6 +20,7 @@ const char* NTP_SERVER1 = "ntp.nict.jp";
 const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";
 const char* NTP_TIMEZONE = "JST-9";                 // 日本標準時（UTC+9）
 const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;      // 再同期の間隔（1時間）
+const uint32_t CLOCK_KEEP_S = 86400;                // スリープから復帰した直後は、最後の同期からこの秒数以内なら、同期を待たずに時刻を表示する（24時間。内蔵の発振で動くので、長いほどずれる）
 
 // ========== 天気（Open-Meteo。APIキー不要） ==========
 // 内蔵の地点の表。FATFS に地点ファイルが無いときに、この内容でファイルを作る。

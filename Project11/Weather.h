@@ -5,6 +5,7 @@
 
 // 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
 // 取得は別タスク（FetchTask.h）で行い、loop() とは weatherMutex で守った変数で受け渡す。
+// 最後に取得できた天気は RTC メモリにも記録し（SleepStore.h）、スリープから復帰した直後は、取り直すまでそれを表示する。
 // 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点名・コード・確率だけを出す。
 
 #include <HTTPClient.h>
@@ -14,6 +15,7 @@
 #include "Net.h"
 #include "Places.h"
 #include "Settings.h"
+#include "SleepStore.h"
 
 static const int WEATHER_DAYS = 2;  // 取得する日数（0: 今日、1: 明日）
 
@@ -27,6 +29,7 @@ struct WeatherData {
   int date = 0;                   // 1件目（今日）の日付（yyyymmdd）
   DayWeather days[WEATHER_DAYS];  // 今日、明日
   unsigned long ms = 0;           // 取得した時刻（millis）
+  uint32_t savedTime = 0;         // スリープ前の記録から戻したときの、取得した時刻（UNIX 時間の秒）。0 なら ms を使う
 };
 
 // ---------- タスク間で共有する変数（weatherMutex で守る） ----------
@@ -187,6 +190,24 @@ static bool fetchWeather(int location, WeatherData& out) {
   return true;
 }
 
+// 取得した天気を、スリープからの復帰に備えて記録する
+static void rememberWeather(const WeatherData& data) {
+  static_assert(sizeof(SavedWeather::name) >= sizeof(Place::name) && WEATHER_DAYS == 2, "SavedWeather is too small");
+  const Place& place = places[data.location];
+  SavedWeather w;
+  memset(&w, 0, sizeof(w));
+  strlcpy(w.name, place.name, sizeof(w.name));
+  w.latitude = place.latitude;
+  w.longitude = place.longitude;
+  w.time = (uint32_t)time(nullptr);
+  w.date = data.date;
+  for (int i = 0; i < WEATHER_DAYS; i++) {
+    w.code[i] = data.days[i].code;
+    w.pop[i] = data.days[i].pop;
+  }
+  saveWeather(w);
+}
+
 // 頼まれた地点の天気を取得する
 static void runWeatherFetch() {
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
@@ -199,7 +220,10 @@ static void runWeatherFetch() {
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   const bool stale = location != selectedLocation;  // 取得中に地点が変わったら、結果を捨てる
   data.ms = fetchEndMs = millis();
-  if (ok && !stale) weatherData = data;
+  if (ok && !stale) {
+    weatherData = data;
+    rememberWeather(data);
+  }
   fetchFailed = !ok;
   fetchBusy = false;
   xSemaphoreGive(weatherMutex);
@@ -241,9 +265,26 @@ static void restorePlace() {
   selectedLocation = max(index, 0);
 }
 
+// スリープの前に記録した天気を戻す。古さと日付は、表示するときに確かめる（weatherCurrent）
+static void restoreWeather() {
+  SavedWeather w;
+  if (!loadWeather(w)) return;
+  const int index = placeIndex(w.name);
+  if (index < 0 || !savedWeatherIsFor(w, places[index].name, places[index].latitude, places[index].longitude)) return;
+  weatherData.location = index;
+  weatherData.date = w.date;
+  for (int i = 0; i < WEATHER_DAYS; i++) {
+    weatherData.days[i].code = w.code[i];
+    weatherData.days[i].pop = w.pop[i];
+  }
+  weatherData.savedTime = w.time;
+  Serial.printf("Weather: restored %s\n", places[index].name);
+}
+
 // 地点の表を用意した後に呼ぶ
 static void weatherBegin() {
   restorePlace();
+  restoreWeather();
   weatherMutex = xSemaphoreCreateMutex();
 }
 
@@ -274,7 +315,7 @@ static bool weatherRequest(bool spare) {
     } else if (fetchFailed) {
       start = millis() - fetchEndMs >= WEATHER_RETRY_MS;
     } else {
-      start = weatherData.location != selectedLocation || weatherData.date != today ||
+      start = weatherData.location != selectedLocation || weatherData.date != today || weatherData.savedTime != 0 ||
               millis() - weatherData.ms >= WEATHER_INTERVAL_MS;
     }
     if (start) {
@@ -288,11 +329,15 @@ static bool weatherRequest(bool spare) {
 
 // 今表示してよい天気を返す（day は 0: 今日、1: 明日）。地点や日付が違うもの、古いものは false
 static bool weatherCurrent(int day, int& code, int& pop) {
-  if (weatherMutex == nullptr || !timeSynced()) return false;
+  if (weatherMutex == nullptr || !clockUsable()) return false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   const WeatherData d = weatherData;
   xSemaphoreGive(weatherMutex);
-  if (d.location != selectedLocation || d.date != todayNumber() || millis() - d.ms >= WEATHER_EXPIRE_MS) return false;
+  if (d.location != selectedLocation || d.date != todayNumber()) return false;
+  // スリープの前に取得したものは、millis() では経過が分からないので、時計で計る
+  const bool expired = d.savedTime != 0 ? savedAge(time(nullptr), d.savedTime, WEATHER_EXPIRE_MS / 1000) < 0
+                                        : millis() - d.ms >= WEATHER_EXPIRE_MS;
+  if (expired) return false;
   code = d.days[day].code;
   pop = d.days[day].pop;
   return true;
