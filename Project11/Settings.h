@@ -85,7 +85,8 @@ const uint16_t COLOR_TSUNAMI_ALERT_BG = 0xD000;     // 津波注意報などの�
 
 // ========== 時計・天気の画面の色（RGB565） ==========
 const uint16_t COLOR_PLACE = 0xFFFF;                // 地点名
-const uint16_t COLOR_TIME = 0xFFFF;                 // 時刻
+const uint16_t COLOR_TIME = 0x867D;                 // 時刻の、点灯しているセグメントとコロン（スカイブルー）
+const uint16_t COLOR_TIME_OFF = 0x2945;             // 時刻の、消灯しているセグメント（濃い灰色）
 const uint16_t COLOR_DATE = 0xDEFB;                 // 日付
 const uint16_t COLOR_CAPTION = 0xDEFB;              // 「今日」「明日」「降水確率」
 const uint16_t COLOR_PERCENT = 0x5E7F;              // 降水確率の数字（水色）

@@ -88,8 +88,7 @@ static const VlwFont percentFont(FontPercent52);
 static const int LEFT_X = 10;             // 地点名と日付の左端
 static const int PLACE_Y = 6;             // 地点名の上端（内蔵フォントのとき。ファイルのフォントは、ベースラインを揃える）
 static const int OFFLINE_X = 150;         // 「WiFi未接続」の左端（3文字の地点名の右）。下端は地点名に揃える
-static const int OFFLINE_PLACE_W = 134;   // 地点名の幅がこれを超えるときは、「WiFi未接続」を時刻と日付の間に出す
-static const int OFFLINE_LOW_Y = 181;     // そのときの「WiFi未接続」の下端
+static const int OFFLINE_PLACE_W = 134;   // 地点名の幅がこれを超えるときは、「WiFi未接続」を日付の位置に、日付の代わりに出す
 static const int BOTTOM_Y = 225;          // 日付、「降水確率」、降水確率の数字の下端（この行まで描く）
 static const int RIGHT_CENTER_X = 402;    // 見出しとアイコンの中央
 static const int HEADING_Y = 8;           // 見出し（「今日」「明日」）の上端
@@ -98,47 +97,49 @@ static const int POP_LEFT = 293;          // 「降水確率」の左端
 static const int POP_RIGHT_MAX = 529;     // 降水確率の数字の右端の限度。超える分だけ、全体を左へずらす
 static const int POP_GAP = 8;             // 「降水確率」と数字の間
 
-// 時刻の7セグメント（x 14〜274、y 66〜144）
-static const int DIGIT_X[] = { 14, 78, 159, 223 };  // 各桁の左端
-static const int DIGIT_Y = 66;            // 上端
-static const int DIGIT_W = 52;            // 1桁の幅
-static const int DIGIT_H = 79;            // 高さ（上下の半分を同じ長さにするため奇数）
-static const int SEGMENT_HALF = 5;        // セグメントの太さの半分（太さは 2 倍 + 1）
+// 時刻の7セグメント（x 8〜320、y 60〜182）
+static const int DIGIT_X[] = { 8, 84, 183, 259 };  // 各桁の左端
+static const int DIGIT_Y = 60;            // 上端
+static const int DIGIT_W = 62;            // 1桁の幅
+static const int DIGIT_H = 123;           // 高さ（上下の半分を同じ長さにするため奇数）
+static const int SEGMENT_HALF = 7;        // セグメントの太さの半分（太さは 2 倍 + 1）
 static const int SEGMENT_GAP = 1;         // セグメントの端を、角の中心から離す量
-static const int COLON_X = 139;           // コロンの点の左端
-static const int COLON_SIZE = 11;         // コロンの点の大きさ
-static const int COLON_OFFSET = 17;       // コロンの点の中心の、時刻の中央からの距離
+static const int COLON_X = 157;           // コロンの点の左端
+static const int COLON_SIZE = 15;         // コロンの点の大きさ
+static const int COLON_OFFSET = 26;       // コロンの点の中心の、時刻の中央からの距離
 
 // 横のセグメント。(x0, y) から (x1, y) まで、両端を斜めに切った六角形
-static void segmentH(int x0, int x1, int y) {
+static void segmentH(int x0, int x1, int y, uint16_t color) {
   for (int i = -SEGMENT_HALF; i <= SEGMENT_HALF; i++) {
     const int left = x0 + SEGMENT_GAP + abs(i), right = x1 - SEGMENT_GAP - abs(i);
-    canvas->fillRect(left, y + i, right - left + 1, 1, COLOR_TIME);
+    canvas->fillRect(left, y + i, right - left + 1, 1, color);
   }
 }
 
 // 縦のセグメント。(x, y0) から (x, y1) まで
-static void segmentV(int x, int y0, int y1) {
+static void segmentV(int x, int y0, int y1, uint16_t color) {
   for (int i = -SEGMENT_HALF; i <= SEGMENT_HALF; i++) {
     const int top = y0 + SEGMENT_GAP + abs(i), bottom = y1 - SEGMENT_GAP - abs(i);
-    canvas->fillRect(x + i, top, 1, bottom - top + 1, COLOR_TIME);
+    canvas->fillRect(x + i, top, 1, bottom - top + 1, color);
   }
 }
 
-// 左上が (x, y) の1桁を描く。digit が 0〜9 以外なら横棒。消灯のセグメントは描かない
+// 左上が (x, y) の1桁を描く。digit が 0〜9 以外なら横棒。
+// 消灯のセグメントも、暗い色で描く。セグメントどうしは重ならないので、描く順番は問わない
 static void drawDigit(int digit, int x, int y) {
   // 下位から順に、上、右上、右下、下、左下、左上、中央
   static const uint8_t SEGMENTS[] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
   const int bits = digit >= 0 && digit <= 9 ? SEGMENTS[digit] : 0x40;
   const int left = x + SEGMENT_HALF, right = x + DIGIT_W - 1 - SEGMENT_HALF;
   const int top = y + SEGMENT_HALF, middle = y + DIGIT_H / 2, bottom = y + DIGIT_H - 1 - SEGMENT_HALF;
-  if ((bits & 0x01) != 0) segmentH(left, right, top);
-  if ((bits & 0x02) != 0) segmentV(right, top, middle);
-  if ((bits & 0x04) != 0) segmentV(right, middle, bottom);
-  if ((bits & 0x08) != 0) segmentH(left, right, bottom);
-  if ((bits & 0x10) != 0) segmentV(left, middle, bottom);
-  if ((bits & 0x20) != 0) segmentV(left, top, middle);
-  if ((bits & 0x40) != 0) segmentH(left, right, middle);
+  const auto color = [bits](int segment) { return (bits >> segment & 1) != 0 ? COLOR_TIME : COLOR_TIME_OFF; };
+  segmentH(left, right, top, color(0));
+  segmentV(right, top, middle, color(1));
+  segmentV(right, middle, bottom, color(2));
+  segmentH(left, right, bottom, color(3));
+  segmentV(left, middle, bottom, color(4));
+  segmentV(left, top, middle, color(5));
+  segmentH(left, right, middle, color(6));
 }
 
 // 時刻 HH:MM を描く。minutes が負（同期前）なら --:--
@@ -178,16 +179,18 @@ static void drawWeatherScreen(const WeatherView& v) {
   // 左側：地点名、接続状態、時刻、日付
   const PlaceLabel& label = placeLabels[v.location];
   label.place->draw(canvas, label.text, LEFT_X + x, PLACE_Y + placeFont.baseline() - label.place->baseline() + y, COLOR_PLACE);
+  bool showDate = true;
   if (!v.connected) {
     int left = 0, top = 0, right = 0, bottom = 0;
     placeFont.inkBounds("名古屋", 0, left, top, right, bottom);  // どの地点でも同じ高さにする
     const bool beside = label.place->width(label.text) <= OFFLINE_PLACE_W;
     textFont.draw(canvas, "WiFi未接続", (beside ? OFFLINE_X : LEFT_X) + x,
-                  topForBottom(textFont, "未接続", beside ? PLACE_Y + bottom - 1 : OFFLINE_LOW_Y) + y, COLOR_OFFLINE);
+                  topForBottom(textFont, "未接続", beside ? PLACE_Y + bottom - 1 : BOTTOM_Y) + y, COLOR_OFFLINE);
+    showDate = beside;
   }
   drawTime(v.minutes, x, y);
   // 日付は漢字の下端で揃える（曜日のかっこは、少し下に出る）
-  dateFont.draw(canvas, dateText(v), LEFT_X + x, topForBottom(dateFont, "月日", BOTTOM_Y) + y, COLOR_DATE);
+  if (showDate) dateFont.draw(canvas, dateText(v), LEFT_X + x, topForBottom(dateFont, "月日", BOTTOM_Y) + y, COLOR_DATE);
 
   // 右側：今日か明日の、見出し、天気アイコン、降水確率
   const char* heading = v.day == 0 ? "今日" : "明日";
