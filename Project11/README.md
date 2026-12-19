@@ -22,7 +22,7 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 起動時に表示する画面。
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.19.17.jpg" alt="時計・天気の画面（今日の天気）" width="400"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.19.54.jpg" alt="時計・天気の画面（明日の天気）" width="400">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.39.28.jpg" alt="時計・天気の画面（札幌、雪）" width="400"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.40.14.jpg" alt="時計・天気の画面（那覇、雷雨）" width="400">
 
 - 左側に地点名（漢字）、7 セグメント表示の時刻、日付を表示する。時刻はスカイブルーで、点灯していないセグメントは濃いグレーで表示する。Wi-Fi に接続していないときは、地点名の右（地点名が長い場合は日付の位置）に「WiFi未接続」と表示する
 - 右側に天気アイコン（晴れ、晴れ時々くもり、くもり、霧、雨、雪、雷雨）と、その日の降水確率の最大値を表示する。「今日」と「明日」を 30 秒ごとに切り替える
@@ -47,15 +47,15 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 シリアルから `weather test` と改行を送ると、天気アイコンの全種類（7 種類）を 10 秒ごとに順に表示する。もう一度送るか、どれかのボタンを押すと終わる。テスト中はアイコンの右上に赤い文字で「TEST」と表示し、減光しない。
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.33.jpg" alt="晴れのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.47.jpg" alt="くもりのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.57.jpg" alt="霧のアイコン（減光中の画面）" width="260">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.13.jpg" alt="晴れのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.33.jpg" alt="くもりのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.43.jpg" alt="霧のアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.53.jpg" alt="雨のアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.02.jpg" alt="雷雨のアイコン" width="260">
 
-左から、晴れ、くもり、霧（減光中の画面）。
+順に、晴れ、くもり、霧、雨、雷雨。このほかに、晴れ時々くもりと雪がある。
 
 ## 地震情報の画面
 
 最大震度 4 以上、またはマグニチュード 5.8 以上の地震の発表があると、どの画面からでも自動で切り替わる。
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2000.09.43.jpg" alt="地震情報の画面" width="600">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.37.59.jpg" alt="地震情報の画面" width="600">
 
 - 最大震度、震源地、マグニチュード、深さ、発生時刻、津波の有無を表示する。最大震度の枠の色は震度で変わる。津波注意報などが出ている場合は、赤い帯で表示する
 - 5 分たつか、上・下・決定のどれかを押すと、元の画面に戻る
@@ -115,7 +115,7 @@ FATFS の容量は約10.3MB。空きが足りない場合は、使わないフ�
 
 ## 電波強度の画面
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-18%2015.48.50.jpg" alt="Wi-Fi 電波強度の表示" width="600">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.40.38.jpg" alt="Wi-Fi 電波強度の表示" width="600">
 
 - 縦軸を RSSI、横軸をチャンネルとするグラフに、見つかった AP ごとに色付きの台形の線を描く
 - 縦軸は -20dBm〜-100dBm。20dB ごとに灰色の破線で横グリッド線を引き、目盛りはマイナス記号を省いて表示する（例: -40dBm は「40」）。チャンネル番号の行の左端に単位「dBm」を表示する
