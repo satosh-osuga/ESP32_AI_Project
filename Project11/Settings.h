@@ -13,6 +13,13 @@ const unsigned long WIFI_RECONNECT_DELAY_MS = 1000; // 接続が切れてから�
 const uint32_t SFTP_BUSY_MS = 3000;                 // 最後の操作・転送からこの時間は、電波強度のスキャンと、天気・地震情報の取得を始めない
 const size_t SFTP_WRITE_CHUNK = 8192;               // ファイルに続けて書く大きさ（バイト）。これごとに、次の時間だけ待つ
 const uint32_t SFTP_WRITE_REST_MS = 10;             // 書き込みの後に、CPU0 を休ませる時間（無いと、大きなファイルの転送中に監視で再起動する）
+const uint32_t TRANSFER_SHOW_OVER = 32768;          // この大きさ（バイト）を超えるファイルの転送中に、進捗のバーを出す
+const unsigned long TRANSFER_DRAW_MS = 500;         // 進捗のバーを描き直す間隔の下限
+const unsigned long TRANSFER_DONE_MS = 2000;        // 転送が終わった後に、100% を見せる時間（描き直しの間隔の分、短くなることがある）
+const unsigned long TRANSFER_STALL_MS = 5000;       // 転送が止まったまま、この時間がたったら、バーを消す（動き出せば、また出す）
+const uint16_t COLOR_TRANSFER_BAR = 0x2E8B;         // 進捗のバー（緑）
+const uint16_t COLOR_TRANSFER_FRAME = 0x8C71;       // バーの枠（灰色）
+const uint16_t COLOR_TRANSFER_TEXT = 0xDEFB;        // 「受信」「送信」と数字
 const unsigned long SFTP_FETCH_HOLD_MS = 300000;    // SFTP の操作・転送が続くときに、天気・地震情報の取得を待たせる時間の上限（5分）
 
 // ========== 時刻同期（NTP） ==========
@@ -93,6 +100,8 @@ const uint16_t COLOR_TIME_OFF = 0x2945;             // 時刻の、消灯して�
 const uint16_t COLOR_DATE = 0xDEFB;                 // 日付
 const uint16_t COLOR_CAPTION = 0xDEFB;              // 「今日」「明日」「降水確率」
 const uint16_t COLOR_PERCENT = 0x5E7F;              // 降水確率の数字（水色）
+const uint16_t COLOR_TEMP_HIGH = 0xFCA8;            // 最高気温（橙）
+const uint16_t COLOR_TEMP_LOW = 0x643F;             // 最低気温（青）
 const uint16_t COLOR_WEATHER_TEST = 0xFA08;         // weather test の間の「TEST」（黒地で見やすい、明るい赤）
 const uint16_t COLOR_OFFLINE = 0x9CD3;              // 「WiFi未接続」（灰色）
 const uint16_t COLOR_LIST_TEXT = 0xFFFF;            // 地点リストの文字

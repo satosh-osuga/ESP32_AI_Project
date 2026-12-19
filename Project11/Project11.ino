@@ -3,13 +3,14 @@
 //
 // Project11 : 時計・天気と WiFi 電波強度（LILYGO T-Display-S3 AMOLED V1.0）
 //
-// WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
+// WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・気温・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
 // 画面の文字は、SFTP で FATFS に置いた日本語フォント（NotoSansJP24.vlw）で描く。地点の一覧も、SFTP で置ける。
 // 震度4以上か M5.8 以上の地震があると、どの画面からでも、地震情報の画面に自動で切り替わる（5分間）。
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
 //   Net.h            WiFi の接続と時刻の同期
 //   SleepStore.h     起動した直後に表示する、時刻と天気の記録（RTC メモリと NVS）
+//   TransferBar.h    SFTP で転送している間の、進捗のバー
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
 //   Places.h         地点の表（locations.txt）
@@ -427,6 +428,13 @@ void loop() {
   // 時計・天気の画面は、時計として使うため自動ではスリープしない
   if (rssiMode && AUTO_SLEEP_MS > 0 && millis() - operationMs >= AUTO_SLEEP_MS && !activityWithin(AUTO_SLEEP_MS)) {
     enterSleep();
+  }
+
+  // 転送の進捗。地震の画面と地点リストには出さない
+  const TransferChange transfer = transferBarUpdate();
+  if (!quakeOpen && !listOpen) {
+    if (transfer == TRANSFER_SCREEN) redraw = true;
+    else if (transfer == TRANSFER_BAR && !redraw) refreshTransferBar(rssiMode ? TRANSFER_RSSI : TRANSFER_WEATHER);
   }
 
   if (quakeOpen) {

@@ -19,14 +19,15 @@ static const uint8_t EMPTY_FONT[24] = {};       // 文字数 0 のフォント�
 static VlwFont placeFont(EMPTY_FONT);           // 天気画面の地点名
 static VlwFont listFont(EMPTY_FONT);            // 地点リスト
 static VlwFont dateFont(EMPTY_FONT);            // 日付
-static VlwFont textFont(EMPTY_FONT);            // 見出しなど
+static VlwFont textFont(EMPTY_FONT);            // 見出し、転送の進捗など
 static VlwFont percentFont(EMPTY_FONT);         // 降水確率の数字
+static VlwFont temperatureFont(EMPTY_FONT);     // 最高・最低気温
 static VlwFont scaleFont(EMPTY_FONT);           // 震度の数字
 static VlwFont scaleSuffixFont(EMPTY_FONT);     // 震度の弱・強
 static VlwFont magnitudeFont(EMPTY_FONT);       // マグニチュード
 static VlwFont quakeTextFont(EMPTY_FONT);       // 地震の画面の見出しと文
 static VlwFont rssiFont(EMPTY_FONT);            // 電波強度画面の目盛りとラベル
-static VlwFont channelFont(EMPTY_FONT);         // 電波強度画面のチャンネル番号と単位
+static VlwFont channelFont(EMPTY_FONT);         // 電波強度画面のチャンネル番号と単位、転送の進捗
 static VlwFont sleepFont(EMPTY_FONT);           // 「SLEEP」
 
 struct UiFont {
@@ -39,14 +40,15 @@ static const UiFont UI_FONTS[] = {
   { &placeFont, 44, "-", true },
   { &listFont, 30, "-", true },
   { &dateFont, 32, "0123456789月日(火水木金土)", false },
-  { &textFont, 26, "今日明降水確率WiFi未接続気象庁発表TES", false },
+  { &textFont, 26, "今日明降水確率WiFi未接続気象庁発表TES受送信0123456789.%KMB", false },
   { &percentFont, 52, "0123456789%-", false },
+  { &temperatureFont, 36, "0123456789-°", false },
   { &scaleFont, 128, "1234567-", false },
   { &scaleSuffixFont, 72, "弱強", false },
   { &magnitudeFont, 60, "M.0123456789-", false },
   { &quakeTextFont, 32, "0123456789:-km最大震度地情報源深さごく浅い月日津波調査中の心配なし若干海面変動（被害）注意予種類不明", false },
   { &rssiFont, 0, "0123456789RSI", false },
-  { &channelFont, 20, "0123456789dBm", false },  // これより大きいと、隣の番号とくっつく
+  { &channelFont, 20, "0123456789dBm受送信.%KM", false },  // これより大きいと、隣の番号とくっつく
   { &sleepFont, 38, "SLEP", false },
 };
 static const int UI_FONT_COUNT = sizeof(UI_FONTS) / sizeof(UI_FONTS[0]);

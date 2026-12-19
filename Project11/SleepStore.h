@@ -24,6 +24,8 @@ struct SavedSync {
   uint32_t check;  // time の全ビットを反転した値
 };
 
+static const int TEMPERATURE_NONE = -128;  // 気温の値無し（0 や -1 は、実際の気温にある）
+
 // 1地点分の、最後に取得できた天気
 struct SavedPlace {
   char name[40];              // 地点名
@@ -31,6 +33,7 @@ struct SavedPlace {
   uint32_t time;              // 取得した時刻（UNIX 時間の秒）。0 なら、まだ無い
   int32_t date;               // 1件目（今日）の日付（yyyymmdd）
   int8_t code[2], pop[2];     // 今日と明日の、天気コードと降水確率（-1 なら値無し）
+  int8_t high[2], low[2];     // 今日と明日の、最高気温と最低気温（TEMPERATURE_NONE なら値無し）
 };
 
 // 全地点の天気
@@ -39,7 +42,7 @@ struct SavedWeather {
   SavedPlace places[PLACE_MAX];
   uint32_t check;   // ここまでの内容から計算した値
 };
-static const uint32_t SAVED_WEATHER_FORMAT = 0x57540002;  // 記録の形の番号。SavedWeather の形を変えたら、変える
+static const uint32_t SAVED_WEATHER_FORMAT = 0x57540003;  // 記録の形の番号。SavedWeather の形を変えたら、変える
 
 RTC_DATA_ATTR static SavedSync savedSync;
 RTC_DATA_ATTR static SavedWeather savedWeather;

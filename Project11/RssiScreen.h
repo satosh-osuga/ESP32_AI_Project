@@ -9,6 +9,7 @@
 #include <esp_wifi.h>
 #include "Display.h"
 #include "Settings.h"
+#include "TransferBar.h"
 #include "UiFonts.h"
 
 // ---------- スキャン結果 ----------
@@ -229,6 +230,19 @@ static void drawTrace(const ApTrace& t) {
   drawClippedLine(xTopR, yTop, xBotR, yBottom, color);
 }
 
+// 一番下の欄の、単位とチャンネル番号
+static void drawChannelLabels() {
+  const int x = shiftX;
+  const int labelY = topForBottom(channelFont, "0", CH_LABEL_BOTTOM) + shiftY;
+  channelFont.draw(canvas, "dBm", DBM_LABEL_X + x, labelY, COLOR_AXIS_LABEL);  // 1ch の番号とは重ならない
+  char text[8];
+  for (int ch = 1; ch <= CHANNEL_COUNT; ch++) {
+    snprintf(text, sizeof(text), "%d", ch);
+    channelFont.draw(canvas, text, (int)lroundf(channelToX(ch)) - channelFont.width(text) / 2 + x, labelY,
+                     ch == CHANNEL_COUNT ? COLOR_CH14_LABEL : COLOR_AXIS_LABEL);
+  }
+}
+
 static void drawRssiScreen() {
   const int x = shiftX, y = shiftY;
   canvas->fillScreen(RGB565_BLACK);
@@ -244,16 +258,8 @@ static void drawRssiScreen() {
     rssiFont.draw(canvas, text, LABEL_RIGHT - rssiFont.width(text) + x, topForBottom(rssiFont, "0", lineY + 9), COLOR_AXIS_LABEL);
   }
 
-  // 単位（チャンネル番号の行の左端。1ch の番号とは重ならない）
-  const int labelY = topForBottom(channelFont, "0", CH_LABEL_BOTTOM) + y;
-  channelFont.draw(canvas, "dBm", DBM_LABEL_X + x, labelY, COLOR_AXIS_LABEL);
-
-  // チャンネル番号
-  for (int ch = 1; ch <= CHANNEL_COUNT; ch++) {
-    snprintf(text, sizeof(text), "%d", ch);
-    channelFont.draw(canvas, text, (int)lroundf(channelToX(ch)) - channelFont.width(text) / 2 + x, labelY,
-                     ch == CHANNEL_COUNT ? COLOR_CH14_LABEL : COLOR_AXIS_LABEL);
-  }
+  if (transferShown.visible) drawTransferBar(TRANSFER_RSSI);  // 一番下の欄は、単位とチャンネル番号の代わりに出す
+  else drawChannelLabels();
 
   // AP ごとの台形（弱い順に描き、強い AP を上に重ねる）
   for (int i = 0; i < traceCount; i++) drawTrace(traces[i]);

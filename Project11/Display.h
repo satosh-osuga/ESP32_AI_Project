@@ -26,4 +26,9 @@ static bool displayInit() {
   return true;
 }
 
+// キャンバスの top 行から下だけを、画面へ送る。top は偶数にする（送る範囲の決まり）
+static void flushFrom(int top) {
+  panel->draw16bitRGBBitmap(0, top, canvas->getFramebuffer() + top * SCREEN_WIDTH, SCREEN_WIDTH, SCREEN_HEIGHT - top);
+}
+
 #endif  // DISPLAY_H

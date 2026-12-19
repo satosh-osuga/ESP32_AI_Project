@@ -8,6 +8,7 @@
 #include "Display.h"
 #include "Net.h"
 #include "Settings.h"
+#include "TransferBar.h"
 #include "UiFonts.h"
 #include "VlwFont.h"
 #include "Weather.h"
@@ -22,6 +23,7 @@ struct WeatherView {
   int day = 0;        // 右側に出す天気（0: 今日、1: 明日）
   int code = -1;      // 天気コード。-1 ならアイコン無し
   int pop = -1;       // 降水確率。-1 なら "--%"
+  int high = TEMPERATURE_NONE, low = TEMPERATURE_NONE;  // 最高気温と最低気温。TEMPERATURE_NONE なら "--°"
   bool connected = false;
   bool testing = false;  // weather test の間（「TEST」を出す）
 };
@@ -29,7 +31,7 @@ struct WeatherView {
 static bool sameView(const WeatherView& a, const WeatherView& b) {
   return a.location == b.location && a.minutes == b.minutes && a.month == b.month && a.date == b.date &&
          a.weekday == b.weekday && a.day == b.day && a.code == b.code && a.pop == b.pop && a.connected == b.connected &&
-         a.testing == b.testing;
+         a.high == b.high && a.low == b.low && a.testing == b.testing;
 }
 
 // ---------- 「今日」と「明日」の切り替え ----------
@@ -66,10 +68,18 @@ static WeatherView currentWeatherView() {
   v.testing = weatherTesting();
   if (v.testing) {
     v.day = 0;
-    v.code = WEATHER_SAMPLES[weatherTestIndex].code;
-    v.pop = WEATHER_SAMPLES[weatherTestIndex].pop;
+    const WeatherSample& s = WEATHER_SAMPLES[weatherTestIndex];
+    v.code = s.code;
+    v.pop = s.pop;
+    v.high = s.high;
+    v.low = s.low;
   } else {
-    weatherCurrent(v.day, v.code, v.pop);
+    DayWeather d;
+    weatherCurrent(v.day, d);  // 表示してよい天気が無ければ、値無しのまま
+    v.code = d.code;
+    v.pop = d.pop;
+    v.high = d.high;
+    v.low = d.low;
   }
   return v;
 }
@@ -99,20 +109,23 @@ static const int HEADING_Y = 8;           // 見出し（「今日」「明日�
 static const int ICON_CENTER_Y = 98;      // 天気アイコンの中央
 static const int TEST_X = 464;            // 「TEST」の左端（アイコンの右上。どのアイコンにも重ならない）
 static const int TEST_BOTTOM_Y = 62;      // 同じく下端
+static const int TEMPERATURE_RIGHT = 529;  // 最高・最低気温の右端（アイコンの右）
+static const int HIGH_BOTTOM_Y = 104;     // 最高気温の下端
+static const int LOW_BOTTOM_Y = 148;      // 最低気温の下端
 static const int POP_LEFT = 293;          // 「降水確率」の左端
 static const int POP_RIGHT_MAX = 529;     // 降水確率の数字の右端の限度。超える分だけ、全体を左へずらす
 static const int POP_GAP = 8;             // 「降水確率」と数字の間
 
-// 時刻の7セグメント（x 8〜320、y 60〜182）
+// 時刻の7セグメント（x 8〜320、y 66〜144）
 static const int DIGIT_X[] = { 8, 84, 183, 259 };  // 各桁の左端
-static const int DIGIT_Y = 60;            // 上端
+static const int DIGIT_Y = 66;            // 上端
 static const int DIGIT_W = 62;            // 1桁の幅
-static const int DIGIT_H = 123;           // 高さ（上下の半分を同じ長さにするため奇数）
-static const int SEGMENT_HALF = 7;        // セグメントの太さの半分（太さは 2 倍 + 1）
+static const int DIGIT_H = 79;            // 高さ（上下の半分を同じ長さにするため奇数）
+static const int SEGMENT_HALF = 5;        // セグメントの太さの半分（太さは 2 倍 + 1）
 static const int SEGMENT_GAP = 1;         // セグメントの端を、角の中心から離す量
-static const int COLON_X = 157;           // コロンの点の左端
-static const int COLON_SIZE = 15;         // コロンの点の大きさ
-static const int COLON_OFFSET = 26;       // コロンの点の中心の、時刻の中央からの距離
+static const int COLON_X = 159;           // コロンの点の左端
+static const int COLON_SIZE = 11;         // コロンの点の大きさ
+static const int COLON_OFFSET = 17;       // コロンの点の中心の、時刻の中央からの距離
 
 // 横のセグメント。(x0, y) から (x1, y) まで、両端を斜めに切った六角形
 static void segmentH(int x0, int x1, int y, uint16_t color) {
@@ -158,6 +171,14 @@ static void drawTime(int minutes, int x, int y) {
   canvas->fillRect(COLON_X + x, colonY + COLON_OFFSET, COLON_SIZE, COLON_SIZE, COLOR_TIME);
 }
 
+// 気温を1つ描く。右端と、下端の行を揃える
+static void drawTemperature(int value, int bottomY, uint16_t color) {
+  const String text = value == TEMPERATURE_NONE ? String("--°") : String(value) + "°";
+  int left = 0, top = 0, right = 0, bottom = 0;
+  temperatureFont.inkBounds(text, 0, left, top, right, bottom);
+  temperatureFont.draw(canvas, text, TEMPERATURE_RIGHT + 1 - right + shiftX, topForBottom(temperatureFont, "0", bottomY) + shiftY, color);
+}
+
 // 「降水確率」と数字を描く
 static void drawPop(const String& percent, int x, int y) {
   int left = 0, top = 0, right = 0, bottom = 0;
@@ -197,7 +218,10 @@ static void drawWeatherScreen(const WeatherView& v) {
   } else if (v.testing) {
     drawPlainText("TEST", TEST_X, TEST_BOTTOM_Y - 13, 2, COLOR_WEATHER_TEST);
   }
-  drawPop(percentText(v), x, y);
+  drawTemperature(v.high, HIGH_BOTTOM_Y, COLOR_TEMP_HIGH);
+  drawTemperature(v.low, LOW_BOTTOM_Y, COLOR_TEMP_LOW);
+  if (transferShown.visible) drawTransferBar(TRANSFER_WEATHER);  // 一番下の欄は、日付と降水確率の代わりに出す
+  else drawPop(percentText(v), x, y);
   drawFontMessage(LEFT_X, 6);
 
   canvas->flush();

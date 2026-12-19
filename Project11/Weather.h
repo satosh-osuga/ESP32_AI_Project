@@ -3,7 +3,7 @@
 #ifndef WEATHER_H
 #define WEATHER_H
 
-// 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
+// 今日と明日の天気・降水確率・最高気温・最低気温を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
 // 地点の表にある全地点を、1回の問い合わせでまとめて取得する。地点を変えても、持っている値をすぐに表示できる。
 // 利用の上限（無料は 1日 10,000 回）には、問い合わせ1回が地点の数だけ数えられる（10 地点なら 10 回分）。
 // 取得は別タスク（FetchTask.h）で行い、loop() とは weatherMutex で守った変数で受け渡す。
@@ -21,11 +21,13 @@
 #include "SleepStore.h"
 
 static const int WEATHER_DAYS = 2;  // 取得する日数（0: 今日、1: 明日）
-static const size_t WEATHER_BODY_MAX = 16384;  // 応答の大きさの上限（10 地点で 4KB ほど）
+static const size_t WEATHER_BODY_MAX = 16384;  // 応答の大きさの上限（10 地点で 5KB ほど）
 
 struct DayWeather {
   int code = -1;  // WMO の天気コード（-1 なら値無し）
   int pop = -1;   // 降水確率 %（-1 なら値無し）
+  int high = TEMPERATURE_NONE;  // 最高気温 ℃（TEMPERATURE_NONE なら値無し）
+  int low = TEMPERATURE_NONE;   // 最低気温 ℃
 };
 
 // 1地点分の天気
@@ -108,6 +110,17 @@ static bool readNumber(const char* daily, const char* key, int index, int maxVal
   return true;
 }
 
+// 配列の index 番目の気温を、四捨五入した整数で読む。値が無いか、おかしければ TEMPERATURE_NONE
+static int readTemperature(const char* daily, const char* key, int index) {
+  const char* p = arrayValue(daily, key, index);
+  if (p == nullptr || !(*p == '-' || (*p >= '0' && *p <= '9'))) return TEMPERATURE_NONE;
+  char* end = nullptr;
+  const double value = strtod(p, &end);
+  while (*end == ' ') end++;
+  if (end == p || (*end != ',' && *end != ']') || !(value > -100 && value < 100)) return TEMPERATURE_NONE;
+  return (int)lround(value);
+}
+
 // 配列の index 番目の日付を yyyymmdd で読む。おかしければ 0
 static int readDate(const char* daily, int index) {
   const char* p = arrayValue(daily, "time", index);
@@ -116,7 +129,8 @@ static int readDate(const char* daily, int index) {
   return y * 10000 + m * 100 + d;
 }
 
-// 1地点分の応答（書き換える）から2日分の日付・天気コード・降水確率を取り出す。値が無いか、おかしければ false
+// 1地点分の応答（書き換える）から2日分の日付・天気コード・降水確率を取り出す。値が無いか、おかしければ false。
+// 気温だけが無いか、おかしいときは、気温だけを値無しにする
 static bool parseWeather(char* body, WeatherData& out) {
   // "daily_units" にも同じキー名があるので、"daily" の { } の中だけを見る
   char* daily = strstr(body, "\"daily\":");
@@ -135,6 +149,8 @@ static bool parseWeather(char* body, WeatherData& out) {
     DayWeather& day = out.days[i];
     if (!readNumber(daily, "weather_code", i, 99, day.code)) return false;
     if (!readNumber(daily, "precipitation_probability_max", i, 100, day.pop)) return false;
+    day.high = readTemperature(daily, "temperature_2m_max", i);
+    day.low = readTemperature(daily, "temperature_2m_min", i);
     if (day.code >= 0 || day.pop >= 0) any = true;
   }
   return any;  // 2日分とも、すべて null なら失敗とする
@@ -227,10 +243,11 @@ static bool requestWeather(char* body, WeatherData* out) {
     snprintf(text, sizeof(text), "%s%.4f", i > 0 ? "," : "", places[i].longitude);
     longitudes += text;
   }
-  char url[640];
+  char url[640];  // 10 地点で 400 文字ほど
   snprintf(url, sizeof(url),
            "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
-           "&daily=weather_code,precipitation_probability_max&timezone=Asia%%2FTokyo&forecast_days=%d",
+           "&daily=weather_code,precipitation_probability_max,temperature_2m_max,temperature_2m_min"
+           "&timezone=Asia%%2FTokyo&forecast_days=%d",
            latitudes.c_str(), longitudes.c_str(), WEATHER_DAYS);
 
   NetworkClientSecure client;
@@ -298,6 +315,8 @@ static const SavedWeather& rememberWeather() {
     for (int k = 0; k < WEATHER_DAYS; k++) {
       saved.code[k] = data.days[k].code;
       saved.pop[k] = data.days[k].pop;
+      saved.high[k] = data.days[k].high;
+      saved.low[k] = data.days[k].low;
     }
   }
   saveWeather(w);
@@ -328,8 +347,9 @@ static void runWeatherFetch() {
 
   if (count > 0) {
     const DayWeather* days = data[location].days;
-    Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d (%d/%d places)\n", places[location].name,
-                  days[0].code, days[0].pop, days[1].code, days[1].pop, count, placeCount);
+    Serial.printf("Weather: OK %s today code=%d pop=%d temp=%d/%d, tomorrow code=%d pop=%d temp=%d/%d (%d/%d places)\n",
+                  places[location].name, days[0].code, days[0].pop, days[0].high, days[0].low, days[1].code, days[1].pop,
+                  days[1].high, days[1].low, count, placeCount);
   } else {
     Serial.printf("Weather: failed %s\n", places[location].name);
   }
@@ -379,6 +399,8 @@ static void restoreWeather() {
     for (int k = 0; k < WEATHER_DAYS; k++) {
       data.days[k].code = saved->code[k];
       data.days[k].pop = saved->pop[k];
+      data.days[k].high = saved->high[k];
+      data.days[k].low = saved->low[k];
     }
     count++;
   }
@@ -440,14 +462,13 @@ static bool weatherRequest(bool spare) {
 }
 
 // 今表示してよい天気を返す（day は 0: 今日、1: 明日）。日付が違うもの、古いものは false
-static bool weatherCurrent(int day, int& code, int& pop) {
+static bool weatherCurrent(int day, DayWeather& out) {
   if (weatherMutex == nullptr || !clockUsable()) return false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   const WeatherData d = weatherData[selectedLocation];
   xSemaphoreGive(weatherMutex);
   if (!weatherUsable(d)) return false;
-  code = d.days[day].code;
-  pop = d.days[day].pop;
+  out = d.days[day];
   return true;
 }
 
