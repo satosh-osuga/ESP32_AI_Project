@@ -39,7 +39,7 @@ static const UiFont UI_FONTS[] = {
   { &placeFont, 44, "-", true },
   { &listFont, 30, "-", true },
   { &dateFont, 32, "0123456789月日(火水木金土)", false },
-  { &textFont, 26, "今日明降水確率WiFi未接続気象庁発表", false },
+  { &textFont, 26, "今日明降水確率WiFi未接続気象庁発表TES", false },
   { &percentFont, 52, "0123456789%-", false },
   { &scaleFont, 128, "1234567-", false },
   { &scaleSuffixFont, 72, "弱強", false },

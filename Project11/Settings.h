@@ -93,6 +93,7 @@ const uint16_t COLOR_TIME_OFF = 0x2945;             // 時刻の、消灯して�
 const uint16_t COLOR_DATE = 0xDEFB;                 // 日付
 const uint16_t COLOR_CAPTION = 0xDEFB;              // 「今日」「明日」「降水確率」
 const uint16_t COLOR_PERCENT = 0x5E7F;              // 降水確率の数字（水色）
+const uint16_t COLOR_WEATHER_TEST = 0xFA08;         // weather test の間の「TEST」（黒地で見やすい、明るい赤）
 const uint16_t COLOR_OFFLINE = 0x9CD3;              // 「WiFi未接続」（灰色）
 const uint16_t COLOR_LIST_TEXT = 0xFFFF;            // 地点リストの文字
 const uint16_t COLOR_LIST_SELECTED_BG = 0xFFE0;     // 地点リストで選択中の背景（黄）
@@ -160,7 +161,7 @@ const int TFT_RST_PIN = 17;
 const uint8_t DISPLAY_ROTATION = 3;                 // 横向き。上下が逆なら 1
 const uint8_t BRIGHTNESS_NORMAL = 160;              // 通常の明るさ（0-255）
 const uint8_t BRIGHTNESS_DIM = 40;                  // 減光時の明るさ
-const unsigned long DIM_MS = 30000;                 // 操作が無い時間がこれを超えたら減光
+const unsigned long DIM_MS = 60000;                 // 操作が無い時間がこれを超えたら減光
 const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表示位置をずらす間隔
 const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作も SFTP の転送も無い時間がこれを超えたらスリープ（0 で無効）
 

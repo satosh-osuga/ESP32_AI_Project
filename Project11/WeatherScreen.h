@@ -23,11 +23,13 @@ struct WeatherView {
   int code = -1;      // 天気コード。-1 ならアイコン無し
   int pop = -1;       // 降水確率。-1 なら "--%"
   bool connected = false;
+  bool testing = false;  // weather test の間（「TEST」を出す）
 };
 
 static bool sameView(const WeatherView& a, const WeatherView& b) {
   return a.location == b.location && a.minutes == b.minutes && a.month == b.month && a.date == b.date &&
-         a.weekday == b.weekday && a.day == b.day && a.code == b.code && a.pop == b.pop && a.connected == b.connected;
+         a.weekday == b.weekday && a.day == b.day && a.code == b.code && a.pop == b.pop && a.connected == b.connected &&
+         a.testing == b.testing;
 }
 
 // ---------- 「今日」と「明日」の切り替え ----------
@@ -61,7 +63,8 @@ static WeatherView currentWeatherView() {
     v.weekday = t.tm_wday;
   }
   v.day = shownDay;
-  if (weatherTesting()) {
+  v.testing = weatherTesting();
+  if (v.testing) {
     v.day = 0;
     v.code = WEATHER_SAMPLES[weatherTestIndex].code;
     v.pop = WEATHER_SAMPLES[weatherTestIndex].pop;
@@ -94,6 +97,8 @@ static const int BOTTOM_Y = 225;          // 日付、「降水確率」、降�
 static const int RIGHT_CENTER_X = 402;    // 見出しとアイコンの中央
 static const int HEADING_Y = 8;           // 見出し（「今日」「明日」）の上端
 static const int ICON_CENTER_Y = 98;      // 天気アイコンの中央
+static const int TEST_X = 464;            // 「TEST」の左端（アイコンの右上。どのアイコンにも重ならない）
+static const int TEST_BOTTOM_Y = 62;      // 同じく下端
 static const int POP_LEFT = 293;          // 「降水確率」の左端
 static const int POP_RIGHT_MAX = 529;     // 降水確率の数字の右端の限度。超える分だけ、全体を左へずらす
 static const int POP_GAP = 8;             // 「降水確率」と数字の間
@@ -187,6 +192,11 @@ static void drawWeatherScreen(const WeatherView& v) {
   const char* heading = v.day == 0 ? "今日" : "明日";
   textFont.draw(canvas, heading, RIGHT_CENTER_X - textFont.width(heading) / 2 + x, HEADING_Y + y, COLOR_CAPTION);
   drawWeatherIcon(v.code, RIGHT_CENTER_X + x, ICON_CENTER_Y + y);
+  if (v.testing && fontReady()) {
+    textFont.draw(canvas, "TEST", TEST_X + x, topForBottom(textFont, "E", TEST_BOTTOM_Y) + y, COLOR_WEATHER_TEST);
+  } else if (v.testing) {
+    drawPlainText("TEST", TEST_X, TEST_BOTTOM_Y - 13, 2, COLOR_WEATHER_TEST);
+  }
   drawPop(percentText(v), x, y);
   drawFontMessage(LEFT_X, 6);
 

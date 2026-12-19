@@ -402,8 +402,12 @@ void loop() {
     if (rssiUpdate(sftpBusy() || fetching)) redraw = true;
   } else {
     if (listOpen && millis() - listMs >= LIST_TIMEOUT_MS) closeList();
-    if (weatherTesting()) weatherTestUpdate();
-    else if (!listOpen) weatherDayUpdate();
+    if (weatherTesting()) {
+      weatherTestUpdate();
+      operationMs = millis();  // テスト中は減光しない。終わったら、その時点から数え直す
+    } else if (!listOpen) {
+      weatherDayUpdate();
+    }
   }
 
   // 焼き付き対策：表示位置を少しずつ動かす
