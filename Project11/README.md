@@ -22,7 +22,7 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 起動時に表示する画面。
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2000.09.59.jpg" alt="時計・天気の画面（今日の天気）" width="400"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2000.10.50.jpg" alt="時計・天気の画面（明日の天気）" width="400">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.19.17.jpg" alt="時計・天気の画面（今日の天気）" width="400"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.19.54.jpg" alt="時計・天気の画面（明日の天気）" width="400">
 
 - 左側に地点名（漢字）、7 セグメント表示の時刻、日付を表示する。時刻はスカイブルーで、点灯していないセグメントは濃いグレーで表示する。Wi-Fi に接続していないときは、地点名の右（地点名が長い場合は日付の位置）に「WiFi未接続」と表示する
 - 右側に天気アイコン（晴れ、晴れ時々くもり、くもり、霧、雨、雪、雷雨）と、その日の降水確率の最大値を表示する。「今日」と「明日」を 30 秒ごとに切り替える
@@ -35,6 +35,8 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 決定ボタンを短く押すと、地点リストを表示する。上下で選び、決定で確定する。15 秒間操作が無いか、決定を長押しすると、変更せずに閉じる。選んだ地点は本体に保存する。
 
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.03.jpg" alt="地点リスト" width="400">
+
 最初の地点は札幌、仙台、東京、横浜（初期値）、新潟、名古屋、大阪、広島、福岡、那覇。SFTP で `locations.txt` を書き換えると変更できる（[SFTP で置くファイル](#sftp-で置くファイル)）。
 
 ### 天気データ
@@ -44,6 +46,10 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 ### 天気アイコンの確認
 
 シリアルから `weather test` と改行を送ると、天気アイコンの全種類（7 種類）を 10 秒ごとに順に表示する。もう一度送るか、どれかのボタンを押すと終わる。
+
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.33.jpg" alt="晴れのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.47.jpg" alt="くもりのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-19%2022.20.57.jpg" alt="霧のアイコン（減光中の画面）" width="260">
+
+左から、晴れ、くもり、霧（減光中の画面）。
 
 ## 地震情報の画面
 
