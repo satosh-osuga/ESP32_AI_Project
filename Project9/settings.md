@@ -108,6 +108,12 @@ WinSCP は、大きいファイルを `.filepart` の名前で書き終えてか
 
 転送していないときに実行する。転送中は、値が少しずれることがある。
 
+シリアルモニタの開閉で、本体が再起動することがある。`arduino-cli` では、次の指定で開くと再起動しない。
+
+```
+arduino-cli monitor -p <ポート> --config baudrate=115200,dtr=off,rts=off
+```
+
 ## 曲一覧の保存（/nasPlayList.txt）
 
 NASを列挙した結果を FATFS の `/nasPlayList.txt` に保存する。
