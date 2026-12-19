@@ -1,0 +1,122 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>LILYGO T-Display-S3 AMOLED（1.91インチ）と PCM5102A（I2S DAC）で作った、<br>
+ネットワーク音楽プレーヤー（Project7）です。<br>
+NAS や DLNA サーバーの音楽を WiFi で受け取って再生します。</p>
+
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.40.34.jpg" alt="VUメーター表示" style="width:260px;max-width:48%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2021.09.55.jpg" alt="スクリーンセーバー表示" style="width:260px;max-width:48%;">
+</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">できること</h2>
+<ul>
+<li>NAS（SMB）または DLNA サーバーの音楽を再生</li>
+<li>MP3 / FLAC / AAC / M4A（最大 24 bit / 96 kHz）</li>
+<li>画面表示は4種類（スペクトラム、VUメーター、時刻、スクリーンセーバー）</li>
+<li>ブラウザーから操作（曲とフォルダーの選択、シーク、音量、再生モード）</li>
+<li>スイッチ操作、バッテリー駆動、スリープ</li>
+</ul>
+
+<h3 style="color:#fff;">再生できる形式</h3>
+<table style="border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">形式</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">ビット数</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">周波数</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">MP3</td><td style="border:1px solid #888;padding:4px 8px;">16 bit</td><td style="border:1px solid #888;padding:4px 8px;">48 kHz まで</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">FLAC</td><td style="border:1px solid #888;padding:4px 8px;">16 / 24 bit</td><td style="border:1px solid #888;padding:4px 8px;">96 kHz まで</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">FLAC</td><td style="border:1px solid #888;padding:4px 8px;">32 bit</td><td style="border:1px solid #888;padding:4px 8px;">48 kHz まで</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">AAC（AAC-LC / HE-AAC）</td><td style="border:1px solid #888;padding:4px 8px;">16 bit</td><td style="border:1px solid #888;padding:4px 8px;">96 kHz まで</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">M4A（AAC / ALAC）</td><td style="border:1px solid #888;padding:4px 8px;">16 / 24 bit</td><td style="border:1px solid #888;padding:4px 8px;">96 kHz まで</td></tr>
+</table>
+<p>24 bit / 96 kHz の FLAC を DLNA で途切れなく再生できました。<br>
+データ量が MP3 の約7倍になるので、WiFi の状態によっては途切れることがあります。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">画面（AMOLED）</h2>
+<p>画面モード切替スイッチの短押しで、4種類を順に切り替えます。</p>
+
+<h3 style="color:#fff;">1. スペクトラム</h3>
+<p>左半分が左チャンネル、右半分が右チャンネル（各12本）。<br>
+白いブロックは最高点です。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.32.jpg" alt="スペクトラム" style="width:300px;max-width:100%;"></p>
+
+<h3 style="color:#fff;">2. VUメーター</h3>
+<p>古いメーター風の文字盤が左右に2つ。<br>
+下の台座に、サンプリングレートとビットレートを表示します。<br>
+文字盤の色は設定で選べます（Yellow / Blue / Orange / White / Green / Red）。</p>
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.40.34.jpg" alt="VUメーター（Yellow）" style="width:300px;max-width:100%;"><br>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.42.33.jpg" alt="Blue" style="width:140px;max-width:19%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.43.22.jpg" alt="Orange" style="width:140px;max-width:19%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.44.00.jpg" alt="White" style="width:140px;max-width:19%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.44.34.jpg" alt="Green" style="width:140px;max-width:19%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.45.05.jpg" alt="Red" style="width:140px;max-width:19%;">
+</p>
+<p>下の5枚は、Blue / Orange / White / Green / Red です。</p>
+
+<h3 style="color:#fff;">3. 時刻</h3>
+<p>画面いっぱいの7セグメント風の時計です（NTP で同期）。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-05%2007.04.23.jpg" alt="時刻" style="width:300px;max-width:100%;"></p>
+
+<h3 style="color:#fff;">4. スクリーンセーバー</h3>
+<p>同心の楕円の弧が、音の大きさに応じて伸びます。<br>
+外側が低音、内側が高音です。<br>
+再生中に60秒操作が無いと、自動で表示します。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2021.09.55.jpg" alt="スクリーンセーバー" style="width:300px;max-width:100%;"></p>
+
+<h3 style="color:#fff;">診断画面</h3>
+<p>画面モードと明るさのスイッチを同時に押すと表示します。<br>
+CPU の負荷、バッテリー、WiFi の電波強度、ビットレートなどを確認できます。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-08%2019.45.41.jpg" alt="診断画面" style="width:300px;max-width:100%;"></p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">Web 画面</h2>
+<p>ブラウザーで本体の IP アドレスを開くと、再生状態の確認と操作ができます。<br>
+ダークテーマで、スマートフォンにも対応しています。</p>
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/WebImage/WebImage1.jpg" alt="Web画面（NASで再生中）" style="width:220px;max-width:48%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/WebImage/WebImage2.jpg" alt="Web画面（playlist.txt で代替再生中）" style="width:220px;max-width:48%;">
+</p>
+<p>左：NAS で再生中。右：NAS につながらず、<code style="color:#ffd479;">playlist.txt</code>（URL の一覧）で代替再生中。</p>
+<ul>
+<li>前の曲 / 再生・一時停止 / 次の曲、音量、シーク</li>
+<li>再生モード（通常、フォルダーリピート、フォルダーランダム、1曲リピート）</li>
+<li>フォルダーと曲名の一覧（曲名を押すと再生）</li>
+<li>本体の画面の表示モードの切り替え</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">配線</h2>
+<table style="border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">PCM5102A</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">ボードのピン</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">BCK</td><td style="border:1px solid #888;padding:4px 8px;">GPIO10</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">LCK（LRCK）</td><td style="border:1px solid #888;padding:4px 8px;">GPIO11</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">DIN</td><td style="border:1px solid #888;padding:4px 8px;">GPIO12</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">VIN / GND</td><td style="border:1px solid #888;padding:4px 8px;">VSYS / GND</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">SCK, FLT, DEMP, FMT</td><td style="border:1px solid #888;padding:4px 8px;">GND</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">XSMT</td><td style="border:1px solid #888;padding:4px 8px;">3.3V（ミュート解除）</td></tr>
+</table>
+<p>VIN は 3.3V ではなく VSYS につなぎます。<br>
+3.3V につなぐと、電池駆動で電圧が下がったとき（3.75V 以下）に、周期的なノイズが出ました。</p>
+
+<table style="border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">スイッチ</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">ピン</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">機能</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">音量下げ / 上げ</td><td style="border:1px solid #888;padding:4px 8px;">GPIO40 / GPIO41</td><td style="border:1px solid #888;padding:4px 8px;">長押しで連続</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">再生/一時停止</td><td style="border:1px solid #888;padding:4px 8px;">GPIO42、本体の GPIO21</td><td style="border:1px solid #888;padding:4px 8px;">切り替え</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">画面輝度</td><td style="border:1px solid #888;padding:4px 8px;">GPIO14</td><td style="border:1px solid #888;padding:4px 8px;">6段階</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">画面モード</td><td style="border:1px solid #888;padding:4px 8px;">GPIO13</td><td style="border:1px solid #888;padding:4px 8px;">短押しで切り替え、長押しでスリープ</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">前 / 次フォルダー</td><td style="border:1px solid #888;padding:4px 8px;">GPIO39 / GPIO1</td><td style="border:1px solid #888;padding:4px 8px;">前後のフォルダーの先頭へ</td></tr>
+</table>
+<p>スイッチは GPIO → スイッチ → GND（内蔵プルアップ）です。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">スリープとバッテリー</h2>
+<ul>
+<li>画面モードスイッチの長押し（約0.7秒）でスリープ。押すと復帰</li>
+<li>スリープをまたいで、表示モード、明るさ、音量、再生中の曲を引き継ぐ</li>
+<li>電池の残量を画面に表示（20% 以下は赤）</li>
+<li>電圧が下がると、自動でスリープ</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">ソースコード</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project">ESP32_AI_Project（GitHub）</a></li>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project7/README.md">Project7 の README</a></li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project7_Wiring.html">配線図（ピン番号つき）</a></li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project7_Screens.html">画面の表示サンプル</a></li>
+</ul>
+</div>
