@@ -521,11 +521,10 @@ static void collectScreenData(ScreenData& d) {
   if ((diagPage == 2) != batteryPage) {
     batteryPage = diagPage == 2;
     if (batteryPage) {
-      autoPaused = !playerPaused && (playerState == PLAYER_PLAYING || playerState == PLAYER_BUFFERING ||
-                                     playerState == PLAYER_CONNECTING);
-      if (autoPaused) playerTogglePause();
+      autoPaused = (playerState == PLAYER_PLAYING || playerState == PLAYER_BUFFERING || playerState == PLAYER_CONNECTING) &&
+                   playerSetPaused(true);
     } else {
-      if (autoPaused && playerPaused) playerTogglePause();
+      if (autoPaused && !playerAutoPaused()) playerSetPaused(false);  // SFTP の転送のために止めたものは、転送の後で再開する
       autoPaused = false;
     }
   }
@@ -1764,11 +1763,10 @@ static void displayTask(void*) {
       d.transferDone = 0;
       d.transferStep = 0;
       collectTransfer(d, !notice && (d.splash || d.mode != MODE_DIAG));  // 診断画面は最終行も使うので、出さない
-      if (notice || paused != lastPaused || d.source != lastSource) {
-        lastPaused = paused;
-        lastSource = d.source;
-        displayWake();
-      }
+      const bool pauseChanged = paused != lastPaused && !playerPauseAuto;  // 転送のための自動の一時停止と再開でも、解除しない
+      if (notice || pauseChanged || d.source != lastSource) displayWake();
+      lastPaused = paused;
+      lastSource = d.source;
 
       // 焼き付き対策：表示位置を少しずつ動かす
       static const int8_t shifts[][2] = { { 0, 0 }, { 4, 2 }, { 0, 4 }, { -4, 2 }, { -2, -2 }, { 2, -2 } };

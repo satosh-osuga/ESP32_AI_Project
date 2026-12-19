@@ -10,6 +10,7 @@
 #include "SshServer.h"
 #include "Activity.h"
 #include "TransferState.h"
+#include "TransferPause.h"
 
 #define FFAT_MOUNT_POINT "/ffat"
 
@@ -329,6 +330,9 @@ static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   uint32_t len = r.u32();
   if (!h || h->isDir || r.err) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
   if (len > SFTP_READ_MAX) len = SFTP_READ_MAX;
+  // 要求の大きさは、ファイルの終わりを超えることがある。小さいファイルで再生を止めないように、終わりまでで判定する
+  const uint64_t end = off + len;
+  transferPauseBegin(h->transfer, h->transfer.sized ? min(end, (uint64_t)h->transfer.total) : end);
 
   if (h->file.position() != off && !h->file.seek((uint32_t)off)) return sftpStatus(s, id, FX_EOF);
   const size_t hdr = 13;
@@ -343,6 +347,7 @@ static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   w.n = hdr + n;
   if (!s.sendChannelData(sftpOut, w.n)) return false;
   transferMoved(h->transfer, off + n);
+  transferPauseEnd();
   return true;
 }
 
@@ -356,6 +361,7 @@ static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   const uint8_t* data = r.str(len);
   if (!h || h->isDir || r.err) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
 
+  transferPauseBegin(h->transfer, off + len);
   if (h->file.position() != off && !h->file.seek((uint32_t)off)) return sftpStatus(s, id, FX_FAILURE, "Seek failed");
   for (size_t done = 0; done < len;) {
     const size_t n = min(len - done, SFTP_WRITE_CHUNK);
@@ -367,6 +373,7 @@ static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
     delay(SFTP_WRITE_REST_MS);
   }
   transferMoved(h->transfer, off + len);
+  transferPauseEnd();
   return sftpStatus(s, id, FX_OK);
 }
 

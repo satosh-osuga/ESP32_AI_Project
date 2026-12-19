@@ -484,6 +484,7 @@ void loop() {
   }
   updateStatus();
   btPowerPoll();  // 受信係のESP32に、Bluetooth 入力モードかどうかを知らせる（モードなら起こす）
+  transferPausePoll(displayDiag == 2);  // 転送のために止めた再生を、転送の後で再開する（バッテリー診断画面は、閉じてから）
   if (fatalError) {
     delay(10);
     return;

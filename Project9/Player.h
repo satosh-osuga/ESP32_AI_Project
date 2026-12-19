@@ -464,12 +464,41 @@ void playerPoll() {
 void playerNext() { reqNext = true; }
 void playerPrev() { reqPrev = true; }
 void playerRescan() { reqReload = true; }
-// スイッチ処理タスクとメインループ（Web API）の両方から呼ばれるため、反転は排他する
+// スイッチ処理タスク・メインループ（Web API、SFTP）・画面のタスクから呼ばれるため、一時停止の変更は排他する
 static portMUX_TYPE pauseMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool playerPauseAuto = false;  // 最後の一時停止・再開は、SFTP の転送のために自動で行った（TransferPause.h）
 void playerTogglePause() {
   portENTER_CRITICAL(&pauseMux);
   playerPaused = !playerPaused;
+  playerPauseAuto = false;
   portEXIT_CRITICAL(&pauseMux);
+}
+// 一時停止（true）か再生（false）を指定する。変わったら true を返す
+static bool playerSetPaused(bool paused, bool automatic = false) {
+  portENTER_CRITICAL(&pauseMux);
+  const bool changed = playerPaused != paused;
+  if (changed) {
+    playerPaused = paused;
+    playerPauseAuto = automatic;
+  }
+  portEXIT_CRITICAL(&pauseMux);
+  return changed;
+}
+// 自動の一時停止と再開。再開は、自動で止めたままのときだけ行う（操作で止めたものは再開しない）。変わったら true を返す
+static bool playerAutoPause() { return playerSetPaused(true, true); }
+static bool playerAutoResume() {
+  portENTER_CRITICAL(&pauseMux);
+  const bool resumed = playerPaused && playerPauseAuto;
+  if (resumed) playerPaused = false;
+  portEXIT_CRITICAL(&pauseMux);
+  return resumed;
+}
+// 自動で止めたままか（その後に操作があれば false）
+static bool playerAutoPaused() {
+  portENTER_CRITICAL(&pauseMux);
+  const bool paused = playerPaused && playerPauseAuto;
+  portEXIT_CRITICAL(&pauseMux);
+  return paused;
 }
 void playerSetVolume(int v) {
   const uint8_t volume = constrain(v, 0, 100);
@@ -489,11 +518,7 @@ void playerSetMode(int mode) {
 }
 
 // フォルダー操作：移動先の先頭の曲から再生する（一時停止中なら再開する）
-static void playerResume() {
-  portENTER_CRITICAL(&pauseMux);
-  playerPaused = false;
-  portEXIT_CRITICAL(&pauseMux);
-}
+static void playerResume() { playerSetPaused(false); }
 // Bluetooth 入力の切り替え：一時停止と同じように音を下げて止めてから、たまっている音を捨てる。次の音はフェードインする。
 // 一時停止のフェードアウトが終わっていれば、すぐに捨てる
 static void playerFadeFlush() {
