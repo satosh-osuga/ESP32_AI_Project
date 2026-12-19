@@ -1,0 +1,94 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>LILYGO T-Display-S3 AMOLED（1.91インチ）で、<br>
+時計、天気予報、地震情報を表示するプログラム（Project11）です。<br>
+ボタンの長押しで、WiFi の電波強度を調べる画面にも切り替わります。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.38.33.jpg" alt="札幌、雪" style="width:260px;max-width:100%;"></p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">時計・天気の画面</h2>
+
+<p>左：地点名、時刻、日付<br>
+右：天気アイコン、最高気温（橙）、最低気温（青）、降水確率<br>
+「今日」と「明日」は30秒ごとに切り替わります。</p>
+
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.38.45.jpg" alt="仙台、くもり" style="width:200px;max-width:32%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.38.57.jpg" alt="東京、雨" style="width:200px;max-width:32%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.39.21.jpg" alt="那覇、雷雨" style="width:200px;max-width:32%;">
+</p>
+<p>仙台、東京、那覇</p>
+
+<ul>
+<li>時刻は NTP で同期（1時間ごと）</li>
+<li>天気は30分ごとに、全地点分をまとめて取得</li>
+<li>データは <a style="color:#7cc4ff;" href="https://open-meteo.com/">Open-Meteo</a>（API キー不要、非商用は無料、CC BY 4.0）</li>
+</ul>
+
+<h3 style="color:#fff;">地点の選択</h3>
+<p>決定ボタンを短く押すと地点リストが開きます。<br>
+上下で選んで、決定で確定します。<br>
+初期は札幌、仙台、東京、横浜、新潟、名古屋、大阪、広島、福岡、那覇です。<br>
+SFTP で <code style="color:#ffd479;">locations.txt</code> を書き換えると、10 か所まで変えられます。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.51.22.jpg" alt="地点リスト" style="width:260px;max-width:100%;"></p>
+
+<h3 style="color:#fff;">天気アイコン（7種類）</h3>
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.17.jpg" alt="晴れ" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.25.jpg" alt="晴れ時々くもり" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.36.jpg" alt="くもり" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.45.jpg" alt="霧" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.55.jpg" alt="雨" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.58.05.jpg" alt="雪" style="width:120px;max-width:24%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.58.15.jpg" alt="雷雨" style="width:120px;max-width:24%;">
+</p>
+<p>晴れ、晴れ時々くもり、くもり、霧、雨、雪、雷雨<br>
+シリアルから <code style="color:#ffd479;">weather test</code> を送ると順に表示します。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">地震情報の画面</h2>
+
+<p>最大震度4以上、またはM5.8以上の地震が発表されると、<br>
+どの画面からでも自動で切り替わります。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.37.59.jpg" alt="地震情報の画面" style="width:320px;max-width:100%;"></p>
+
+<ul>
+<li>最大震度、震源地、M、深さ、発生時刻、津波の有無を表示</li>
+<li>津波注意報などが出ているときは赤い帯を表示</li>
+<li>5分たつか、ボタンを押すと元の画面に戻る</li>
+<li>気象庁の発表を <a style="color:#7cc4ff;" href="https://www.p2pquake.net/">P2P地震情報</a>（無料）から1分ごとに取得</li>
+</ul>
+<p>これは発生後の発表で、緊急地震速報の代わりにはなりません。<br>
+避難などの判断は、気象庁や自治体の情報で行ってください。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">WiFi 電波強度の画面</h2>
+
+<p>ボタンを0.7秒長押しすると切り替わります。<br>
+2.4GHz 帯のアクセスポイントごとに、色付きの台形を描きます。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.40.38.jpg" alt="WiFi 電波強度の表示" style="width:320px;max-width:100%;"></p>
+
+<ul>
+<li>縦軸：RSSI（-20〜-100 dBm）、横軸：チャンネル（1〜14ch）</li>
+<li>台形の高さが電波の強さ、幅がチャンネルの範囲</li>
+<li>色はアクセスポイントごとに固定</li>
+<li>3秒ごとにスキャン（WiFi に接続したまま）</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">SFTP での転送と進捗表示</h2>
+
+<p>WinSCP などで、日本語フォント（Noto Sans JP、約3.9MB）や地点リストを置けます。<br>
+32KB を超えるファイルの転送中は、画面の下に進捗のバーを表示します。</p>
+
+<p>
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.51.54.jpg" alt="転送の進捗（割合）" style="width:200px;max-width:48%;">
+<img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2001.52.36.jpg" alt="転送の進捗（受け取った量）" style="width:200px;max-width:48%;">
+</p>
+<p>転送中は、天気と地震情報の取得を待たせます（最大5分）。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">ソースコード</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project">ESP32_AI_Project（GitHub）</a></li>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project11/README.md">Project11 の README</a></li>
+</ul>
+</div>

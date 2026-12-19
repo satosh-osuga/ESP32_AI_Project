@@ -1,0 +1,98 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>Project7（ネットワーク音楽プレーヤー）に、<br>
+スマホの音を Bluetooth で聴ける機能を足しました。<br>
+ESP32-S3 は Bluetooth の音声（A2DP）に対応していないので、<br>
+初代 ESP32 を「受信係」として追加しています。</p>
+<p>本体 = Project9、受信係 = Project10 です。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" style="width:260px;max-width:100%;"><br>
+Bluetooth 入力中の本体画面</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">構成</h2>
+
+<p>通常：NAS / DLNA → WiFi → 本体 → I2S → DAC（PCM5102A）<br>
+Bluetooth：スマホ → 受信係 → I2S → 本体 → DAC</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_System.svg" alt="システム構成図" style="width:480px;max-width:100%;"></p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">Project9（本体）</h2>
+
+<p>Project7 に次を追加しました。</p>
+<ul>
+<li>Bluetooth 入力（再生/一時停止スイッチの長押しで切り替え）</li>
+<li>スマホの曲名・アーティスト名を画面に表示</li>
+<li>漢字・カタカナの曲名表示（日本語フォントを本体にコピー）</li>
+<li>星空のスクリーンセーバー</li>
+<li>無音が3分続くと自動スリープ</li>
+<li>受信係のファームを本体から更新</li>
+</ul>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ESP32_WROOM32/sampleImage/screensaver_stars.jpg" alt="星空のスクリーンセーバー" style="width:260px;max-width:100%;"></p>
+
+<h3 style="color:#fff;">再生できる形式</h3>
+<p>MP3、FLAC、AAC、M4A（AAC / ALAC）。<br>
+FLAC は 24 bit / 96 kHz まで。<br>
+24 bit / 96 kHz の FLAC を DLNA で途切れなく再生できました。</p>
+
+<h3 style="color:#fff;">Bluetooth の使い方</h3>
+<ol>
+<li>受信係と本体の電源を入れる</li>
+<li>再生/一時停止スイッチを長押しして Bluetooth 入力にする</li>
+<li>スマホで「StellaOne-Player」に接続して再生</li>
+<li>もう一度長押しすると通常の再生に戻る</li>
+</ol>
+<p>音量は、スマホと本体のどちらで変えても、もう片方が追従します。<br>
+次/前フォルダーのスイッチで、曲送り・曲戻しもできます。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">Project10（受信係）</h2>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ESP32_WROOM32/sampleImage/esp32_board.jpg" alt="受信係の ESP32 開発ボード" style="width:200px;max-width:100%;"></p>
+
+<p>ESP32-WROOM-32 で、スマホの音を Bluetooth で受けて、I2S で本体へ送ります。<br>
+ライブラリは <a style="color:#7cc4ff;" href="https://github.com/pschatzmann/ESP32-A2DP">ESP32-A2DP</a>（Apache License 2.0）です。</p>
+
+<h3 style="color:#fff;">受信できる音声</h3>
+<ul>
+<li>スマホ → 受信係：SBC、ステレオ、44.1 / 48 kHz</li>
+<li>受信係 → 本体：I2S、16 bit、ステレオ</li>
+</ul>
+<p>スマホがデコードして SBC に圧縮し直した音が届きます。<br>
+MP3 や FLAC の曲も聴けますが、音質は SBC の範囲です。<br>
+24 bit / 96 kHz のまま聴くなら NAS / DLNA を使います。</p>
+
+<h3 style="color:#fff;">配線</h3>
+<table style="border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">受信係</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">本体</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">信号</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO26</td><td style="border:1px solid #888;padding:4px 8px;">GPIO15</td><td style="border:1px solid #888;padding:4px 8px;">BCLK</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO25</td><td style="border:1px solid #888;padding:4px 8px;">GPIO16</td><td style="border:1px solid #888;padding:4px 8px;">LRCK</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO22</td><td style="border:1px solid #888;padding:4px 8px;">GPIO44</td><td style="border:1px solid #888;padding:4px 8px;">DATA</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GND</td><td style="border:1px solid #888;padding:4px 8px;">GND</td><td style="border:1px solid #888;padding:4px 8px;">GND</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO17</td><td style="border:1px solid #888;padding:4px 8px;">GPIO3（直列 1kΩ）</td><td style="border:1px solid #888;padding:4px 8px;">UART（受信係 → 本体）</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO16</td><td style="border:1px solid #888;padding:4px 8px;">GPIO43（直列 1kΩ）</td><td style="border:1px solid #888;padding:4px 8px;">UART（本体 → 受信係）</td></tr>
+</table>
+<p>電源は、それぞれ別の USB から取ります。</p>
+
+<h3 style="color:#fff;">書き込みの自動化</h3>
+<p>EN と GND の間に 1µF の電解コンデンサ（＋が EN）を付けると、<br>
+BOOT ボタンを押さずに書き込めました。</p>
+
+<h3 style="color:#fff;">本体からのファーム更新</h3>
+<p>一度 USB で書き込めば、あとは本体から UART 経由で更新できます。</p>
+<ol>
+<li>bin を <code style="color:#ffd479;">esp32fw_101.bin</code> のような名前にする（3桁の番号）</li>
+<li>SFTP（WinSCP）で本体の <code style="color:#ffd479;">/BACKUP/esp32fw/</code> にコピー</li>
+<li>本体を再起動</li>
+</ol>
+<p>フラッシュには、プログラムの領域が2つあります。<br>
+動いていないほうに書き込み、成功したときだけ切り替えます。<br>
+起動できなければ、自動で元に戻ります。<br>
+所要時間は約1分です。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">ソースコード</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project">ESP32_AI_Project（GitHub）</a></li>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/README.md">Project9 の README</a></li>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project10/README.md">Project10 の README</a></li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html">配線図（ピン番号つき）</a></li>
+</ul>
+</div>
