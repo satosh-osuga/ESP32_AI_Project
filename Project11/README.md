@@ -47,9 +47,9 @@ LILYGO T-Display-S3 AMOLED V1.0 を Wi-Fi に接続し、時刻と、選んだ�
 
 シリアルから `weather test` と改行を送ると、天気アイコンの全種類（7 種類）を 10 秒ごとに順に表示する。もう一度送るか、どれかのボタンを押すと終わる。テスト中はアイコンの右上に赤い文字で「TEST」と表示し、減光しない。
 
-<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.13.jpg" alt="晴れのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.33.jpg" alt="くもりのアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.43.jpg" alt="霧のアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.53.jpg" alt="雨のアイコン" width="260"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.35.02.jpg" alt="雷雨のアイコン" width="260">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.17.jpg" alt="晴れのアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.25.jpg" alt="晴れ時々くもりのアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.36.jpg" alt="くもりのアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.45.jpg" alt="霧のアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.57.55.jpg" alt="雨のアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.58.05.jpg" alt="雪のアイコン" width="200"> <img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-20%2000.58.15.jpg" alt="雷雨のアイコン" width="200">
 
-順に、晴れ、くもり、霧、雨、雷雨。このほかに、晴れ時々くもりと雪がある。
+順に、晴れ、晴れ時々くもり、くもり、霧、雨、雪、雷雨。
 
 ## 地震情報の画面
 
