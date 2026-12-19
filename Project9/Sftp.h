@@ -9,6 +9,7 @@
 #include <time.h>
 #include "SshServer.h"
 #include "Activity.h"
+#include "TransferState.h"
 
 #define FFAT_MOUNT_POINT "/ffat"
 
@@ -26,6 +27,8 @@ enum { ATTR_SIZE = 1, ATTR_UIDGID = 2, ATTR_PERMS = 4, ATTR_TIME = 8, ATTR_EXT =
 static const size_t SFTP_MAX_PACKET = 40000;
 static const size_t SFTP_READ_MAX = 32768;
 static const size_t SFTP_OUT_CAP = SFTP_READ_MAX + 64;
+static const size_t SFTP_WRITE_CHUNK = 8192;     // ファイルに続けて書く大きさ（バイト）。これごとに、次の時間だけ待つ
+static const uint32_t SFTP_WRITE_REST_MS = 10;   // 書き込みの後に、CPU0 を休ませる時間（無いと、大きなファイルの転送中に監視で再起動する）
 static const int SFTP_MAX_HANDLES = 8;
 static const int SFTP_MAX_SESSIONS = 2;  // 同時接続数（WinSCPは、編集したファイルの保存に2本目の接続を使う）
 
@@ -34,6 +37,7 @@ struct SftpHandle {
   bool isDir = false;
   File file;
   String path;
+  TransferFile transfer;  // 転送の進み具合（画面の進捗バー用）
 };
 
 // 開いているファイル・フォルダの表は接続ごとに持つ。sftpHandles は処理中の接続の表を指す。
@@ -53,6 +57,7 @@ static void sftpReset(int slot) {
   SftpHandle* set = sftpHandleSets[slot];
   for (int i = 0; i < SFTP_MAX_HANDLES; i++) {
     if (set[i].used) set[i].file.close();
+    transferFailed(set[i].transfer);
     set[i] = SftpHandle();
   }
 }
@@ -233,6 +238,9 @@ static bool sftpOpen(SshSession& s, uint32_t id, Rd& r) {
   String path = sftpNormalize(r.strS());
   uint32_t pflags = r.u32();
   if (r.err) return sftpStatus(s, id, FX_BAD_MESSAGE);
+  const uint32_t attrs = r.u32();
+  const uint64_t sentSize = (attrs & ATTR_SIZE) ? r.u64() : 0;
+  const bool hasSentSize = !r.err && (attrs & ATTR_SIZE);  // 属性が無くても、開くことはできる
 
   SftpStat st;
   bool exists = sftpStat(path, st);
@@ -261,6 +269,7 @@ static bool sftpOpen(SshSession& s, uint32_t id, Rd& r) {
   sftpHandles[idx].isDir = false;
   sftpHandles[idx].file = f;
   sftpHandles[idx].path = path;
+  sftpHandles[idx].transfer = transferOpened(write, write ? hasSentSize : true, write ? sentSize : st.size);
   return sftpHandleReply(s, id, idx);
 }
 
@@ -332,10 +341,14 @@ static bool sftpRead(SshSession& s, uint32_t id, Rd& r) {
   w.u32(id);
   w.u32((uint32_t)n);
   w.n = hdr + n;
-  return s.sendChannelData(sftpOut, w.n);
+  if (!s.sendChannelData(sftpOut, w.n)) return false;
+  transferMoved(h->transfer, off + n);
+  return true;
 }
 
-// WRITE：指定位置へ書き込む
+// WRITE：指定位置へ書き込む。
+// フラッシュの消去と書き込みの間は、CPU0 も止められる。続けて書くと CPU0 のアイドルタスクが動けず、
+// 監視（タスクウォッチドッグ）で再起動するので、小さく分けて書き、そのたびに待つ
 static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   SftpHandle* h = sftpFindHandle(r);
   uint64_t off = r.u64();
@@ -344,7 +357,16 @@ static bool sftpWrite(SshSession& s, uint32_t id, Rd& r) {
   if (!h || h->isDir || r.err) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
 
   if (h->file.position() != off && !h->file.seek((uint32_t)off)) return sftpStatus(s, id, FX_FAILURE, "Seek failed");
-  if (h->file.write(data, len) != len) return sftpStatus(s, id, FX_FAILURE, "Write failed (disk full?)");
+  for (size_t done = 0; done < len;) {
+    const size_t n = min(len - done, SFTP_WRITE_CHUNK);
+    if (h->file.write(data + done, n) != n) {
+      transferFailed(h->transfer);
+      return sftpStatus(s, id, FX_FAILURE, "Write failed (disk full?)");
+    }
+    done += n;
+    delay(SFTP_WRITE_REST_MS);
+  }
+  transferMoved(h->transfer, off + len);
   return sftpStatus(s, id, FX_OK);
 }
 
@@ -397,6 +419,7 @@ static bool sftpProcess(SshSession& s, const uint8_t* d, size_t n) {
       SftpHandle* h = sftpFindHandle(r);
       if (!h) return sftpStatus(s, id, FX_FAILURE, "Invalid handle");
       h->file.close();
+      transferClosed(h->transfer);
       *h = SftpHandle();
       return sftpStatus(s, id, FX_OK);
     }

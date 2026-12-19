@@ -5,6 +5,7 @@
 #include <FFat.h>
 #include <esp_arduino_version.h>
 #include <esp_sntp.h>
+#include <esp_task_wdt.h>
 #include <time.h>
 #include "config.h"
 #include "SshServer.h"
@@ -16,6 +17,19 @@
 #include "Sleep.h"
 #include "BootLog.h"
 #include "IndexHtml.h"
+
+// ========== 監視 ==========
+const uint32_t TASK_WDT_TIMEOUT_MS = 20000;  // CPU0 のアイドルタスクがこの時間動けなければ、再起動する（コアの初期値は 5秒）
+
+// タスクウォッチドッグの監視時間を延ばす。監視するのは、コアの初期設定と同じ CPU0 のアイドルタスクで、時間切れなら再起動する
+static void extendTaskWatchdog() {
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = TASK_WDT_TIMEOUT_MS;
+  config.idle_core_mask = 1 << 0;
+  config.trigger_panic = true;
+  const esp_err_t err = esp_task_wdt_reconfigure(&config);
+  if (err != ESP_OK) Serial.printf("Task watchdog reconfigure failed (%d)\n", (int)err);
+}
 
 // ========== 状態 ==========
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -404,6 +418,7 @@ void handleSftp() {
 // 初期化：FATFS・設定ファイル・index.html・SSH・WiFi
 void setup() {
   Serial.begin(SERIAL_BAUDRATE);
+  extendTaskWatchdog();
   pinMode(WIFI_LED_PIN, OUTPUT);
   digitalWrite(WIFI_LED_PIN, HIGH);  // 起動時から点灯し、WiFiに接続できたら消す
   // スリープから復帰すると時刻は残っているがタイムゾーンは消えているので、NTPを始める前に設定する（無いとUTCで表示される）

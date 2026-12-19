@@ -25,6 +25,7 @@
 #include "SplashLogo.h"
 #include "VlwFont.h"
 #include "TitleFont.h"
+#include "TransferState.h"
 #include "NotoSansBold15.h"
 #include "NotoSansBold36.h"
 #include "NotoSansMonoSCB27.h"
@@ -360,8 +361,10 @@ struct ScreenData {
   uint16_t sourceColor = 0, ipColor = 0;
   PlayerState state = PLAYER_IDLE;
   int overlay = 0;  // 最終行に重ねて表示するもの（0:なし、1:音量、2:明るさ、3:BT受信機の確認中、4:BT受信機なし、5:スマートフォン未接続、
-                    // 6:受信機の更新中、7:受信機の更新成功、8:受信機の更新失敗）
-  int value = 0;    // その値（音量は0-100、明るさは段階1-6、更新中は進み具合の%）
+                    // 6:受信機の更新中、7:受信機の更新成功、8:受信機の更新失敗、9:SFTP の受信中、10:SFTP の送信中）
+  int value = 0;    // その値（音量は0-100、明るさは段階1-6、更新中と SFTP の転送中は進み具合の%。-1 なら転送の総量が分からない）
+  uint32_t transferDone = 0;  // 総量が分からない転送の、転送した量（バイト）
+  int transferStep = 0;       // 総量が分からない転送の、動くバーの位置
   int mode = MODE_SPECTRUM;
   int shiftX = 0, shiftY = 0;
   int batteryCv = 0;  // バッテリー電圧（0.01V単位。4.30V なら 430）
@@ -376,7 +379,8 @@ struct ScreenData {
 
   bool operator==(const ScreenData& o) const {
     return title == o.title && source == o.source && ip == o.ip && clock == o.clock && sourceColor == o.sourceColor &&
-           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value && mode == o.mode && shiftX == o.shiftX &&
+           ipColor == o.ipColor && state == o.state && overlay == o.overlay && value == o.value &&
+           transferDone == o.transferDone && transferStep == o.transferStep && mode == o.mode && shiftX == o.shiftX &&
            shiftY == o.shiftY && batteryCv == o.batteryCv && splash == o.splash && rate == o.rate && kbps == o.kbps &&
            diag == o.diag && vsysCv == o.vsysCv && batteryNowCv == o.batteryNowCv && historySerial == o.historySerial &&
            trackSerial == o.trackSerial && saverPaused == o.saverPaused;
@@ -638,14 +642,62 @@ static void drawSpectrum(const ScreenData& d) {
   }
 }
 
-// ---------- 最終行の音量・明るさ・BT受信機の確認と更新の表示 ----------
+// ---------- 最終行の音量・明るさ・BT受信機の確認と更新・SFTP の転送の表示 ----------
+// 最終行に出す転送の進み具合を d に入れる。画面のタスクから呼ぶ。show が false なら、出さない。
+// 内容を変えるのは TRANSFER_DRAW_MS に1回までにする
+static void collectTransfer(ScreenData& d, bool show) {
+  static int overlay = 0, percent = 0, step = 0;  // 出している内容
+  static uint32_t done = 0;
+  static unsigned long changeMs = 0;
+  if (millis() - changeMs >= TRANSFER_DRAW_MS) {
+    const TransferStatus t = transferRead();
+    const int newOverlay = !t.visible ? 0 : t.receiving ? 9 : 10;
+    const bool sized = t.sized && t.total > 0;
+    const int newPercent = !t.visible ? 0 : sized ? (int)((uint64_t)t.done * 100 / t.total) : -1;
+    const uint32_t newDone = t.visible && !sized ? t.done : 0;
+    if (newOverlay != overlay || newPercent != percent || newDone != done) {
+      step = newPercent < 0 ? (step + 1) % 8 : 0;
+      overlay = newOverlay;
+      percent = newPercent;
+      done = newDone;
+      changeMs = millis();
+    }
+  }
+  if (!show || !overlay) return;
+  d.overlay = overlay;
+  d.value = percent;
+  d.transferDone = done;
+  d.transferStep = step;
+}
+
+// SFTP の転送。作りは音量のバーと同じ。総量が分からないときは、% の代わりに転送した量を出し、短い棒を左右に動かす
+static void drawTransfer(const ScreenData& d, int left, int right, int y) {
+  char amount[16];
+  if (d.value >= 0) snprintf(amount, sizeof(amount), "%d%%", d.value);
+  else if (d.transferDone < 1024 * 1024) snprintf(amount, sizeof(amount), "%luKB", (unsigned long)(d.transferDone / 1024));
+  else snprintf(amount, sizeof(amount), "%.1fMB", d.transferDone / 1048576.0);
+  statusFont.draw(canvas, String(d.overlay == 9 ? "SFTP receiving " : "SFTP sending ") + amount, left, y, RGB565_WHITE);
+
+  const int barX = left + 190;  // 一番長い「SFTP receiving 1023KB」と重ならない位置
+  const int innerW = right - barX - 4;
+  canvas->drawRect(barX, y + 1, right - barX, 12, RGB565_DARKGREY);
+  int from = 0, width = innerW * d.value / 100;
+  if (d.value < 0) {
+    width = innerW / 5;
+    from = (innerW - width) * (d.transferStep <= 4 ? d.transferStep : 8 - d.transferStep) / 4;
+  }
+  canvas->fillRect(barX + 2 + from, y + 3, width, 8, RGB565_CYAN);
+}
+
 static void drawOverlay(const ScreenData& d) {
   const int left = 8 + d.shiftX;
   const int right = DISPLAY_WIDTH - 12 + d.shiftX;
   const int top = 6 + d.shiftY;
   const int barX = left + 100;
   const int barW = right - barX;
-  if (d.overlay == 6) {
+  if (d.overlay >= 9) {
+    drawTransfer(d, left, right, top + STATUS_Y);
+  } else if (d.overlay == 6) {
     statusFont.draw(canvas, "Updating BT receiver... " + String(d.value) + "%", left, top + STATUS_Y, RGB565_YELLOW);
     const int fwBarX = left + 260;
     canvas->drawRect(fwBarX, top + STATUS_Y + 1, right - fwBarX, 12, RGB565_DARKGREY);
@@ -1022,7 +1074,7 @@ static SaverMeteorShape saverMeteorNow(int shiftX, int shiftY) {
   return m;
 }
 
-// 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさなど。どちらも星の上に黒い帯を塗ってから描く。
+// 文字の表示：中央の「PAUSED」と、下端に重ねる音量・明るさ・SFTP の転送など。どちらも星の上に黒い帯を塗ってから描く。
 // 表示するかどうかが変わると全画面を描き直すので、消すための処理は要らない
 static void drawSaverText(const ScreenData& d) {
   if (d.saverPaused) {  // このフォントの大文字は、中心が上端から15px
@@ -1565,7 +1617,7 @@ static void drawScreen(const ScreenData& d) {
     drawDiag(d);
     return;
   }
-  if (!d.splash && d.mode == MODE_SAVER) {  // 1行目と最終行は出さない（音量・明るさの調整中は重ねる）
+  if (!d.splash && d.mode == MODE_SAVER) {  // 1行目と最終行は出さない（音量・明るさの調整中や、SFTP の転送中は重ねる）
     drawSaver(d);
     return;
   }
@@ -1581,7 +1633,7 @@ static void drawScreen(const ScreenData& d) {
   if (clockWidth) drawSmallClock(d.clock, right - smallClockWidth(d.clock), top + 1);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
-  // 最終行：音量の調整直後は音量バー、それ以外は再生状態・取得元・IPアドレス
+  // 最終行：音量の調整直後は音量バー、SFTP の転送中は進捗バー、それ以外は再生状態・取得元・IPアドレス
   if (d.overlay) {
     drawOverlay(d);
     return;
@@ -1708,7 +1760,11 @@ static void displayTask(void*) {
       }
       d.overlay = overlay ? overlay : btNotice;
       d.value = overlay == 1 ? volume : overlay == 2 ? level : d.overlay == 6 ? (int)displayFwPercent : 0;
-      if (d.overlay || paused != lastPaused || d.source != lastSource) {
+      const bool notice = d.overlay != 0;  // 転送の表示では、減光を解除しない
+      d.transferDone = 0;
+      d.transferStep = 0;
+      collectTransfer(d, !notice && (d.splash || d.mode != MODE_DIAG));  // 診断画面は最終行も使うので、出さない
+      if (notice || paused != lastPaused || d.source != lastSource) {
         lastPaused = paused;
         lastSource = d.source;
         displayWake();
