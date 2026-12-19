@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
+#include "Settings.h"
 
 // 最後に NTP で時刻を合わせた時刻（UNIX 時間の秒）
 struct SavedSync {
@@ -21,15 +22,22 @@ struct SavedSync {
   uint32_t check;  // time の全ビットを反転した値
 };
 
-// 最後に取得できた天気
-struct SavedWeather {
+// 1地点分の、最後に取得できた天気
+struct SavedPlace {
   char name[40];              // 地点名
   float latitude, longitude;  // 地点の位置
   uint32_t time;              // 取得した時刻（UNIX 時間の秒）。0 なら、まだ無い
   int32_t date;               // 1件目（今日）の日付（yyyymmdd）
-  int32_t code[2], pop[2];    // 今日と明日の、天気コードと降水確率
-  uint32_t check;             // ここまでの内容から計算した値
+  int8_t code[2], pop[2];     // 今日と明日の、天気コードと降水確率（-1 なら値無し）
 };
+
+// 全地点の天気
+struct SavedWeather {
+  uint32_t format;  // SAVED_WEATHER_FORMAT
+  SavedPlace places[PLACE_MAX];
+  uint32_t check;   // ここまでの内容から計算した値
+};
+static const uint32_t SAVED_WEATHER_FORMAT = 0x57540002;  // 記録の形の番号。SavedWeather の形を変えたら、変える
 
 RTC_DATA_ATTR static SavedSync savedSync;
 RTC_DATA_ATTR static SavedWeather savedWeather;
@@ -65,8 +73,9 @@ static uint32_t savedWeatherCheck(const SavedWeather& w) {
   return hash;
 }
 
-// check 以外を入れた w を記録する
+// format と check 以外を入れた w を記録する
 static void saveWeather(SavedWeather& w) {
+  w.format = SAVED_WEATHER_FORMAT;
   w.check = savedWeatherCheck(w);
   savedWeather = w;
 }
@@ -74,12 +83,15 @@ static void saveWeather(SavedWeather& w) {
 // 記録した天気を out に入れる。記録が無いか、壊れていれば false
 static bool loadWeather(SavedWeather& out) {
   out = savedWeather;
-  return out.time != 0 && out.check == savedWeatherCheck(out) && out.name[sizeof(out.name) - 1] == '\0';
+  return out.format == SAVED_WEATHER_FORMAT && out.check == savedWeatherCheck(out);
 }
 
-// 記録した天気が、この地点のものか（地点ファイルを書き換えると番号が変わるので、名前と位置で判断する）
-static bool savedWeatherIsFor(const SavedWeather& w, const char* name, float latitude, float longitude) {
-  return strcmp(w.name, name) == 0 && w.latitude == latitude && w.longitude == longitude;
+// 記録の中から、この地点の天気を探す。無ければ nullptr（地点ファイルを書き換えると番号が変わるので、名前と位置で判断する）
+static const SavedPlace* findSavedPlace(const SavedWeather& w, const char* name, float latitude, float longitude) {
+  for (const SavedPlace& p : w.places) {
+    if (p.time != 0 && strncmp(p.name, name, sizeof(p.name)) == 0 && p.latitude == latitude && p.longitude == longitude) return &p;
+  }
+  return nullptr;
 }
 
 #endif  // SLEEP_STORE_H

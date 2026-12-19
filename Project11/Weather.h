@@ -4,13 +4,16 @@
 #define WEATHER_H
 
 // 今日と明日の天気を Open-Meteo（https://open-meteo.com/ 、APIキー不要）から取得する。
+// 地点の表にある全地点を、1回の問い合わせでまとめて取得する。地点を変えても、持っている値をすぐに表示できる。
+// 利用の上限（無料は 1日 10,000 回）には、問い合わせ1回が地点の数だけ数えられる（10 地点なら 10 回分）。
 // 取得は別タスク（FetchTask.h）で行い、loop() とは weatherMutex で守った変数で受け渡す。
 // 最後に取得できた天気は RTC メモリにも記録し（SleepStore.h）、スリープから復帰した直後は、取り直すまでそれを表示する。
-// 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには成否・地点名・コード・確率だけを出す。
+// 送るのは地点の緯度・経度だけ（User-Agent はライブラリの既定値のまま）。シリアルには、選んでいる地点の名前・コード・確率と、取得できた地点の数だけを出す。
 
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <time.h>
 #include "Net.h"
 #include "Places.h"
@@ -18,28 +21,30 @@
 #include "SleepStore.h"
 
 static const int WEATHER_DAYS = 2;  // 取得する日数（0: 今日、1: 明日）
+static const size_t WEATHER_BODY_MAX = 16384;  // 応答の大きさの上限（10 地点で 4KB ほど）
 
 struct DayWeather {
   int code = -1;  // WMO の天気コード（-1 なら値無し）
   int pop = -1;   // 降水確率 %（-1 なら値無し）
 };
 
+// 1地点分の天気
 struct WeatherData {
-  int location = -1;              // 地点の番号（-1 ならデータ無し）
-  int date = 0;                   // 1件目（今日）の日付（yyyymmdd）
+  int date = 0;                   // 1件目（今日）の日付（yyyymmdd）。0 ならデータ無し
   DayWeather days[WEATHER_DAYS];  // 今日、明日
   unsigned long ms = 0;           // 取得した時刻（millis）
-  uint32_t savedTime = 0;         // スリープ前の記録から戻したときの、取得した時刻（UNIX 時間の秒）。0 なら ms を使う
+  uint32_t time = 0;              // 取得した時刻（UNIX 時間の秒）
+  bool restored = false;          // スリープ前の記録から戻した（ms は使えない）
 };
 
 // ---------- タスク間で共有する変数（weatherMutex で守る） ----------
 static SemaphoreHandle_t weatherMutex = nullptr;
-static WeatherData weatherData;                         // 最後に取得できた天気
+static WeatherData weatherData[PLACE_MAX];              // 最後に取得できた天気（地点の表の番号の順）
 static int selectedLocation = 0;                        // 選んでいる地点（地点の表の番号）
-static int requestedLocation = -1;                      // 最後に取得を頼んだ地点
+static bool weatherRequested = false;                   // 起動後に一度でも取得を頼んだ
 static bool fetchBusy = false;                          // 取得中
 static bool fetchFailed = false;                        // 最後の取得が失敗した
-static unsigned long fetchEndMs = 0;                    // 最後の取得が終わった時刻
+static unsigned long fetchEndMs = 0;                    // 最後の取得が終わった時刻（成功でも失敗でも）
 
 // 今日の日付（yyyymmdd）
 static int todayNumber() {
@@ -110,7 +115,7 @@ static int readDate(const char* daily, int index) {
   return y * 10000 + m * 100 + d;
 }
 
-// 応答（書き換える）から2日分の日付・天気コード・降水確率を取り出す
+// 1地点分の応答（書き換える）から2日分の日付・天気コード・降水確率を取り出す。値が無いか、おかしければ false
 static bool parseWeather(char* body, WeatherData& out) {
   // "daily_units" にも同じキー名があるので、"daily" の { } の中だけを見る
   char* daily = strstr(body, "\"daily\":");
@@ -134,14 +139,98 @@ static bool parseWeather(char* body, WeatherData& out) {
   return any;  // 2日分とも、すべて null なら失敗とする
 }
 
+// p の '{' に対応する '}' の位置。途中で切れていれば nullptr
+static char* objectEnd(char* p) {
+  int depth = 0;
+  bool quoted = false;
+  for (; *p != '\0'; p++) {
+    if (quoted) {
+      if (*p == '\\' && p[1] != '\0') p++;
+      else if (*p == '"') quoted = false;
+    } else if (*p == '"') {
+      quoted = true;
+    } else if (*p == '{') {
+      depth++;
+    } else if (*p == '}' && --depth == 0) {
+      return p;
+    }
+  }
+  return nullptr;
+}
+
+static char* skipSpaces(char* p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  return p;
+}
+
+// 応答（書き換える）から count 地点分を out に取り出す。応答は、頼んだ順に並んだ地点ごとの配列（1地点だけなら配列にならない）。
+// 2件目からは、番号 location_id（1 から）が付くので、順番が合っていることを確かめる。
+// 途中で切れている、件数や順番が合わないときは false。値の無い地点は、out の date が 0 になる
+static bool parseWeatherList(char* body, int count, WeatherData* out) {
+  char* p = skipSpaces(body);
+  const bool list = *p == '[';
+  if (list) p = skipSpaces(p + 1);
+  for (int i = 0; i < count; i++) {
+    out[i] = WeatherData();
+    if (i > 0) {
+      if (!list || *p != ',') return false;  // 件数が足りない
+      p = skipSpaces(p + 1);
+    }
+    char* end = *p == '{' ? objectEnd(p) : nullptr;
+    if (end == nullptr) return false;
+    const char next = end[1];
+    end[1] = '\0';  // この地点の中だけを見る
+    const char* id = strstr(p, "\"location_id\":");
+    if (id != nullptr && atoi(id + 14) != i) return false;
+    if (!parseWeather(p, out[i])) out[i] = WeatherData();
+    end[1] = next;
+    p = skipSpaces(end + 1);
+  }
+  if (list) {
+    if (*p != ']') return false;  // 件数が多い
+    p = skipSpaces(p + 1);
+  }
+  return *p == '\0';
+}
+
 // ---------- 取得（別タスク） ----------
-static bool fetchWeather(int location, WeatherData& out) {
-  static char body[2048];  // 応答は 600 バイトほど
-  char url[256];
+// 本文を body（size バイト）に読む。大きすぎるときは false（途中で切れたかどうかは、解析で分かる）
+static bool readBody(HTTPClient& http, char* body, size_t size) {
+  size_t length = 0;
+  const int total = http.getSize();  // 分からなければ -1（切断されるまで読む）
+  const unsigned long startMs = millis();
+  NetworkClient* stream = http.getStreamPtr();
+  while (stream != nullptr && length < size - 1 && millis() - startMs < (unsigned long)WEATHER_TIMEOUT_MS) {
+    if (total >= 0 && length >= (size_t)total) break;
+    if (stream->available() > 0) {
+      const int n = stream->read((uint8_t*)body + length, size - 1 - length);
+      if (n <= 0) break;
+      length += n;
+    } else if (!stream->connected()) {
+      break;
+    } else {
+      delay(10);
+    }
+  }
+  body[length] = '\0';
+  return length < size - 1;
+}
+
+// 全地点の天気を取得する。body は応答を入れる場所（WEATHER_BODY_MAX バイト）
+static bool requestWeather(char* body, WeatherData* out) {
+  String latitudes, longitudes;
+  for (int i = 0; i < placeCount; i++) {
+    char text[16];
+    snprintf(text, sizeof(text), "%s%.4f", i > 0 ? "," : "", places[i].latitude);
+    latitudes += text;
+    snprintf(text, sizeof(text), "%s%.4f", i > 0 ? "," : "", places[i].longitude);
+    longitudes += text;
+  }
+  char url[640];
   snprintf(url, sizeof(url),
-           "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+           "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
            "&daily=weather_code,precipitation_probability_max&timezone=Asia%%2FTokyo&forecast_days=%d",
-           places[location].latitude, places[location].longitude, WEATHER_DAYS);
+           latitudes.c_str(), longitudes.c_str(), WEATHER_DAYS);
 
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();  // コア付属のルート証明書で、サーバーの証明書とホスト名を検証する（期限は、コアの設定により確認されない）
@@ -153,84 +242,89 @@ static bool fetchWeather(int location, WeatherData& out) {
   http.setTimeout(WEATHER_TIMEOUT_MS);
   if (!http.begin(client, url)) return false;
   const int status = http.GET();
+  const bool received = status == HTTP_CODE_OK && readBody(http, body, WEATHER_BODY_MAX);
+  http.end();
   if (status != HTTP_CODE_OK) {
     Serial.printf("Weather: HTTP status %d\n", status);
-    http.end();
     return false;
   }
-
-  size_t length = 0;
-  const int size = http.getSize();  // 分からなければ -1（切断されるまで読む）
-  const unsigned long startMs = millis();
-  NetworkClient* stream = http.getStreamPtr();
-  while (stream != nullptr && length < sizeof(body) - 1 && millis() - startMs < (unsigned long)WEATHER_TIMEOUT_MS) {
-    if (size >= 0 && length >= (size_t)size) break;
-    if (stream->available() > 0) {
-      const int n = stream->read((uint8_t*)body + length, sizeof(body) - 1 - length);
-      if (n <= 0) break;
-      length += n;
-    } else if (!stream->connected()) {
-      break;
-    } else {
-      delay(10);
-    }
-  }
-  body[length] = '\0';
-  http.end();
-
-  if (!parseWeather(body, out)) {
+  if (!received || !parseWeatherList(body, placeCount, out)) {
     Serial.println("Weather: unexpected response");
     return false;
   }
-  if (out.date != todayNumber()) {  // 日付が変わる前後など
-    Serial.println("Weather: date mismatch");
-    return false;
-  }
-  out.location = location;
   return true;
 }
 
-// 取得した天気を、スリープからの復帰に備えて記録する
-static void rememberWeather(const WeatherData& data) {
-  static_assert(sizeof(SavedWeather::name) >= sizeof(Place::name) && WEATHER_DAYS == 2, "SavedWeather is too small");
-  const Place& place = places[data.location];
-  SavedWeather w;
+// 全地点の天気を取得する。戻り値は、値を取得できた地点の数（失敗なら 0）
+static int fetchWeather(WeatherData* out) {
+  char* body = (char*)heap_caps_malloc(WEATHER_BODY_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (body == nullptr) {
+    Serial.println("Weather: not enough memory");
+    return 0;
+  }
+  const bool ok = requestWeather(body, out);
+  heap_caps_free(body);
+  if (!ok) return 0;
+
+  const int today = todayNumber();
+  int count = 0;
+  for (int i = 0; i < placeCount; i++) {
+    if (out[i].date == 0) continue;
+    if (out[i].date != today) {  // 日付が変わる前後など
+      Serial.println("Weather: date mismatch");
+      return 0;
+    }
+    count++;
+  }
+  if (count == 0) Serial.println("Weather: no values");
+  return count;
+}
+
+// 持っている天気を、スリープからの復帰に備えて記録する（weatherMutex を取ってから呼ぶ）
+static void rememberWeather() {
+  static_assert(sizeof(SavedPlace::name) >= sizeof(Place::name) && WEATHER_DAYS == 2, "SavedPlace is too small");
+  static SavedWeather w;
   memset(&w, 0, sizeof(w));
-  strlcpy(w.name, place.name, sizeof(w.name));
-  w.latitude = place.latitude;
-  w.longitude = place.longitude;
-  w.time = (uint32_t)time(nullptr);
-  w.date = data.date;
-  for (int i = 0; i < WEATHER_DAYS; i++) {
-    w.code[i] = data.days[i].code;
-    w.pop[i] = data.days[i].pop;
+  for (int i = 0; i < placeCount; i++) {
+    const WeatherData& data = weatherData[i];
+    if (data.date == 0) continue;
+    SavedPlace& saved = w.places[i];
+    strlcpy(saved.name, places[i].name, sizeof(saved.name));
+    saved.latitude = places[i].latitude;
+    saved.longitude = places[i].longitude;
+    saved.time = data.time;
+    saved.date = data.date;
+    for (int k = 0; k < WEATHER_DAYS; k++) {
+      saved.code[k] = data.days[k].code;
+      saved.pop[k] = data.days[k].pop;
+    }
   }
   saveWeather(w);
 }
 
-// 頼まれた地点の天気を取得する
+// 1回分の取得。値の無かった地点は、前の値を残す（古くなれば、表示するときに期限切れになる）
 static void runWeatherFetch() {
-  xSemaphoreTake(weatherMutex, portMAX_DELAY);
-  const int location = requestedLocation;
-  xSemaphoreGive(weatherMutex);
-
-  WeatherData data;
-  const bool ok = fetchWeather(location, data);
+  static WeatherData data[PLACE_MAX];
+  const int count = fetchWeather(data);
 
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
-  const bool stale = location != selectedLocation;  // 取得中に地点が変わったら、結果を捨てる
-  data.ms = fetchEndMs = millis();
-  if (ok && !stale) {
-    weatherData = data;
-    rememberWeather(data);
+  const int location = selectedLocation;
+  fetchEndMs = millis();
+  for (int i = 0; i < placeCount && count > 0; i++) {
+    if (data[i].date == 0) continue;
+    data[i].ms = fetchEndMs;
+    data[i].time = (uint32_t)time(nullptr);
+    weatherData[i] = data[i];
   }
-  fetchFailed = !ok;
+  if (count > 0) rememberWeather();
+  fetchFailed = count == 0;
   fetchBusy = false;
   xSemaphoreGive(weatherMutex);
 
-  if (ok) {
-    Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d%s\n", places[location].name,
-                  data.days[0].code, data.days[0].pop, data.days[1].code, data.days[1].pop, stale ? " (discarded)" : "");
+  if (count > 0) {
+    const DayWeather* days = data[location].days;
+    Serial.printf("Weather: OK %s today code=%d pop=%d, tomorrow code=%d pop=%d (%d/%d places)\n", places[location].name,
+                  days[0].code, days[0].pop, days[1].code, days[1].pop, count, placeCount);
   } else {
     Serial.printf("Weather: failed %s\n", places[location].name);
   }
@@ -265,20 +359,25 @@ static void restorePlace() {
   selectedLocation = max(index, 0);
 }
 
-// スリープの前に記録した天気を戻す。古さと日付は、表示するときに確かめる（weatherCurrent）
+// スリープの前に記録した天気を、地点ごとに戻す。古さと日付は、表示するときに確かめる（weatherUsable）
 static void restoreWeather() {
-  SavedWeather w;
+  static SavedWeather w;
   if (!loadWeather(w)) return;
-  const int index = placeIndex(w.name);
-  if (index < 0 || !savedWeatherIsFor(w, places[index].name, places[index].latitude, places[index].longitude)) return;
-  weatherData.location = index;
-  weatherData.date = w.date;
-  for (int i = 0; i < WEATHER_DAYS; i++) {
-    weatherData.days[i].code = w.code[i];
-    weatherData.days[i].pop = w.pop[i];
+  int count = 0;
+  for (int i = 0; i < placeCount; i++) {
+    const SavedPlace* saved = findSavedPlace(w, places[i].name, places[i].latitude, places[i].longitude);
+    if (saved == nullptr) continue;
+    WeatherData& data = weatherData[i];
+    data.date = saved->date;
+    data.time = saved->time;
+    data.restored = true;
+    for (int k = 0; k < WEATHER_DAYS; k++) {
+      data.days[k].code = saved->code[k];
+      data.days[k].pop = saved->pop[k];
+    }
+    count++;
   }
-  weatherData.savedTime = w.time;
-  Serial.printf("Weather: restored %s\n", places[index].name);
+  Serial.printf("Weather: restored %d/%d places\n", count, placeCount);
 }
 
 // 地点の表を用意した後に呼ぶ
@@ -301,43 +400,39 @@ static void weatherSelect(int location) {
   if (savedPlace != places[location].name) savePlace(places[location].name);
 }
 
+// 今日の値で、期限内か
+static bool weatherUsable(const WeatherData& d) {
+  if (d.date == 0 || d.date != todayNumber()) return false;
+  // スリープの前に取得したものは、millis() では経過が分からないので、時計で計る
+  return d.restored ? savedAge(time(nullptr), d.time, WEATHER_EXPIRE_MS / 1000) >= 0 : millis() - d.ms < WEATHER_EXPIRE_MS;
+}
+
 // 取得が必要なら、取得中にして true を返す（呼び出し側が、取得タスクに頼む）。
-// spare が false なら、起動後の最初と、地点を変えた直後だけにする
+// spare が false なら、起動後の最初だけにする。地点を変えただけでは取得しない
 static bool weatherRequest(bool spare) {
-  const int today = todayNumber();
   bool start = false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
   if (!fetchBusy) {
-    if (requestedLocation != selectedLocation) {
-      start = true;  // 起動後の最初と、地点を変えた直後
-    } else if (!spare) {
-      start = false;
-    } else if (fetchFailed) {
-      start = millis() - fetchEndMs >= WEATHER_RETRY_MS;
-    } else {
-      start = weatherData.location != selectedLocation || weatherData.date != today || weatherData.savedTime != 0 ||
-              millis() - weatherData.ms >= WEATHER_INTERVAL_MS;
+    if (!weatherRequested) {
+      start = true;
+    } else if (spare) {
+      // 失敗した後と、選んでいる地点の値が無いか古いとき（日付が変わった直後など）は、前の取得から WEATHER_RETRY_MS 後
+      const bool soon = fetchFailed || !weatherUsable(weatherData[selectedLocation]);
+      start = millis() - fetchEndMs >= (soon ? WEATHER_RETRY_MS : WEATHER_INTERVAL_MS);
     }
-    if (start) {
-      requestedLocation = selectedLocation;
-      fetchBusy = true;
-    }
+    if (start) weatherRequested = fetchBusy = true;
   }
   xSemaphoreGive(weatherMutex);
   return start;
 }
 
-// 今表示してよい天気を返す（day は 0: 今日、1: 明日）。地点や日付が違うもの、古いものは false
+// 今表示してよい天気を返す（day は 0: 今日、1: 明日）。日付が違うもの、古いものは false
 static bool weatherCurrent(int day, int& code, int& pop) {
   if (weatherMutex == nullptr || !clockUsable()) return false;
   xSemaphoreTake(weatherMutex, portMAX_DELAY);
-  const WeatherData d = weatherData;
+  const WeatherData d = weatherData[selectedLocation];
   xSemaphoreGive(weatherMutex);
-  if (d.location != selectedLocation || d.date != todayNumber()) return false;
-  // スリープの前に取得したものは、millis() では経過が分からないので、時計で計る
-  const bool expired = d.savedTime != 0 ? savedAge(time(nullptr), d.savedTime, WEATHER_EXPIRE_MS / 1000) < 0
-                                        : millis() - d.ms >= WEATHER_EXPIRE_MS;
-  if (expired) return false;
+  if (!weatherUsable(d)) return false;
   code = d.days[day].code;
   pop = d.days[day].pop;
   return true;
