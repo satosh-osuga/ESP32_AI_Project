@@ -4,7 +4,7 @@
 // Project11 : 時計・天気と WiFi 電波強度（LILYGO T-Display-S3 AMOLED V1.0）
 //
 // WiFi に自動で接続し、NTP で合わせた時刻と、選んだ地点の今日と明日の天気・降水確率（30秒ごとに交互）を表示する（起動時の画面）。
-// 地点の一覧と日本語フォントは、SFTP で FATFS に置ける。
+// 画面の文字は、SFTP で FATFS に置いた日本語フォント（NotoSansJP24.vlw）で描く。地点の一覧も、SFTP で置ける。
 // 震度4以上か M5.8 以上の地震があると、どの画面からでも、地震情報の画面に自動で切り替わる（5分間）。
 // 決定ボタンの長押しで、2.4GHz の AP ごとの電波強度を台形の線で描く画面と切り替える。
 //
@@ -13,8 +13,8 @@
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
 //   Places.h         地点の表（locations.txt）
-//   FileFont.h       日本語フォントのファイルから、必要な文字だけを読み込む
-//   PlaceFont.h      地点名のフォント（日本語フォントのファイルと内蔵フォント）
+//   FileFont.h       日本語フォントのファイルから、必要な文字だけを読み込み、大きさを変える
+//   UiFonts.h        画面の文字のフォント（日本語フォントのファイルから、大きさごとに作る）
 //   FetchTask.h      天気と地震情報を取得するタスク
 //   Weather.h        天気の取得
 //   Quake.h          地震情報の取得（QuakeParser.h: 応答の解析、QuakeTracker.h: 続報のまとめと、表示するかの判定）
@@ -40,7 +40,7 @@
 #include "SftpServer.h"
 #include "DiskTool.h"
 #include "Places.h"
-#include "PlaceFont.h"
+#include "UiFonts.h"
 #include "Weather.h"
 #include "WeatherScreen.h"
 #include "Quake.h"
@@ -63,7 +63,11 @@ static void enterSleep() {
   WiFi.scanDelete();
   WiFi.mode(WIFI_OFF);
   canvas->fillScreen(RGB565_BLACK);
-  drawCentered("SLEEP", SCREEN_WIDTH / 2, 104, 4, RGB565_LIGHTGREY);
+  if (fontReady()) {
+    sleepFont.draw(canvas, "SLEEP", (SCREEN_WIDTH - sleepFont.width("SLEEP")) / 2, topForBottom(sleepFont, "E", 131), RGB565_LIGHTGREY);
+  } else {
+    drawPlainText("SLEEP", SCREEN_WIDTH / 2 - 60, 104, 4, RGB565_LIGHTGREY);
+  }
   canvas->flush();
   delay(800);
   panel->displayOff();
@@ -356,7 +360,6 @@ void setup() {
     Serial.println("Display init failed");
     while (true) delay(1000);
   }
-  labelLayout();
   clearResults();
 
   // マウントできないときだけフォーマットする（Project9 と同じパーティションなので、置いてあるファイルはそのまま使える）
@@ -365,7 +368,8 @@ void setup() {
   else Serial.println("FATFS mount failed. SFTP is disabled");
   netBegin();  // 接続を待つ間に、残りの準備を進める
   placesInit(fsOk);
-  placeFontInit(fsOk);
+  uiFontsBegin(fsOk);
+  labelLayout();
   if (fsOk) sftpServerBegin();
   weatherBegin();
   fetchBegin();
@@ -382,6 +386,10 @@ void loop() {
   netUpdate();
   sftpServerUpdate();
   handleSerial();
+  if (uiFontsUpdate(sftpBusy())) {  // 日本語フォントが置かれた
+    labelLayout();
+    redraw = true;
+  }
 
   // 地震情報は、どの画面でも取得する。取得中は、次のスキャンを始めない
   const bool scanning = rssiMode && !quakeOpen && WiFi.scanComplete() == WIFI_SCAN_RUNNING;

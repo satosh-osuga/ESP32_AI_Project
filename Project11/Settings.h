@@ -24,7 +24,6 @@ const uint32_t CLOCK_KEEP_S = 86400;                // スリープから復帰�
 
 // ========== 天気（Open-Meteo。APIキー不要） ==========
 // 内蔵の地点の表。FATFS に地点ファイルが無いときに、この内容でファイルを作る。
-// 漢字を変えたら、tools/make_fonts.ps1 の表も直してフォントを作り直す。
 // 以前の版が保存した地点は、この表の番号として読むので、並びを変えないこと
 struct Location {
   const char* name;
@@ -47,7 +46,9 @@ const int LOCATION_COUNT = sizeof(LOCATIONS) / sizeof(LOCATIONS[0]);
 const int DEFAULT_LOCATION = 3;                     // 地点の初期値（内蔵の表の番号、0 から）：横浜。選んだ地点が保存されていないか、表に無いときに使う
 const char* const LOCATIONS_FILE = "/locations.txt";      // 地点ファイル（FATFS）
 const int PLACE_MAX = 10;                                 // 地点の数の上限
-const char* const PLACE_FONT_FILE = "/NotoSansJP42.vlw";  // 地点名の日本語フォント（FATFS）
+const char* const FONT_FILE = "/NotoSansJP24.vlw";        // 画面のすべての文字に使う日本語フォント（FATFS）。Project9/data にある
+const unsigned long FONT_RETRY_MS = 5000;                 // 日本語フォントが無いときに、置かれていないかを調べる間隔
+const uint16_t COLOR_FONT_MESSAGE = 0xFFE0;               // 日本語フォントが無いときの案内（黄）
 const unsigned long WEATHER_INTERVAL_MS = 1800000;  // 天気を取得する間隔（30分）
 const unsigned long WEATHER_RETRY_MS = 60000;       // 取得に失敗したときの再試行までの時間
 const unsigned long WEATHER_EXPIRE_MS = 7200000;    // この時間更新できなかった天気は表示しない（2時間）

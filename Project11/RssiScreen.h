@@ -9,8 +9,7 @@
 #include <esp_wifi.h>
 #include "Display.h"
 #include "Settings.h"
-#include "VlwFont.h"
-#include "NotoSansMonoSCB20.h"
+#include "UiFonts.h"
 
 // ---------- スキャン結果 ----------
 static const int CHANNEL_COUNT = 14;
@@ -152,28 +151,26 @@ static void collectResults(int count) {
 
 // ---------- 画面 ----------
 // グラフの配置（焼き付き対策のずらし分 6 ドットを右と下に残す）
-static const int LABEL_RIGHT = 38;       // 目盛りの数字の右端（"100" は size 2 で幅 36）
+static const int LABEL_RIGHT = 39;       // 目盛りの数字の右端（"100" の幅は 39）
 static const int GRAPH_LEFT = 42;        // グラフ領域の左端
 static const int GRAPH_RIGHT = 530;      // グラフ領域の右端（この1つ左まで描く）
 static const int GRAPH_TOP = 8;          // RSSI_TOP の線
 static const int GRAPH_BOTTOM = 208;     // RSSI_BOTTOM の線
-static const int CH_LABEL_Y = 214;       // チャンネル番号と単位 "dBm"（size 2 で高さ 16）
-static const int DBM_LABEL_X = LABEL_RIGHT - 3 * 12 + 24;  // 単位 "dBm" の左端（目盛りの右揃えから 2文字分右。size 2 で幅 36）
+static const int CH_LABEL_BOTTOM = 232;  // チャンネル番号と単位 "dBm" の下端（この行まで描く）
+static const int DBM_LABEL_X = 42;       // 単位 "dBm" の左端（"100" の右下）
 static const int RSSI_LABEL_PAD_X = 4;   // 右上の "RSSI" ラベルの、文字の左右の余白
 static const int RSSI_LABEL_PAD_Y = 2;   // 同じく上下の余白
 static const char RSSI_LABEL_TEXT[] = "RSSI";
-
-// 右上の "RSSI" ラベルのフォント（Noto Sans Mono SemiCondensed Bold 20px）
-static const VlwFont labelFont(NotoSansMonoSCB20);
 
 // "RSSI" ラベルの位置と大きさ（文字の実際の範囲から labelLayout() で求める）
 static int rssiLabelX, rssiLabelY, rssiLabelW, rssiLabelH;  // 背景の矩形（ずらし前）
 static int rssiTextX, rssiTextY;                            // 文字を描く位置（ずらし前）
 
-// "RSSI" ラベルの背景の大きさを文字に合わせて決め、画面右上（ずらし分 6 ドットを右に残す）に置く
+// "RSSI" ラベルの背景の大きさを文字に合わせて決め、画面右上（ずらし分 6 ドットを右に残す）に置く。フォントを読み込んだ後に呼ぶ
 static void labelLayout() {
+  if (!fontReady()) return;
   int left = 0, top = 0, right = 0, bottom = 0;
-  labelFont.inkBounds(RSSI_LABEL_TEXT, RSSI_LABEL_SPACING, left, top, right, bottom);
+  rssiFont.inkBounds(RSSI_LABEL_TEXT, RSSI_LABEL_SPACING, left, top, right, bottom);
   rssiLabelW = right - left + RSSI_LABEL_PAD_X * 2;
   rssiLabelH = bottom - top + RSSI_LABEL_PAD_Y * 2;
   rssiLabelX = SCREEN_WIDTH - 6 - rssiLabelW;
@@ -238,36 +235,37 @@ static void drawRssiScreen() {
 
   // 横グリッド線と目盛り（マイナスを取って表示。-40 → "40"）
   char text[8];
-  canvas->setTextSize(2);
-  canvas->setTextColor(COLOR_AXIS_LABEL);
   for (int rssi = RSSI_TOP; rssi >= RSSI_BOTTOM; rssi -= RSSI_GRID_STEP) {
     const int lineY = rssiToY(rssi) + y;
     for (int dx = GRAPH_LEFT; dx < GRAPH_RIGHT; dx += GRID_DASH_ON + GRID_DASH_OFF) {
       canvas->drawFastHLine(dx + x, lineY, min(GRID_DASH_ON, GRAPH_RIGHT - dx), COLOR_GRID);
     }
     snprintf(text, sizeof(text), "%d", -rssi);
-    canvas->setCursor(LABEL_RIGHT - (int)strlen(text) * 12 + x, lineY - 7);
-    canvas->print(text);
+    rssiFont.draw(canvas, text, LABEL_RIGHT - rssiFont.width(text) + x, topForBottom(rssiFont, "0", lineY + 9), COLOR_AXIS_LABEL);
   }
 
   // 単位（チャンネル番号の行の左端。1ch の番号とは重ならない）
-  canvas->setCursor(DBM_LABEL_X + x, CH_LABEL_Y + y);
-  canvas->print("dBm");
+  const int labelY = topForBottom(channelFont, "0", CH_LABEL_BOTTOM) + y;
+  channelFont.draw(canvas, "dBm", DBM_LABEL_X + x, labelY, COLOR_AXIS_LABEL);
 
   // チャンネル番号
   for (int ch = 1; ch <= CHANNEL_COUNT; ch++) {
     snprintf(text, sizeof(text), "%d", ch);
-    drawCentered(text, (int)lroundf(channelToX(ch)) + x, CH_LABEL_Y + y, 2,
-                 ch == CHANNEL_COUNT ? COLOR_CH14_LABEL : COLOR_AXIS_LABEL);
+    channelFont.draw(canvas, text, (int)lroundf(channelToX(ch)) - channelFont.width(text) / 2 + x, labelY,
+                     ch == CHANNEL_COUNT ? COLOR_CH14_LABEL : COLOR_AXIS_LABEL);
   }
 
   // AP ごとの台形（弱い順に描き、強い AP を上に重ねる）
   for (int i = 0; i < traceCount; i++) drawTrace(traces[i]);
 
   // 右上の "RSSI" ラベル（グリッド線や台形の上に出すため最後に描く）
-  canvas->fillRect(rssiLabelX + x, rssiLabelY + y, rssiLabelW, rssiLabelH, COLOR_RSSI_LABEL_BG);
-  labelFont.drawOn(canvas, RSSI_LABEL_TEXT, rssiTextX + x, rssiTextY + y, COLOR_RSSI_LABEL_TEXT, COLOR_RSSI_LABEL_BG,
-                   RSSI_LABEL_SPACING);
+  if (fontReady()) {
+    canvas->fillRect(rssiLabelX + x, rssiLabelY + y, rssiLabelW, rssiLabelH, COLOR_RSSI_LABEL_BG);
+    rssiFont.drawOn(canvas, RSSI_LABEL_TEXT, rssiTextX + x, rssiTextY + y, COLOR_RSSI_LABEL_TEXT, COLOR_RSSI_LABEL_BG,
+                    RSSI_LABEL_SPACING);
+  } else {
+    drawFontMessage(GRAPH_LEFT, GRAPH_TOP + 6);
+  }
 
   canvas->flush();
 }

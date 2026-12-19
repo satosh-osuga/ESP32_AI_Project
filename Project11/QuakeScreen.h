@@ -4,24 +4,15 @@
 #define QUAKE_SCREEN_H
 
 // 地震情報の画面。左に最大震度、右に震源地・マグニチュード・深さ・発生時刻、下に津波の有無を出す。
-// 震源地の漢字は、FATFS の日本語フォント（FileFont.h）から、その名前の文字だけを読み込む。ほかの文字は内蔵フォント。
+// 震源地の文字は、表示するときに、FATFS の日本語フォント（FileFont.h）からその名前の文字だけを読み込む。
 
 #include <new>
 #include "Display.h"
 #include "FileFont.h"
 #include "Quake.h"
 #include "Settings.h"
+#include "UiFonts.h"
 #include "VlwFont.h"
-#include "WeatherScreen.h"
-#include "FontQuake128.h"
-#include "FontQuake32.h"
-#include "FontQuake60.h"
-#include "FontQuake72.h"
-
-static const VlwFont scaleFont(FontQuake128);       // 震度の数字
-static const VlwFont scaleSuffixFont(FontQuake72);  // 弱・強
-static const VlwFont magnitudeFont(FontQuake60);
-static const VlwFont quakeTextFont(FontQuake32);    // 見出しと文
 
 // 配置（ずらす前の座標。ずらし分 6 ドットを右と下に残し、530x234 に収める）
 static const int SCALE_W = 184;           // 左の、最大震度の枠の大きさ
@@ -41,6 +32,7 @@ static const int TSUNAMI_W = 530;
 static const int TSUNAMI_H = 50;
 
 static const int NAME_WIDTH_MAX = INFO_RIGHT - INFO_X + 1;
+static const int NAME_EM = 42;            // 震源地の文字の大きさ。収まらなければ、小さくする
 
 // ---------- 震源地のフォント ----------
 static String quakeName;                        // 読み込んだ（読み込もうとした）震源地
@@ -59,7 +51,7 @@ static void freeQuakeName() {
 // data のフォントを使う。メモリが足りなければ、data を解放して false
 static bool setQuakeNameFont(uint8_t* data, int em) {
   freeQuakeName();
-  if (data) quakeNameFont = new (std::nothrow) VlwFont(data);
+  if (data) quakeNameFont = new (std::nothrow) VlwFont(data, em * 2 / 7);
   if (!quakeNameFont) {
     heap_caps_free(data);
     Serial.println("Quake: not enough memory for the font");
@@ -78,27 +70,26 @@ static bool loadQuakeName(const char* name) {
   freeQuakeName();
   quakeName = name;
   quakeNameMs = millis();
-  if (quakeName.length() == 0 || !FFat.exists(PLACE_FONT_FILE)) return false;
+  if (quakeName.length() == 0 || !FFat.exists(FONT_FILE)) return false;
 
   int count = 0, em = 0;
   const char* error = nullptr;
-  uint8_t* data = loadFileGlyphs(PLACE_FONT_FILE, codes, addCodes(quakeName, codes, 0, CODES_MAX), glyphs, count, em, error);
+  uint8_t* data = loadFileGlyphs(FONT_FILE, codes, addCodes(quakeName, codes, 0, CODES_MAX), glyphs, count, em, error);
   if (!data) {
-    Serial.printf("Font %s: %s\n", PLACE_FONT_FILE, error);
+    Serial.printf("Font %s: %s\n", FONT_FILE, error);
     return false;
   }
-  const VlwFont full(data);
+  const VlwFont full(data, em * 2 / 7);
   if (!full.covers(quakeName)) {
     Serial.println("Quake: characters not in the font");
     heap_caps_free(data);
     return false;
   }
-  const int width = full.width(quakeName);
-  if (width <= NAME_WIDTH_MAX) return setQuakeNameFont(data, em);
 
-  // 縮小した文字の幅は四捨五入されるので、収まるまで1つずつ小さくする
-  for (int newEm = em * NAME_WIDTH_MAX / width; newEm > 0; newEm--) {
-    if (!setQuakeNameFont(newShrunkVlw(data, glyphs, count, em, newEm), newEm)) break;
+  // 伸縮した文字の幅は四捨五入されるので、収まるまで1つずつ小さくする
+  const int width = full.width(quakeName);
+  for (int newEm = min(NAME_EM, em * NAME_WIDTH_MAX / width + 1); newEm > 0; newEm--) {
+    if (!setQuakeNameFont(newScaledVlw(data, glyphs, count, em, newEm), newEm)) break;
     if (quakeNameFont->width(quakeName) <= NAME_WIDTH_MAX) break;
     freeQuakeName();
   }
@@ -173,9 +164,43 @@ static void drawScalePanel(int scale) {
   if (suffixW) drawQuakeText(scaleSuffixFont, suffix, x + numberW + SCALE_GAP, SCALE_BOTTOM_Y, color, background, "強");
 }
 
+// フォントが使えないときの画面。標準の文字で、英数字だけを出す
+static void drawPlainQuakeScreen(const Quake& q) {
+  char text[48];
+  uint16_t background, color;
+  String number, suffix;
+  scaleColors(q.scale, background, color);
+  scaleText(q.scale, number, suffix);
+  if (suffix.length()) number += q.scale % 10 >= 5 ? "-" : "+";
+  canvas->fillRoundRect(shiftX, shiftY, SCALE_W, SCALE_H, 10, background);
+  drawPlainText("MAX SCALE", (SCALE_W - 9 * 18) / 2, 20, 3, color);
+  drawPlainText(number.c_str(), (SCALE_W - (int)number.length() * 60) / 2, 70, 10, color);
+
+  drawPlainText("EARTHQUAKE", INFO_X, 8, 3, COLOR_QUAKE_HEADING);
+  if (q.magnitude >= 0) snprintf(text, sizeof(text), "M%.1f", q.magnitude);
+  else strlcpy(text, "M--", sizeof(text));
+  drawPlainText(text, INFO_X, 44, 6, COLOR_QUAKE_MAGNITUDE);
+  if (q.depth >= 0) {
+    snprintf(text, sizeof(text), "Depth %dkm", q.depth);
+    drawPlainText(text, INFO_X, 104, 3, COLOR_QUAKE_TEXT);
+  }
+  const struct tm t = quakeLocalTime(q);
+  snprintf(text, sizeof(text), "%d/%d %02d:%02d", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min);
+  drawPlainText(text, INFO_X, 136, 3, COLOR_QUAKE_TEXT);
+  snprintf(text, sizeof(text), "Tsunami: %s", TSUNAMI_NAMES[q.tsunami]);
+  if (tsunamiAlert(q)) canvas->fillRect(INFO_X - 4 + shiftX, 164 + shiftY, 530 - INFO_X + 4, 28, COLOR_TSUNAMI_ALERT_BG);
+  drawPlainText(text, INFO_X, 170, 2, COLOR_QUAKE_TEXT);
+  drawFontMessage(INFO_X - 20, 198);
+  canvas->flush();
+}
+
 static void drawQuakeScreen(const Quake& q) {
   char text[48];
   canvas->fillScreen(RGB565_BLACK);
+  if (!fontReady()) {
+    drawPlainQuakeScreen(q);
+    return;
+  }
   drawScalePanel(q.scale);
 
   // 見出しと発表元

@@ -17,14 +17,6 @@ static Arduino_Canvas* canvas = nullptr;  // 全画面分をメモリに描い�
 
 static int shiftX = 0, shiftY = 0;  // 焼き付き対策で表示位置をずらす量（右と下に 0〜6 ドット）
 
-// 中央寄せで文字を描く（内蔵フォントは 1文字が 6x8 ドット × size）
-static void drawCentered(const char* text, int centerX, int y, int size, uint16_t color) {
-  canvas->setTextSize(size);
-  canvas->setTextColor(color);
-  canvas->setCursor(centerX - (int)strlen(text) * 6 * size / 2, y);
-  canvas->print(text);
-}
-
 static bool displayInit() {
   bus = new Arduino_ESP32QSPI(TFT_CS_PIN, TFT_SCK_PIN, TFT_D0_PIN, TFT_D1_PIN, TFT_D2_PIN, TFT_D3_PIN);
   panel = new Arduino_RM67162(bus, TFT_RST_PIN, DISPLAY_ROTATION);

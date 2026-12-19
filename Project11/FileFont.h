@@ -3,8 +3,8 @@
 #ifndef FILE_FONT_H
 #define FILE_FONT_H
 
-// FATFS の日本語フォント（tools/make_fonts.ps1 で作る VLW 形式のファイル。SFTP で置く）から、必要な文字だけを PSRAM に読み込む。
-// ファイルは約 5MB あるので、全体は読み込まず、文字の情報（1文字 28 バイト）だけを順に調べる。
+// FATFS の日本語フォント（VLW 形式のファイル。SFTP で置く）から、必要な文字だけを PSRAM に読み込み、大きさを変える。
+// ファイルは約 4MB あるので、全体は読み込まず、文字の情報（1文字 28 バイト）だけを順に調べる。
 // 読み込むたびにファイル全体の大きさを確かめるので、コピーの途中や壊れたファイルは使わない。
 
 #include <FFat.h>
@@ -13,16 +13,17 @@
 #include "VlwFont.h"
 
 // ファイルの文字の大きさの条件。em（漢字の幅）が範囲外なら、ファイルを使わない
-static const int FILE_EM_MIN = 30;
+static const int FILE_EM_MIN = 16;
 static const int FILE_EM_MAX = 44;
 static const int FILE_ASCENT_MAX = 44;        // ベースラインより上の画素数の上限。超える文字は、無いものとして扱う
 static const int FILE_DESCENT_MAX = 12;       // 同じく下
 static const int FILE_GLYPH_MAX = 128;        // 文字の幅・高さ・送り幅の上限。超えたら、ファイルが壊れているとみなす
 static const int FILE_COUNT_MAX = 30000;      // 文字数の上限
+static const size_t FONT_DATA_MAX = 512 * 1024;  // 1つのフォントが使うメモリの上限
 
 struct FileGlyph {
   int32_t code, height, width, advance, top, left;
-  uint32_t offset;  // 濃度データの、ファイルの中の位置
+  uint32_t offset;  // 濃度データの、ファイルか読み込んだデータの中の位置
 };
 
 static int32_t readBig32(const uint8_t* p) {
@@ -111,6 +112,7 @@ static const char* scanFontFile(File& f, const uint32_t* codes, int codeCount, F
 static uint8_t* newVlwData(const FileGlyph* glyphs, int count, int em) {
   size_t size = 24 + (size_t)count * 28;
   for (int i = 0; i < count; i++) size += glyphs[i].width * glyphs[i].height;
+  if (size > FONT_DATA_MAX) return nullptr;
   uint8_t* data = (uint8_t*)heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!data) return nullptr;
   writeBig32(data, count);
@@ -124,18 +126,19 @@ static uint8_t* newVlwData(const FileGlyph* glyphs, int count, int em) {
   return data;
 }
 
-// src を scale 倍に縮小したときの、文字の大きさと位置
-static FileGlyph shrunkGlyph(const FileGlyph& src, float scale) {
+// src を scale 倍にしたときの、文字の大きさと位置
+static FileGlyph scaledGlyph(const FileGlyph& src, float scale) {
   FileGlyph g = src;
   g.advance = lroundf(src.advance * scale);
   if (src.width == 0 || src.height == 0) {
     g.width = g.height = 0;
     return g;
   }
-  g.left = (int32_t)floorf(src.left * scale);
-  g.width = (int32_t)ceilf((src.left + src.width) * scale) - g.left;
-  g.top = (int32_t)ceilf(src.top * scale);
-  g.height = g.top - (int32_t)floorf((src.top - src.height) * scale);
+  const float pad = scale > 1 ? 0.5f : 0;  // 拡大では、補間で元の画素の半分だけ外側まで広がる
+  g.left = (int32_t)floorf((src.left - pad) * scale);
+  g.width = (int32_t)ceilf((src.left + src.width + pad) * scale) - g.left;
+  g.top = (int32_t)ceilf((src.top + pad) * scale);
+  g.height = g.top - (int32_t)floorf((src.top - src.height - pad) * scale);
   return g;
 }
 
@@ -160,25 +163,59 @@ static void shrinkBitmap(const FileGlyph& src, const uint8_t* in, const FileGlyp
   }
 }
 
-// 読み込んだデータ（src は各文字の情報、em は文字の大きさ）を、大きさ newEm に縮小したデータを作る。メモリが足りなければ nullptr
-static uint8_t* newShrunkVlw(const uint8_t* data, const FileGlyph* src, int count, int em, int newEm) {
-  const float scale = (float)newEm / em;
-  FileGlyph* shrunk = (FileGlyph*)malloc(count * sizeof(FileGlyph));
-  if (!shrunk) return nullptr;
-  for (int i = 0; i < count; i++) shrunk[i] = shrunkGlyph(src[i], scale);
-  uint8_t* out = newVlwData(shrunk, count, newEm);
-  size_t from = 24 + (size_t)count * 28, to = from;
-  for (int i = 0; i < count && out; i++) {
-    shrinkBitmap(src[i], data + from, shrunk[i], out + to, scale);
-    from += src[i].width * src[i].height;
-    to += shrunk[i].width * shrunk[i].height;
+// 拡大する。文字の原点とベースラインを基準に、元の濃度を双線形で補間し、ぼけないように、倍率に応じて輪郭の濃度の差を強める
+static void enlargeBitmap(const FileGlyph& src, const uint8_t* in, const FileGlyph& dst, uint8_t* out, float scale) {
+  const float step = 1.0f / scale;
+  const auto pixel = [&](int x, int y) { return x < 0 || y < 0 || x >= src.width || y >= src.height ? 0.0f : (float)in[y * src.width + x]; };
+  for (int y = 0; y < dst.height; y++) {
+    const float v = src.top - (dst.top - y - 0.5f) * step - 0.5f;
+    const int y0 = (int)floorf(v);
+    const float fy = v - y0;
+    for (int x = 0; x < dst.width; x++) {
+      const float u = (dst.left + x + 0.5f) * step - src.left - 0.5f;
+      const int x0 = (int)floorf(u);
+      const float fx = u - x0;
+      const float upper = pixel(x0, y0) * (1 - fx) + pixel(x0 + 1, y0) * fx;
+      const float lower = pixel(x0, y0 + 1) * (1 - fx) + pixel(x0 + 1, y0 + 1) * fx;
+      const float a = (upper * (1 - fy) + lower * fy) / 255;
+      const float sharp = min((a - 0.45f) * scale + 0.5f, a * 2);  // 倍率が 1 に近いときも、濃度 0 の所は 0 のままにする
+      out[y * dst.width + x] = (uint8_t)constrain((int)lroundf(sharp * 255), 0, 255);
+    }
   }
-  free(shrunk);
+}
+
+// 読み込んだ文字のうち、codes（昇順）にあるものを out に選ぶ。戻り値は、選んだ数
+static int chooseGlyphs(const FileGlyph* glyphs, int count, const uint32_t* codes, int codeCount, FileGlyph* out) {
+  int chosen = 0;
+  for (int i = 0, k = 0; i < count; i++) {
+    while (k < codeCount && codes[k] < (uint32_t)glyphs[i].code) k++;
+    if (k < codeCount && codes[k] == (uint32_t)glyphs[i].code) out[chosen++] = glyphs[i];
+  }
+  return chosen;
+}
+
+// 読み込んだデータ（src は使う文字の情報、em は文字の大きさ）から、大きさ newEm のデータを作る。メモリが足りなければ nullptr
+static uint8_t* newScaledVlw(const uint8_t* data, const FileGlyph* src, int count, int em, int newEm) {
+  const float scale = (float)newEm / em;
+  FileGlyph* scaled = (FileGlyph*)malloc(max(count, 1) * sizeof(FileGlyph));
+  if (!scaled) return nullptr;
+  for (int i = 0; i < count; i++) scaled[i] = newEm == em ? src[i] : scaledGlyph(src[i], scale);
+  uint8_t* out = newVlwData(scaled, count, newEm);
+  size_t to = 24 + (size_t)count * 28;
+  for (int i = 0; i < count && out; i++) {
+    const uint8_t* in = data + src[i].offset;
+    const size_t bytes = scaled[i].width * scaled[i].height;
+    if (newEm == em) memcpy(out + to, in, bytes);
+    else if (newEm > em) enlargeBitmap(src[i], in, scaled[i], out + to, scale);
+    else shrinkBitmap(src[i], in, scaled[i], out + to, scale);
+    to += bytes;
+  }
+  free(scaled);
   return out;
 }
 
 // ファイルから codes（昇順）の文字を読み込み、VLW 形式のデータを作る。見つかった文字の情報を glyphs（codeCount 個ぶん）と count に、
-// 文字の大きさを em に入れる。失敗したら nullptr を返し、理由を error に入れる。データは heap_caps_free で解放する
+// 濃度データの位置は、読み込んだデータの中の位置にして、文字の大きさを em に入れる。失敗したら nullptr を返し、理由を error に入れる。データは heap_caps_free で解放する
 static uint8_t* loadFileGlyphs(const char* path, const uint32_t* codes, int codeCount, FileGlyph* glyphs, int& count, int& em,
                                const char*& error) {
   File f = FFat.open(path, "r");
@@ -196,8 +233,10 @@ static uint8_t* loadFileGlyphs(const char* path, const uint32_t* codes, int code
   size_t at = 24 + (size_t)count * 28;
   for (int i = 0; i < count; i++) {
     const size_t bytes = glyphs[i].width * glyphs[i].height;
+    const uint32_t from = glyphs[i].offset;
+    glyphs[i].offset = at;
     if (bytes == 0) continue;
-    if (!f.seek(glyphs[i].offset) || f.read(data + at, bytes) != bytes) {
+    if (!f.seek(from) || f.read(data + at, bytes) != bytes) {
       error = "read failed";
       heap_caps_free(data);
       return nullptr;

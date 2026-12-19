@@ -34,10 +34,9 @@
 
 ## Noto フォント（ビットマップ変換したフォント配列）
 
-- 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）。`Project11/NotoSansMonoSCB20.h` は `Project7/NotoSansMonoSCB20.h` と同じもの
+- 場所: `Project7/NotoSansBold15.h`、`Project7/NotoSansBold36.h`、`Project7/NotoSansMonoSCB20.h`、`Project7/NotoSansMonoSCB27.h`（Noto Sans Mono SemiCondensed Bold から ASCII 文字を変換）
 - 起動画面のロゴ: `Project7/SplashLogo.h` の`TRIO` は BioRhyme Expanded ExtraBold（Copyright The BioRhyme Project Authors）、下の行は Noto Sans SemiBold（どちらも SIL Open Font License 1.1）で描いて画像にしたもの
-- 日本語の曲名用フォント: `Project9/data/NotoSansJP24.vlw`（Noto Sans JP Medium をビットマップに変換。SIL Open Font License 1.1、全文は `Project9/data/OFL.txt`）
-- 時計・天気の画面用フォント: `Project11/Font*.h`、`Project11/data/NotoSansJP42.vlw`（Noto Sans JP をビットマップに変換。SIL Open Font License 1.1、全文は `Project11/data/OFL.txt`。Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'）
+- 日本語フォント（Project9 の曲名、Project11 の画面の文字）: `Project9/data/NotoSansJP24.vlw`（Noto Sans JP Medium をビットマップに変換。SIL Open Font License 1.1、全文は `Project9/data/OFL.txt`。Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'）
 - ライセンス: SIL Open Font License 1.1（https://openfontlicense.org/）
 - 著作権: Noto フォントの各著作権者（Google ほか）。正確な表示は元のフォントファイルに従います。
 

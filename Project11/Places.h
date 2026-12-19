@@ -137,7 +137,7 @@ static void createPlacesFile() {
       "# ・10 地点まで。それより後の行は無視する\r\n"
       "# ・空行と、# で始まる行は無視する\r\n"
       "# ・文字コードは UTF-8 で保存する\r\n"
-      "# ・内蔵のフォントに無い漢字は、日本語フォント NotoSansJP42.vlw を同じ場所に置くと表示できる\r\n"
+      "# ・表示できる文字は、同じ場所に置いた日本語フォント NotoSansJP24.vlw にあるもの\r\n"
       "\r\n";
   for (const Location& l : LOCATIONS) {
     char coordinates[40];

@@ -7,15 +7,12 @@
 
 #include "Display.h"
 #include "Net.h"
-#include "PlaceFont.h"
 #include "Settings.h"
+#include "UiFonts.h"
 #include "VlwFont.h"
 #include "Weather.h"
 #include "WeatherIcons.h"
 #include "WeatherTest.h"
-#include "FontDate32.h"
-#include "FontPercent52.h"
-#include "FontText26.h"
 
 // 画面に出す内容。変わったときだけ描き直す
 struct WeatherView {
@@ -87,14 +84,11 @@ static String percentText(const WeatherView& v) {
 }
 
 // ---------- 描画 ----------
-static const VlwFont dateFont(FontDate32);
-static const VlwFont textFont(FontText26);
-static const VlwFont percentFont(FontPercent52);
-
 // 配置（ずらす前の座標。ずらし分 6 ドットを右と下に残し、530x234 に収める）
 static const int LEFT_X = 10;             // 地点名と日付の左端
-static const int PLACE_Y = 6;             // 地点名の上端（内蔵フォントのとき。ファイルのフォントは、ベースラインを揃える）
-static const int OFFLINE_X = 150;         // 「WiFi未接続」の左端（3文字の地点名の右）。下端は地点名に揃える
+static const int PLACE_BASELINE = 44;     // 地点名のベースライン
+static const int OFFLINE_X = 150;         // 「WiFi未接続」の左端（3文字の地点名の右）
+static const int OFFLINE_BOTTOM_Y = 47;   // 同じく下端。地点名の漢字の下端に揃える
 static const int OFFLINE_PLACE_W = 134;   // 地点名の幅がこれを超えるときは、「WiFi未接続」を日付の位置に、日付の代わりに出す
 static const int BOTTOM_Y = 225;          // 日付、「降水確率」、降水確率の数字の下端（この行まで描く）
 static const int RIGHT_CENTER_X = 402;    // 見出しとアイコンの中央
@@ -159,14 +153,6 @@ static void drawTime(int minutes, int x, int y) {
   canvas->fillRect(COLON_X + x, colonY + COLON_OFFSET, COLON_SIZE, COLON_SIZE, COLOR_TIME);
 }
 
-// 基準の文字 reference の、描かれる画素の下端の行を bottomY にするための、文字の上端の Y。
-// 基準を決めておき、表示する値によって上下に動かないようにする
-static int topForBottom(const VlwFont& font, const char* reference, int bottomY) {
-  int left = 0, top = 0, right = 0, bottom = 0;
-  font.inkBounds(reference, 0, left, top, right, bottom);
-  return bottomY - (bottom - 1);
-}
-
 // 「降水確率」と数字を描く
 static void drawPop(const String& percent, int x, int y) {
   int left = 0, top = 0, right = 0, bottom = 0;
@@ -184,15 +170,13 @@ static void drawWeatherScreen(const WeatherView& v) {
   canvas->fillScreen(RGB565_BLACK);
 
   // 左側：地点名、接続状態、時刻、日付
-  const PlaceLabel& label = placeLabels[v.location];
-  label.place->draw(canvas, label.text, LEFT_X + x, PLACE_Y + placeFont.baseline() - label.place->baseline() + y, COLOR_PLACE);
+  const char* label = placeLabels[v.location];
+  placeFont.draw(canvas, label, LEFT_X + x, PLACE_BASELINE - placeFont.baseline() + y, COLOR_PLACE);
   bool showDate = true;
   if (!v.connected) {
-    int left = 0, top = 0, right = 0, bottom = 0;
-    placeFont.inkBounds("名古屋", 0, left, top, right, bottom);  // どの地点でも同じ高さにする
-    const bool beside = label.place->width(label.text) <= OFFLINE_PLACE_W;
+    const bool beside = placeFont.width(label) <= OFFLINE_PLACE_W;
     textFont.draw(canvas, "WiFi未接続", (beside ? OFFLINE_X : LEFT_X) + x,
-                  topForBottom(textFont, "未接続", beside ? PLACE_Y + bottom - 1 : BOTTOM_Y) + y, COLOR_OFFLINE);
+                  topForBottom(textFont, "未接続", beside ? OFFLINE_BOTTOM_Y : BOTTOM_Y) + y, COLOR_OFFLINE);
     showDate = beside;
   }
   drawTime(v.minutes, x, y);
@@ -204,6 +188,7 @@ static void drawWeatherScreen(const WeatherView& v) {
   textFont.draw(canvas, heading, RIGHT_CENTER_X - textFont.width(heading) / 2 + x, HEADING_Y + y, COLOR_CAPTION);
   drawWeatherIcon(v.code, RIGHT_CENTER_X + x, ICON_CENTER_Y + y);
   drawPop(percentText(v), x, y);
+  drawFontMessage(LEFT_X, 6);
 
   canvas->flush();
 }
@@ -216,6 +201,7 @@ static const int LIST_CELL_W = 260;       // 選択枠の大きさ
 static const int LIST_CELL_H = 42;
 static const int LIST_PITCH_X = 266;      // 列の間隔
 static const int LIST_PITCH_Y = 47;       // 行の間隔
+static const int LIST_BASELINE = 32;      // 選択枠の上端から、文字のベースラインまで
 
 static void drawLocationList(int cursor) {
   canvas->fillScreen(RGB565_BLACK);
@@ -223,16 +209,18 @@ static void drawLocationList(int cursor) {
   const int rows = (placeCount + columns - 1) / columns;
   const int originX = (LIST_AREA_W - (columns - 1) * LIST_PITCH_X - LIST_CELL_W) / 2;
   const int originY = (LIST_AREA_H - (rows - 1) * LIST_PITCH_Y - LIST_CELL_H) / 2;
-  const int baseline = (LIST_CELL_H - listFont.height()) / 2 + listFont.baseline();  // 枠の上端からの高さ。どの地点でも揃える
   for (int i = 0; i < placeCount; i++) {
-    const PlaceLabel& label = placeLabels[i];
+    const char* label = placeLabels[i];
     const int left = originX + i / rows * LIST_PITCH_X + shiftX;
     const int top = originY + i % rows * LIST_PITCH_Y + shiftY;
     const bool selected = i == cursor;
     if (selected) canvas->fillRoundRect(left, top, LIST_CELL_W, LIST_CELL_H, 8, COLOR_LIST_SELECTED_BG);
-    label.list->drawOn(canvas, label.text, left + (LIST_CELL_W - label.list->width(label.text)) / 2,
-                       top + baseline - label.list->baseline(), selected ? COLOR_LIST_SELECTED_TEXT : COLOR_LIST_TEXT,
-                       selected ? COLOR_LIST_SELECTED_BG : RGB565_BLACK);
+    listFont.drawOn(canvas, label, left + (LIST_CELL_W - listFont.width(label)) / 2, top + LIST_BASELINE - listFont.baseline(),
+                    selected ? COLOR_LIST_SELECTED_TEXT : COLOR_LIST_TEXT, selected ? COLOR_LIST_SELECTED_BG : RGB565_BLACK);
+  }
+  if (!fontReady()) {  // 地点名を出せないので、案内だけにする
+    canvas->fillScreen(RGB565_BLACK);
+    drawFontMessage(LEFT_X, 6);
   }
   canvas->flush();
 }
