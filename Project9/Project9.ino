@@ -16,6 +16,7 @@
 #include "Buttons.h"
 #include "Sleep.h"
 #include "BootLog.h"
+#include "DiskTool.h"
 #include "IndexHtml.h"
 
 // ========== 監視 ==========
@@ -414,6 +415,27 @@ void handleSftp() {
   }
 }
 
+// ========== シリアルのコマンド ==========
+// 届いている文字だけを読み（待たない）、1行そろったら実行する。改行は CR、LF、CRLF のどれでもよい。
+//   df    FATFS の容量とファイルの一覧を出す
+void handleSerial() {
+  static char line[16];
+  static size_t length = 0;  // line より長い行は、改行まで読み捨てる
+  while (Serial.available() > 0) {
+    const char c = (char)Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (length < sizeof(line)) line[length] = c;
+      if (length <= sizeof(line)) length++;
+      continue;
+    }
+    String command = length <= sizeof(line) ? String(line, length) : String();
+    length = 0;
+    command.trim();
+    if (command == "df") printDiskUsage();
+    else if (command.length() > 0) Serial.println("Unknown command. Available: df");
+  }
+}
+
 // ========== メイン ==========
 // 初期化：FATFS・設定ファイル・index.html・SSH・WiFi
 void setup() {
@@ -485,6 +507,7 @@ void loop() {
   updateStatus();
   btPowerPoll();  // 受信係のESP32に、Bluetooth 入力モードかどうかを知らせる（モードなら起こす）
   transferPausePoll(displayDiag == 2);  // 転送のために止めた再生を、転送の後で再開する（バッテリー診断画面は、閉じてから）
+  handleSerial();
   if (fatalError) {
     delay(10);
     return;

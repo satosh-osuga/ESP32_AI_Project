@@ -63,6 +63,15 @@ static void sftpReset(int slot) {
   }
 }
 
+// 開いているファイルの、書き込んだ内容と大きさを確定する
+static void sftpFlushFiles() {
+  for (auto& set : sftpHandleSets) {
+    for (SftpHandle& h : set) {
+      if (h.used && !h.isDir) h.file.flush();
+    }
+  }
+}
+
 // ほかの接続がこのファイルを開いているか（同じファイルを2つの接続から書き換えると壊れるので、断る）
 static bool sftpUsedByOther(const String& path) {
   for (int s = 0; s < SFTP_MAX_SESSIONS; s++) {
