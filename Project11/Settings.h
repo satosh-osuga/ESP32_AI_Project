@@ -170,7 +170,8 @@ const int TFT_RST_PIN = 17;
 const uint8_t DISPLAY_ROTATION = 3;                 // 横向き。上下が逆なら 1
 const uint8_t BRIGHTNESS_NORMAL = 160;              // 通常の明るさ（0-255）
 const uint8_t BRIGHTNESS_DIM = 40;                  // 減光時の明るさ
-const unsigned long DIM_MS = 60000;                 // 操作が無い時間がこれを超えたら減光
+const unsigned long DIM_MS = 60000;                 // 操作が無い時間がこれを超えたら減光（初期値。設定ファイルの DimSec で変えられる）
+const char* const CLOCK_CONFIG_FILE = "/ClockConfig.txt";  // 画面の設定ファイル（FATFS）
 const unsigned long SHIFT_INTERVAL_MS = 60000;      // 焼き付き対策で表示位置をずらす間隔
 const unsigned long AUTO_SLEEP_MS = 600000;         // 電波強度画面で、操作も SFTP の転送も無い時間がこれを超えたらスリープ（0 で無効）
 

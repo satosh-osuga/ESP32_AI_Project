@@ -116,16 +116,16 @@ static const int POP_LEFT = 293;          // 「降水確率」の左端
 static const int POP_RIGHT_MAX = 529;     // 降水確率の数字の右端の限度。超える分だけ、全体を左へずらす
 static const int POP_GAP = 8;             // 「降水確率」と数字の間
 
-// 時刻の7セグメント（x 8〜320、y 66〜144）
+// 時刻の7セグメント（x 8〜320、y 62〜158）
 static const int DIGIT_X[] = { 8, 84, 183, 259 };  // 各桁の左端
-static const int DIGIT_Y = 66;            // 上端
+static const int DIGIT_Y = 62;            // 上端
 static const int DIGIT_W = 62;            // 1桁の幅
-static const int DIGIT_H = 79;            // 高さ（上下の半分を同じ長さにするため奇数）
-static const int SEGMENT_HALF = 5;        // セグメントの太さの半分（太さは 2 倍 + 1）
+static const int DIGIT_H = 97;            // 高さ（上下の半分を同じ長さにするため奇数）
+static const int SEGMENT_HALF = 6;        // セグメントの太さの半分（太さは 2 倍 + 1）
 static const int SEGMENT_GAP = 1;         // セグメントの端を、角の中心から離す量
-static const int COLON_X = 159;           // コロンの点の左端
-static const int COLON_SIZE = 11;         // コロンの点の大きさ
-static const int COLON_OFFSET = 17;       // コロンの点の中心の、時刻の中央からの距離
+static const int COLON_X = 158;           // コロンの点の左端
+static const int COLON_SIZE = 13;         // コロンの点の大きさ
+static const int COLON_OFFSET = 21;       // コロンの点の中心の、時刻の中央からの距離
 
 // 横のセグメント。(x0, y) から (x1, y) まで、両端を斜めに切った六角形
 static void segmentH(int x0, int x1, int y, uint16_t color) {

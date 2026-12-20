@@ -13,6 +13,7 @@
 //   TransferBar.h    SFTP で転送している間の、進捗のバー
 //   SftpServer.h     SFTP サーバーの受け付けと ipconfig.txt（Sftp.h、SshServer.h、Activity.h を使う）
 //   DiskTool.h       FATFS の点検とフォーマット（シリアルの df と format yes）
+//   ClockConfig.h    画面の設定（ClockConfig.txt。減光するまでの時間）
 //   Places.h         地点の表（locations.txt）
 //   FileFont.h       日本語フォントのファイルから、必要な文字だけを読み込み、大きさを変える
 //   UiFonts.h        画面の文字のフォント（日本語フォントのファイルから、大きさごとに作る）
@@ -40,6 +41,7 @@
 #include "Net.h"
 #include "SftpServer.h"
 #include "DiskTool.h"
+#include "ClockConfig.h"
 #include "Places.h"
 #include "UiFonts.h"
 #include "Weather.h"
@@ -368,6 +370,7 @@ void setup() {
   if (fsOk) loadIpConfig();
   else Serial.println("FATFS mount failed. SFTP is disabled");
   netBegin();  // 接続を待つ間に、残りの準備を進める
+  clockConfigInit(fsOk);
   placesInit(fsOk);
   uiFontsBegin(fsOk);
   labelLayout();
@@ -421,7 +424,7 @@ void loop() {
     redraw = true;
   }
 
-  if (!dimmed && millis() - operationMs >= DIM_MS) {
+  if (!dimmed && dimMs > 0 && millis() - operationMs >= dimMs) {
     dimmed = true;
     panel->setBrightness(BRIGHTNESS_DIM);
   }
