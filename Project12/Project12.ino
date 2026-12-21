@@ -6,9 +6,11 @@
 //   LM92CIM  A0/A1 -> GND（I2Cアドレス 0x48）
 //   LM92CIM  VCC -> 3.3V、GND -> GND
 //   LM92CIM  INT      -> GPIO12（オープンドレイン、アクティブ Low。内蔵プルアップ使用）
+//                        レジスタを読むたびに解除されるため参考表示のみ（LED 判定には使わない）
 //   LM92CIM  T_CRIT_A -> GPIO13（オープンドレイン、アクティブ Low。内蔵プルアップ使用）
+//   データシート推奨は INT / T_CRIT_A に外付け 10kΩ プルアップ。GPIO13 は外付け可、GPIO12 は禁止
 //   GPIO16 -> 抵抗 -> LED(状態) -> GND（測定成功ごとに 50ms 点灯）
-//   GPIO17 -> 抵抗 -> LED(警報) -> GND（INT で点灯、T_CRIT_A で速い点滅、読み取りエラーで点滅）
+//   GPIO17 -> 抵抗 -> LED(警報) -> GND（HIGH/LOW フラグで点灯、CRIT で速い点滅、読み取りエラーで点滅）
 //   LED は 2 つとも PWM で減光（明るさは LED_BRIGHTNESS）
 //
 // 注意: GPIO12 は起動時のストラップピン（フラッシュ電圧の選択）。
@@ -40,12 +42,17 @@ const uint8_t  REG_T_HIGH     = 0x05;   // T_HIGH
 const uint8_t  REG_MANUF_ID   = 0x07;   // Manufacturer ID レジスタ
 const uint16_t LM92_MANUF_ID  = 0x8001;
 const uint8_t  CONFIG_INT_MODE_BIT = 0x02;  // bit1: 0=コンパレータ、1=イベント
+// 温度レジスタ下位3ビットの状態フラグ（読んでも消えない。ヒステリシスも LM92 が処理済み）
+const uint16_t TEMP_FLAG_CRIT = 0x04;   // bit2
+const uint16_t TEMP_FLAG_HIGH = 0x02;   // bit1
+const uint16_t TEMP_FLAG_LOW  = 0x01;   // bit0
 
 // 動作設定
-const unsigned long MEASURE_INTERVAL_MS = 1000;  // 測定周期
+// 測定周期。LM92 の変換時間は最大 1 秒で、レジスタを読むと変換が再スタートするため 1 秒より長くする
+const unsigned long MEASURE_INTERVAL_MS = 3000;
 const unsigned long STATUS_ON_MS        = 50;    // 状態LEDの点灯時間
 const unsigned long ERROR_BLINK_MS      = 250;   // エラー時の点滅間隔
-const unsigned long CRIT_BLINK_MS       = 100;   // T_CRIT_A 時の点滅間隔
+const unsigned long CRIT_BLINK_MS       = 100;   // CRIT 時の点滅間隔
 const int   ERROR_COUNT_LIMIT = 3;               // 連続失敗でエラー表示
 const float TEMP_ALARM_C      = 30.0f;           // 警報温度（T_HIGH）
 const float TEMP_LOW_C        = 10.0f;           // 低温警報（T_LOW）
@@ -57,8 +64,12 @@ unsigned long lastMeasureMs  = 0;
 unsigned long statusOnMs     = 0;
 bool          statusLedOn    = false;
 int           errorCount     = 0;
-bool          intActive      = false;
-bool          critActive     = false;
+bool          intActive      = false;   // INT ピン（参考表示のみ）
+bool          critActive     = false;   // T_CRIT_A ピン
+bool          statusHigh     = false;   // 温度レジスタの HIGH フラグ
+bool          statusLow      = false;   // 温度レジスタの LOW フラグ
+bool          statusCrit     = false;   // 温度レジスタの CRIT フラグ
+bool          statusKnown    = false;   // フラグを 1 回でも読めたか
 
 // 警報LEDの動作
 enum AlarmMode { ALARM_OFF, ALARM_ON, ALARM_CRIT_BLINK, ALARM_ERROR_BLINK };
@@ -122,12 +133,28 @@ bool writeReg8(uint8_t reg, uint8_t value) {
   return Wire.endTransmission() == 0;
 }
 
-// 温度を読む（℃）。失敗なら false
-bool readTemperature(float &tempC) {
+// 温度（℃）と状態フラグ（下位3ビット）を読む。失敗なら false
+bool readTemperature(float &tempC, uint8_t &flags) {
   uint16_t v;
   if (!readReg16(REG_TEMP, v)) return false;
   tempC = regToTemp(v);
+  flags = (uint8_t)(v & 0x07);
   return true;
+}
+
+// 状態フラグを更新し、変化したらシリアルに出す（最初の 1 回は初期状態として必ず出す）
+void updateStatusFlags(uint8_t flags) {
+  bool h = (flags & TEMP_FLAG_HIGH) != 0;
+  bool l = (flags & TEMP_FLAG_LOW)  != 0;
+  bool c = (flags & TEMP_FLAG_CRIT) != 0;
+  bool force = !statusKnown;
+  if (force || h != statusHigh) Serial.printf("HIGH: %s\n", h ? "ON" : "OFF");
+  if (force || l != statusLow)  Serial.printf("LOW: %s\n",  l ? "ON" : "OFF");
+  if (force || c != statusCrit) Serial.printf("CRIT: %s\n", c ? "ON" : "OFF");
+  statusHigh  = h;
+  statusLow   = l;
+  statusCrit  = c;
+  statusKnown = true;
 }
 
 // しきい値を書く（失敗はシリアルに出して続行）
@@ -167,14 +194,11 @@ void setupLimits() {
                 readLimit(REG_T_CRIT), readLimit(REG_T_HYST));
 }
 
-// INT / T_CRIT_A を読み、変化したらシリアルに出す
+// INT / T_CRIT_A を読む。T_CRIT_A は変化したらシリアルに出す
+// INT は読むたびに解除されて毎回変化するため、ログは出さない
 void updateLm92Pins(bool force) {
-  bool i = (digitalRead(PIN_INT) == LOW);
+  intActive = (digitalRead(PIN_INT) == LOW);
   bool c = (digitalRead(PIN_T_CRIT_A) == LOW);
-  if (force || i != intActive) {
-    intActive = i;
-    Serial.printf("INT: %s\n", i ? "ON" : "OFF");
-  }
   if (force || c != critActive) {
     critActive = c;
     Serial.printf("T_CRIT_A: %s\n", c ? "ON" : "OFF");
@@ -182,13 +206,13 @@ void updateLm92Pins(bool force) {
 }
 
 // 警報LED（GPIO17）の制御。状態から毎ループ決める
-// 優先順位: 読み取りエラー > T_CRIT_A > INT > 消灯
+// 優先順位: 読み取りエラー > CRIT（T_CRIT_A ピンか CRIT フラグ）> HIGH/LOW フラグ > 消灯
 void updateAlarmLed(unsigned long now) {
   AlarmMode mode;
-  if (errorCount >= ERROR_COUNT_LIMIT) mode = ALARM_ERROR_BLINK;
-  else if (critActive)                 mode = ALARM_CRIT_BLINK;
-  else if (intActive)                  mode = ALARM_ON;
-  else                                 mode = ALARM_OFF;
+  if (errorCount >= ERROR_COUNT_LIMIT)  mode = ALARM_ERROR_BLINK;
+  else if (critActive || statusCrit)    mode = ALARM_CRIT_BLINK;
+  else if (statusHigh || statusLow)     mode = ALARM_ON;
+  else                                  mode = ALARM_OFF;
 
   if (mode != alarmMode) {
     // 動作が変わったら点滅を点灯から始める
@@ -249,13 +273,19 @@ void loop() {
   // INT / T_CRIT_A のポーリング
   updateLm92Pins(false);
 
-  // 1秒ごとに測定
+  // MEASURE_INTERVAL_MS ごとに測定
   if (now - lastMeasureMs >= MEASURE_INTERVAL_MS) {
     lastMeasureMs = now;
+    // INT は読み取りで解除されるので、読む直前のピン状態を参考として表示する
+    bool intBefore = (digitalRead(PIN_INT) == LOW);
     float t;
-    if (readTemperature(t)) {
+    uint8_t flags;
+    if (readTemperature(t, flags)) {
       errorCount = 0;
-      Serial.printf("Temp: %.2f C  INT=%d CRIT=%d\n", t, intActive ? 1 : 0, critActive ? 1 : 0);
+      updateStatusFlags(flags);
+      Serial.printf("Temp: %.2f C  HIGH=%d LOW=%d CRIT=%d  INT=%d T_CRIT_A=%d\n", t,
+                    statusHigh ? 1 : 0, statusLow ? 1 : 0, statusCrit ? 1 : 0,
+                    intBefore ? 1 : 0, critActive ? 1 : 0);
 
       // 状態LEDを 50ms 点灯
       setLed(LED_STATUS, true);
