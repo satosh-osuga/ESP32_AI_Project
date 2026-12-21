@@ -5,16 +5,13 @@
 //   LM92CIM  SCL  -> GPIO22（プルアップ抵抗 3.3V）
 //   LM92CIM  A0/A1 -> GND（I2Cアドレス 0x48）
 //   LM92CIM  VCC -> 3.3V、GND -> GND
-//   LM92CIM  INT      -> GPIO12（オープンドレイン、アクティブ Low。内蔵プルアップ使用）
+//   LM92CIM  INT      -> GPIO27（オープンドレイン、アクティブ Low。内蔵プルアップ使用）
 //                        レジスタを読むたびに解除されるため参考表示のみ（LED 判定には使わない）
 //   LM92CIM  T_CRIT_A -> GPIO13（オープンドレイン、アクティブ Low。内蔵プルアップ使用）
-//   データシート推奨は INT / T_CRIT_A に外付け 10kΩ プルアップ。GPIO13 は外付け可、GPIO12 は禁止
+//   データシート推奨は INT / T_CRIT_A に外付け 10kΩ プルアップ（無くても内蔵プルアップで動作）
 //   GPIO16 -> 抵抗 -> LED(状態) -> GND（測定成功ごとに 50ms 点灯）
 //   GPIO17 -> 抵抗 -> LED(警報) -> GND（HIGH/LOW フラグで点灯、CRIT で速い点滅、読み取りエラーで点滅）
 //   LED は 2 つとも PWM で減光（明るさは LED_BRIGHTNESS）
-//
-// 注意: GPIO12 は起動時のストラップピン（フラッシュ電圧の選択）。
-//       起動時に High だとフラッシュ電圧が 1.8V になり起動しないため、外付けプルアップ禁止。
 //
 // シリアル（115200）のコマンド（1 行ずつ、大文字小文字は区別しない）
 //   HIGH <℃> / LOW <℃> / CRIT <℃> : しきい値を変更（NVS に保存し、次回起動時も使う）
@@ -32,7 +29,7 @@
 // ピン
 const int PIN_SDA      = 21;
 const int PIN_SCL      = 22;
-const int PIN_INT      = 12;   // LM92 INT（アクティブ Low）
+const int PIN_INT      = 27;   // LM92 INT（アクティブ Low）
 const int PIN_T_CRIT_A = 13;   // LM92 T_CRIT_A（アクティブ Low）
 const int LED_STATUS   = 16;
 const int LED_ALARM    = 17;
