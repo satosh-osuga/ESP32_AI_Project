@@ -7,6 +7,7 @@
 //   LM92CIM  VCC -> 3.3V、GND -> GND
 //   GPIO16 -> 抵抗 -> LED(状態) -> GND（測定成功ごとに 50ms 点灯）
 //   GPIO17 -> 抵抗 -> LED(警報) -> GND（高温で点灯、読み取りエラーで点滅）
+//   LED は 2 つとも PWM で減光（明るさは LED_BRIGHTNESS）
 
 #include <Wire.h>
 
@@ -15,6 +16,11 @@ const int PIN_SDA    = 21;
 const int PIN_SCL    = 22;
 const int LED_STATUS = 16;
 const int LED_ALARM  = 17;
+
+// LED の明るさ（PWM）
+const uint8_t  LED_BRIGHTNESS = 20;     // 0〜255、2 つの LED 共通
+const uint32_t LED_PWM_FREQ   = 5000;   // Hz
+const uint8_t  LED_PWM_BITS   = 8;      // 分解能
 
 // LM92
 const uint8_t  LM92_ADDR      = 0x48;   // A0/A1=GND
@@ -38,6 +44,11 @@ unsigned long lastBlinkMs    = 0;
 bool          blinkState     = false;
 int           errorCount     = 0;
 bool          alarmOn        = false;
+
+// LED の点灯/消灯（PWM で減光）
+void setLed(int pin, bool on) {
+  ledcWrite(pin, on ? LED_BRIGHTNESS : 0);
+}
 
 // レジスタから 2 バイト読む（MSB 先）。失敗なら false
 bool readReg16(uint8_t reg, uint16_t &value) {
@@ -64,10 +75,10 @@ void setup() {
   Serial.begin(115200);
   delay(100);
 
-  pinMode(LED_STATUS, OUTPUT);
-  pinMode(LED_ALARM, OUTPUT);
-  digitalWrite(LED_STATUS, LOW);
-  digitalWrite(LED_ALARM, LOW);
+  ledcAttach(LED_STATUS, LED_PWM_FREQ, LED_PWM_BITS);
+  ledcAttach(LED_ALARM, LED_PWM_FREQ, LED_PWM_BITS);
+  setLed(LED_STATUS, false);
+  setLed(LED_ALARM, false);
 
   Wire.begin(PIN_SDA, PIN_SCL, 100000);
 
@@ -106,7 +117,7 @@ void loop() {
       Serial.printf("Temp: %.2f C\n", t);
 
       // 状態LEDを 50ms 点灯
-      digitalWrite(LED_STATUS, HIGH);
+      setLed(LED_STATUS, true);
       statusLedOn = true;
       statusOnMs = now;
 
@@ -116,7 +127,7 @@ void loop() {
       } else if (alarmOn && t < TEMP_ALARM_C - TEMP_HYST_C) {
         alarmOn = false;
       }
-      digitalWrite(LED_ALARM, alarmOn ? HIGH : LOW);
+      setLed(LED_ALARM, alarmOn);
     } else {
       if (errorCount < ERROR_COUNT_LIMIT) errorCount++;
       Serial.printf("LM92 読み取り失敗 (%d回連続)\n", errorCount);
@@ -125,7 +136,7 @@ void loop() {
 
   // 状態LEDの消灯
   if (statusLedOn && now - statusOnMs >= STATUS_ON_MS) {
-    digitalWrite(LED_STATUS, LOW);
+    setLed(LED_STATUS, false);
     statusLedOn = false;
   }
 
@@ -134,7 +145,7 @@ void loop() {
     if (now - lastBlinkMs >= ERROR_BLINK_MS) {
       lastBlinkMs = now;
       blinkState = !blinkState;
-      digitalWrite(LED_ALARM, blinkState ? HIGH : LOW);
+      setLed(LED_ALARM, blinkState);
     }
   }
 }
