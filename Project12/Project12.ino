@@ -15,8 +15,19 @@
 //
 // 注意: GPIO12 は起動時のストラップピン（フラッシュ電圧の選択）。
 //       起動時に High だとフラッシュ電圧が 1.8V になり起動しないため、外付けプルアップ禁止。
+//
+// シリアル（115200）のコマンド（1 行ずつ、大文字小文字は区別しない）
+//   HIGH <℃> / LOW <℃> / CRIT <℃> : しきい値を変更（NVS に保存し、次回起動時も使う）
+//   SHOW : 現在の値を表示（LM92 から読み戻し）
+//   HELP または ? : コマンド一覧
 
 #include <Wire.h>
+#include <Preferences.h>
+#include <math.h>
+#include <string.h>
+#include <strings.h>
+#include <stdlib.h>
+#include <ctype.h>
 
 // ピン
 const int PIN_SDA      = 21;
@@ -54,10 +65,28 @@ const unsigned long STATUS_ON_MS        = 50;    // 状態LEDの点灯時間
 const unsigned long ERROR_BLINK_MS      = 250;   // エラー時の点滅間隔
 const unsigned long CRIT_BLINK_MS       = 100;   // CRIT 時の点滅間隔
 const int   ERROR_COUNT_LIMIT = 3;               // 連続失敗でエラー表示
-const float TEMP_ALARM_C      = 30.0f;           // 警報温度（T_HIGH）
-const float TEMP_LOW_C        = 10.0f;           // 低温警報（T_LOW）
-const float TEMP_CRIT_C       = 40.0f;           // 危険温度（T_CRIT）
-const float TEMP_HYST_C       = 0.5f;            // ヒステリシス（T_HYST）
+// しきい値の初期値（NVS に保存値が無いときに使う）
+const float TEMP_HIGH_DEFAULT = 30.0f;           // 警報温度（T_HIGH）の初期値
+const float TEMP_LOW_DEFAULT  = 10.0f;           // 低温警報（T_LOW）の初期値
+const float TEMP_CRIT_DEFAULT = 40.0f;           // 危険温度（T_CRIT）の初期値
+const float TEMP_HYST_C       = 0.5f;            // ヒステリシス（T_HYST）。コマンドでは変えない
+const float LIMIT_MIN_C       = -55.0f;          // 設定できる範囲
+const float LIMIT_MAX_C       = 150.0f;
+const float TEMP_STEP_C       = 0.0625f;         // LM92 の分解能
+
+// シリアルコマンド
+const size_t CMD_BUF_SIZE = 32;
+const char  *PREF_NAMESPACE = "lm92";
+
+// しきい値（起動時に NVS から読み込む）
+float limitHigh = TEMP_HIGH_DEFAULT;
+float limitLow  = TEMP_LOW_DEFAULT;
+float limitCrit = TEMP_CRIT_DEFAULT;
+
+Preferences prefs;
+char   cmdBuf[CMD_BUF_SIZE];
+size_t cmdLen      = 0;
+bool   cmdOverflow = false;   // 1 行が長すぎて捨てている途中
 
 // 状態
 unsigned long lastMeasureMs  = 0;
@@ -184,14 +213,173 @@ void setupLimits() {
   }
 
   writeLimit(REG_T_HYST, "T_HYST", TEMP_HYST_C);
-  writeLimit(REG_T_CRIT, "T_CRIT", TEMP_CRIT_C);
-  writeLimit(REG_T_LOW,  "T_LOW",  TEMP_LOW_C);
-  writeLimit(REG_T_HIGH, "T_HIGH", TEMP_ALARM_C);
+  writeLimit(REG_T_CRIT, "T_CRIT", limitCrit);
+  writeLimit(REG_T_LOW,  "T_LOW",  limitLow);
+  writeLimit(REG_T_HIGH, "T_HIGH", limitHigh);
 
-  // 読み戻して表示（読めないものは nan と出る）
+  printLimits();
+}
+
+// しきい値を LM92 から読み戻して表示（読めないものは nan と出る）
+void printLimits() {
   Serial.printf("T_HIGH=%.2f T_LOW=%.2f T_CRIT=%.2f T_HYST=%.2f\n",
                 readLimit(REG_T_HIGH), readLimit(REG_T_LOW),
                 readLimit(REG_T_CRIT), readLimit(REG_T_HYST));
+}
+
+// 0.0625℃ 単位に丸める
+float roundToStep(float tempC) {
+  return roundf(tempC / TEMP_STEP_C) * TEMP_STEP_C;
+}
+
+// しきい値の組み合わせを確認。問題なければ nullptr、あればエラー文
+const char *checkLimits(float high, float low, float crit) {
+  if (high < LIMIT_MIN_C || high > LIMIT_MAX_C ||
+      low  < LIMIT_MIN_C || low  > LIMIT_MAX_C ||
+      crit < LIMIT_MIN_C || crit > LIMIT_MAX_C) {
+    return "範囲は -55〜150℃";
+  }
+  if (!(low < high && high < crit)) {
+    return "T_LOW < T_HIGH < T_CRIT にする";
+  }
+  // データシートの注意: ヒステリシスが重ならないようにする
+  if (!(high - low > 2.0f * TEMP_HYST_C)) {
+    return "T_HIGH - T_LOW は 2×T_HYST より大きくする";
+  }
+  return nullptr;
+}
+
+// NVS からしきい値を読む。無いときや不正なときは初期値
+void loadLimits() {
+  float h = TEMP_HIGH_DEFAULT, l = TEMP_LOW_DEFAULT, c = TEMP_CRIT_DEFAULT;
+  if (prefs.begin(PREF_NAMESPACE, true)) {   // 読み取り専用
+    h = prefs.getFloat("high", TEMP_HIGH_DEFAULT);
+    l = prefs.getFloat("low",  TEMP_LOW_DEFAULT);
+    c = prefs.getFloat("crit", TEMP_CRIT_DEFAULT);
+    prefs.end();
+  }
+  if (!isfinite(h) || !isfinite(l) || !isfinite(c) || checkLimits(h, l, c) != nullptr) {
+    Serial.println("保存値が不正なため初期値を使う");
+    h = TEMP_HIGH_DEFAULT;
+    l = TEMP_LOW_DEFAULT;
+    c = TEMP_CRIT_DEFAULT;
+  }
+  limitHigh = h;
+  limitLow  = l;
+  limitCrit = c;
+}
+
+// NVS にしきい値を保存
+bool saveLimits() {
+  if (!prefs.begin(PREF_NAMESPACE, false)) return false;
+  bool ok = prefs.putFloat("high", limitHigh) > 0 &&
+            prefs.putFloat("low",  limitLow)  > 0 &&
+            prefs.putFloat("crit", limitCrit) > 0;
+  prefs.end();
+  return ok;
+}
+
+void printHelp() {
+  Serial.println("コマンド一覧");
+  Serial.println("  HIGH <℃>  T_HIGH を変更（例: HIGH 32.5）");
+  Serial.println("  LOW <℃>   T_LOW を変更（例: LOW 5）");
+  Serial.println("  CRIT <℃>  T_CRIT を変更（例: CRIT 45）");
+  Serial.println("  SHOW      現在の値を表示");
+  Serial.println("  HELP / ?  この一覧");
+  Serial.println("  範囲 -55〜150℃、0.0625℃ 単位に丸める。T_LOW < T_HIGH < T_CRIT");
+}
+
+// HIGH / LOW / CRIT の処理。arg は数値の文字列
+void setLimitCommand(const char *name, uint8_t reg, float &target, const char *arg) {
+  if (*arg == '\0') {
+    Serial.printf("エラー: 値が無い（例: %s 30）\n", name);
+    return;
+  }
+  char *end;
+  float v = strtof(arg, &end);
+  while (isspace((unsigned char)*end)) end++;
+  if (end == arg || *end != '\0' || !isfinite(v)) {
+    Serial.printf("エラー: 数値でない (%s)\n", arg);
+    return;
+  }
+  v = roundToStep(v);
+
+  // 変更後の組み合わせで確認
+  float h = limitHigh, l = limitLow, c = limitCrit;
+  if (&target == &limitHigh) h = v;
+  else if (&target == &limitLow) l = v;
+  else c = v;
+  const char *err = checkLimits(h, l, c);
+  if (err != nullptr) {
+    Serial.printf("エラー: %s（書き込まない）\n", err);
+    return;
+  }
+
+  if (!writeReg16(reg, tempToReg(v))) {
+    Serial.printf("エラー: %s の書き込み失敗\n", name);
+    return;
+  }
+  target = v;
+  if (!saveLimits()) {
+    Serial.println("警告: NVS への保存失敗（LM92 には設定済み）");
+  }
+  Serial.println("OK");
+  printLimits();
+}
+
+// 1 行分のコマンドを処理
+void handleCommand(char *line) {
+  // 前後の空白を除く
+  while (isspace((unsigned char)*line)) line++;
+  size_t n = strlen(line);
+  while (n > 0 && isspace((unsigned char)line[n - 1])) line[--n] = '\0';
+  if (n == 0) return;   // 空行（CRLF の LF など）は無視
+
+  // コマンドと引数に分ける
+  char *arg = line;
+  while (*arg != '\0' && !isspace((unsigned char)*arg)) arg++;
+  if (*arg != '\0') {
+    *arg++ = '\0';
+    while (isspace((unsigned char)*arg)) arg++;
+  }
+
+  if (strcasecmp(line, "HIGH") == 0) {
+    setLimitCommand("T_HIGH", REG_T_HIGH, limitHigh, arg);
+  } else if (strcasecmp(line, "LOW") == 0) {
+    setLimitCommand("T_LOW", REG_T_LOW, limitLow, arg);
+  } else if (strcasecmp(line, "CRIT") == 0) {
+    setLimitCommand("T_CRIT", REG_T_CRIT, limitCrit, arg);
+  } else if (strcasecmp(line, "SHOW") == 0) {
+    printLimits();
+  } else if (strcasecmp(line, "HELP") == 0 || strcmp(line, "?") == 0) {
+    printHelp();
+  } else {
+    Serial.println("不明なコマンド（HELP で一覧）");
+  }
+}
+
+// シリアル受信（ノンブロッキング）。改行（CR / LF）で 1 行を処理
+void pollSerial() {
+  while (Serial.available() > 0) {
+    char ch = (char)Serial.read();
+    if (ch == '\r' || ch == '\n') {
+      if (cmdOverflow) {
+        Serial.printf("エラー: 1 行が長すぎる（%u 文字まで）\n", (unsigned)(CMD_BUF_SIZE - 1));
+        cmdOverflow = false;
+      } else {
+        cmdBuf[cmdLen] = '\0';
+        handleCommand(cmdBuf);
+      }
+      cmdLen = 0;
+    } else if (cmdOverflow) {
+      // 改行まで捨てる
+    } else if (cmdLen < CMD_BUF_SIZE - 1) {
+      cmdBuf[cmdLen++] = ch;
+    } else {
+      cmdOverflow = true;
+      cmdLen = 0;
+    }
+  }
 }
 
 // INT / T_CRIT_A を読む。T_CRIT_A は変化したらシリアルに出す
@@ -259,7 +447,9 @@ void setup() {
     Serial.printf("警告: Manufacturer ID が違う (0x%04X)\n", id);
   }
 
+  loadLimits();
   setupLimits();
+  Serial.println("HELP でコマンド一覧");
 
   delay(1);                // プルアップが効くのを待つ
   updateLm92Pins(true);    // 初期状態を 1 回出す
@@ -269,6 +459,9 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
+
+  // シリアルコマンド
+  pollSerial();
 
   // INT / T_CRIT_A のポーリング
   updateLm92Pins(false);
