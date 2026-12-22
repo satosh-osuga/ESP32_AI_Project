@@ -131,6 +131,15 @@ static uint8_t ledBrightnessPercent = LED_BRIGHTNESS_PERCENT;
 static unsigned long ledRiseMs = LED_FX_RISE_MS;
 static unsigned long ledFallMs = LED_FX_FALL_MS;
 static unsigned long ledHueMs = LED_FX_HUE_MS;
+static unsigned long ledAvgMs = LED_FX_AVG_MS;
+static float ledGain = LED_FX_GAIN;
+static uint8_t ledBaseVPercent = LED_FX_BASE_PERCENT;
+
+// 新しい項目（AvgMs・Gain・BaseV）の説明と初期値の行
+static const char* LED_CFG_NEW_COMMENTS =
+  "# AvgMs: 直近の平均の強さを取る時定数（ms）。100〜10000。明るさは「いまの強さ - 平均」で決まる。大きいほど、長い目で見た平均になり、盛り上がりが続いても光りやすい\r\n"
+  "# Gain: 感度。0.1〜20（小数可）。大きいほど、平均との差が小さくても強く光る（明るさが飽和しやすい）。小さいほど、大きなビートだけ光る\r\n"
+  "# BaseV: 下駄（%）。0〜50。平均並みのときの最低の明るさ。大きいほど、静かな部分も暗くならず点いたままになる。0で、平均以下は消える\r\n";
 
 // 現在の値を LedConfig.txt に書く（コメント付き）
 static void ledSaveConfig() {
@@ -147,10 +156,14 @@ static void ledSaveConfig() {
   f.print("# RiseMs: 音が大きくなったとき、明るさが追従する時定数（ms）。20〜5000。大きいほど、ゆっくり点灯する（遅くなる）\r\n");
   f.print("# FallMs: 音が小さくなったとき、明るさが落ちる（減衰する）時定数（ms）。20〜10000。大きいほど、ゆっくり消える（遅くなる）\r\n");
   f.print("# HueMs: 色が追従する時定数（ms）。20〜10000。大きいほど、ゆっくり色が変わる（遅くなる）\r\n");
+  f.print(LED_CFG_NEW_COMMENTS);
   f.print("Brightness=" + String((int)LED_BRIGHTNESS_PERCENT) + "\r\n");
   f.print("RiseMs=" + String(LED_FX_RISE_MS) + "\r\n");
   f.print("FallMs=" + String(LED_FX_FALL_MS) + "\r\n");
   f.print("HueMs=" + String(LED_FX_HUE_MS) + "\r\n");
+  f.print("AvgMs=" + String(LED_FX_AVG_MS) + "\r\n");
+  f.print("Gain=" + String(LED_FX_GAIN, 1) + "\r\n");
+  f.print("BaseV=" + String((int)LED_FX_BASE_PERCENT) + "\r\n");
   f.close();
 }
 
@@ -163,6 +176,18 @@ static bool ledIsDigits(const String& s) {
   return true;
 }
 
+// 数字と小数点1個だけ（例 4 / 4.5 / .5）の文字列なら true
+static bool ledIsDecimal(const String& s) {
+  if (s.length() == 0 || s.length() > 8) return false;
+  int dots = 0, digits = 0;
+  for (unsigned int i = 0; i < s.length(); i++) {
+    if (s[i] == '.') dots++;
+    else if (s[i] >= '0' && s[i] <= '9') digits++;
+    else return false;
+  }
+  return dots <= 1 && digits > 0;
+}
+
 // LedConfig.txt を読む（無ければ初期値で作る）。FATFSをマウントした後、WS2812のタスクを作る前に呼ぶ
 static void ledLoadConfig() {
   if (!FFat.exists(LED_CONFIG_FILE)) {
@@ -172,6 +197,7 @@ static void ledLoadConfig() {
   }
   File f = FFat.open(LED_CONFIG_FILE, "r");
   if (!f) return;
+  bool hasAvg = false, hasGain = false, hasBase = false;  // 新しい項目の行があるか（古いファイルに追記するため）
   while (f.available()) {
     String line = f.readStringUntil('\n');
     int hash = line.indexOf('#');
@@ -185,16 +211,42 @@ static void ledLoadConfig() {
     key.trim();
     key.toUpperCase();
     val.trim();
+    if (key == "AVGMS") hasAvg = true;
+    else if (key == "GAIN") hasGain = true;
+    else if (key == "BASEV") hasBase = true;
+    if (key == "GAIN") {
+      if (ledIsDecimal(val)) {
+        const float g = val.toFloat();
+        if (g >= 0.1f && g <= 20.0f) ledGain = g;
+      }
+      continue;
+    }
     if (!ledIsDigits(val)) continue;
     const long n = val.toInt();
-    if (key == "BRIGHTNESS" && n <= 100) ledBrightnessPercent = (uint8_t)n;
+    if (key == "AVGMS" && n >= 100 && n <= 10000) ledAvgMs = (unsigned long)n;
+    else if (key == "BASEV" && n <= 50) ledBaseVPercent = (uint8_t)n;
+    else if (key == "BRIGHTNESS" && n <= 100) ledBrightnessPercent = (uint8_t)n;
     else if (key == "RISEMS" && n >= 20 && n <= 5000) ledRiseMs = (unsigned long)n;
     else if (key == "FALLMS" && n >= 20 && n <= 10000) ledFallMs = (unsigned long)n;
     else if (key == "HUEMS" && n >= 20 && n <= 10000) ledHueMs = (unsigned long)n;
   }
   f.close();
-  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu)\n", LED_CONFIG_FILE,
-                (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs);
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u)\n",
+                LED_CONFIG_FILE, (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs, ledAvgMs,
+                (double)ledGain, (unsigned)ledBaseVPercent);
+  if (!hasAvg || !hasGain || !hasBase) {
+    // 古いファイル：既存の行は触らず、足りない項目だけ末尾に追記する
+    File a = FFat.open(LED_CONFIG_FILE, "a");
+    if (a) {
+      a.print("\r\n");
+      a.print(LED_CFG_NEW_COMMENTS);
+      if (!hasAvg) a.print("AvgMs=" + String(LED_FX_AVG_MS) + "\r\n");
+      if (!hasGain) a.print("Gain=" + String(LED_FX_GAIN, 1) + "\r\n");
+      if (!hasBase) a.print("BaseV=" + String((int)LED_FX_BASE_PERCENT) + "\r\n");
+      a.close();
+      Serial.println("Appended new items to LedConfig.txt");
+    }
+  }
 }
 
 // 色相は帯域の重心（低域=赤 0、中域=緑 1/3、高域=青 2/3）、明るさは全体の音の大きさ、彩度は1。
@@ -205,6 +257,8 @@ static void updateSpectrumLed(unsigned long now) {
   static float level[3] = {};   // 帯域の強さ（0〜1）。新しい波形が来るまで保持
   static float weight[3] = {};  // 色相用の強さ（0〜2）
   static float shownV = 0.0f;   // 表示している明るさ
+  static float avg = 0.0f;      // 直近の平均の強さ（一次遅れ）
+  static bool avgValid = false; // avg を初期化済みか（再生開始・一時停止明けで false に戻す）
   static float shownHue = 0.0f; // 表示している色相（0〜2/3）
   static unsigned long lastFx = 0;
   if (lastFx && now - lastFx < LED_FX_UPDATE_MS) return;
@@ -212,11 +266,25 @@ static void updateSpectrumLed(unsigned long now) {
   lastFx = now;
 
   const bool playing = playerState == PLAYER_PLAYING && !playerPaused;
-  if (playing) spectrumBands(level, weight);
+  bool fresh = false;
+  if (playing) fresh = spectrumBands(level, weight);
+  else avgValid = false;
 
-  // 明るさ：帯域の最大。2乗で小さい音を暗くする
-  const float peak = max(level[0], max(level[1], level[2]));
-  const float goalV = playing ? peak * peak : 0.0f;
+  // 明るさ：いまの強さ cur（頭打ちにしない帯域の強さの最大。0〜2）が、直近の平均 avg より強い分だけ光る。
+  // goalV = clamp((cur - avg) * Gain + BaseV, 0, 1)。ビートで光り、平均に戻ると減衰する
+  const float cur = max(weight[0], max(weight[1], weight[2]));
+  float goalV = 0.0f;
+  if (playing) {
+    if (!avgValid) {
+      if (fresh) {  // 開始直後の最初の波形で avg を cur に合わせる（いきなり最大に光らせない）
+        avg = cur;
+        avgValid = true;
+      }
+    } else {
+      avg += (cur - avg) * (1.0f - expf(-dt / (float)ledAvgMs));
+    }
+    if (avgValid) goalV = constrain((cur - avg) * ledGain + ledBaseVPercent / 100.0f, 0.0f, 1.0f);
+  }
   shownV += (goalV - shownV) * (1.0f - expf(-dt / (goalV > shownV ? (float)ledRiseMs : (float)ledFallMs)));
 
   // 色相：強さの4乗を重みにした帯域位置の重心（強い帯域に寄り、飽和しても差が残る）

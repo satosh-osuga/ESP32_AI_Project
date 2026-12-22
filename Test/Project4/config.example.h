@@ -66,7 +66,10 @@ const uint8_t LED_BRIGHTNESS_PERCENT = 20;       // LED_BRIGHTNESS_PERCENT・LED
 const unsigned long LED_FX_HUE_MS = 600;       // 色相が追従する時定数（大きいほどゆっくり色が変わる）
 const unsigned long LED_FX_RISE_MS = 200;       // 音声に合わせたWS2812の色・明るさの立ち上がり（一次遅れの時定数）
 const unsigned long LED_FX_FALL_MS = 800;       // 立ち下がりの時定数（大きいほどゆっくり消える）
-const unsigned long LED_FX_UPDATE_MS = 25;      // WS2812とFFTの更新間隔
+const unsigned long LED_FX_AVG_MS = 1500;       // 直近の平均の強さを取る時定数（ms。100-10000）。明るさ=「いまの強さ-平均」。LedConfig.txt が無いときの初期値
+const float LED_FX_GAIN = 4.0f;                 // 感度（0.1-20）。大きいほど平均との差が小さくても強く光る
+const uint8_t LED_FX_BASE_PERCENT = 0;          // 下駄（0-50 %）。大きいほど静かな部分も暗くならない
+const unsigned long LED_FX_UPDATE_MS = 25;     // WS2812とFFTの更新間隔
 
 // ========== 状態表示LED（白色、LOWで点灯） ==========
 // 配線: 3.3V → 抵抗 → LED → GPIO
