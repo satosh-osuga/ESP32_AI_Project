@@ -110,27 +110,62 @@ static void writeLed(uint8_t r, uint8_t g, uint8_t b) {
 #endif
 }
 
-// 3帯域の強さ（0〜1）を一次遅れで追従させて、色にする。値は静的なので、LEDのタスクだけが呼ぶこと
+// HSV（h:0〜1, s:0〜1, v:0〜1）→ RGB（0〜1）
+static void hsvToRgb(float h, float s, float v, float* rgb) {
+  const float x = h * 6.0f;
+  const int sector = (int)x;
+  const float f = x - sector;
+  const float p = v * (1.0f - s), q = v * (1.0f - s * f), t = v * (1.0f - s * (1.0f - f));
+  switch (sector % 6) {
+    case 0: rgb[0] = v; rgb[1] = t; rgb[2] = p; break;
+    case 1: rgb[0] = q; rgb[1] = v; rgb[2] = p; break;
+    case 2: rgb[0] = p; rgb[1] = v; rgb[2] = t; break;
+    case 3: rgb[0] = p; rgb[1] = q; rgb[2] = v; break;
+    case 4: rgb[0] = t; rgb[1] = p; rgb[2] = v; break;
+    default: rgb[0] = v; rgb[1] = p; rgb[2] = q; break;
+  }
+}
+
+// 色相は帯域の重心（低域=赤 0、中域=緑 1/3、高域=青 2/3）、明るさは全体の音の大きさ、彩度は1。
+// 値は静的なので、LEDのタスクだけが呼ぶこと
 static void updateSpectrumLed(unsigned long now) {
-  static float target[3] = {};  // 帯域の強さ（FFTの結果。新しい波形が来るまで保持）
-  static float shown[3] = {};   // 表示している強さ
-  static unsigned long last = 0;
+  // 帯域の中心周波数（対数軸）を 0〜1 にした位置：log(70Hz, 790Hz, 6300Hz)
+  static const float BAND_POS[3] = { 0.0f, 0.54f, 1.0f };
+  static float level[3] = {};   // 帯域の強さ（0〜1）。新しい波形が来るまで保持
+  static float weight[3] = {};  // 色相用の強さ（0〜2）
+  static float shownV = 0.0f;   // 表示している明るさ
+  static float shownHue = 0.0f; // 表示している色相（0〜2/3）
   static unsigned long lastFx = 0;
   if (lastFx && now - lastFx < LED_FX_UPDATE_MS) return;
   const float dt = lastFx ? (float)(now - lastFx) : (float)LED_FX_UPDATE_MS;
   lastFx = now;
 
   const bool playing = playerState == PLAYER_PLAYING && !playerPaused;
-  if (playing) spectrumBands(target);
-  for (int i = 0; i < 3; i++) {
-    const float goal = playing ? target[i] : 0.0f;
-    const float tau = goal > shown[i] ? (float)LED_FX_RISE_MS : (float)LED_FX_FALL_MS;
-    shown[i] += (goal - shown[i]) * (1.0f - expf(-dt / tau));
+  if (playing) spectrumBands(level, weight);
+
+  // 明るさ：帯域の最大。2乗で小さい音を暗くする
+  const float peak = max(level[0], max(level[1], level[2]));
+  const float goalV = playing ? peak * peak : 0.0f;
+  shownV += (goalV - shownV) * (1.0f - expf(-dt / (goalV > shownV ? (float)LED_FX_RISE_MS : (float)LED_FX_FALL_MS)));
+
+  // 色相：強さの4乗を重みにした帯域位置の重心（強い帯域に寄り、飽和しても差が残る）
+  if (playing) {
+    float sum = 0.0f, pos = 0.0f;
+    for (int i = 0; i < 3; i++) {
+      const float w = weight[i] * weight[i] * weight[i] * weight[i];
+      sum += w;
+      pos += w * BAND_POS[i];
+    }
+    if (sum > 1e-6f) {
+      const float goalHue = pos / sum * (2.0f / 3.0f);
+      shownHue += (goalHue - shownHue) * (1.0f - expf(-dt / (float)LED_FX_HUE_MS));
+    }
   }
-  // 2乗で、強い帯域を際立たせる（小さい帯域は暗くなって、色が濁らない）。明るさの上限は LED_BRIGHTNESS
-  uint8_t rgb[3];
-  for (int i = 0; i < 3; i++) rgb[i] = (uint8_t)(shown[i] * shown[i] * LED_BRIGHTNESS + 0.5f);
-  writeLed(rgb[0], rgb[1], rgb[2]);
+
+  float rgb[3];
+  hsvToRgb(shownHue, 1.0f, shownV, rgb);
+  const float maxCh = 255.0f * LED_BRIGHTNESS_PERCENT / 100.0f;  // 最大チャンネル値
+  writeLed((uint8_t)(rgb[0] * maxCh + 0.5f), (uint8_t)(rgb[1] * maxCh + 0.5f), (uint8_t)(rgb[2] * maxCh + 0.5f));
 }
 
 // 白色LED（PWM）：再生中はゆっくり明暗、WiFi接続中は一定の明るさで点灯

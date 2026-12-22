@@ -90,7 +90,8 @@ static void spectrumFft() {
 
 // 直近の波形を解析して、3帯域の強さ（0〜1。dB を直線に割り当てる）を levels に入れる。
 // 前回の呼び出しから新しい波形が無ければ false（levels は変えない）
-static bool spectrumBands(float* levels) {
+// hueWeights（省略可）には、1で頭打ちにしない強さ（0〜2）を入れる。色相の重心計算用
+static bool spectrumBands(float* levels, float* hueWeights = nullptr) {
   static uint32_t lastSerial = 0;
   uint32_t rate = 0;
   bool fresh = false;
@@ -125,7 +126,9 @@ static bool spectrumBands(float* levels) {
       peak = max(peak, re * re + im * im);
     }
     const float db = 10.0f * log10f(peak / (reference * reference) + 1e-12f) + SPECTRUM_BAND_GAIN_DB[band];
-    levels[band] = constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f);
+    const float raw = (db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB);
+    levels[band] = constrain(raw, 0.0f, 1.0f);
+    if (hueWeights) hueWeights[band] = constrain(raw, 0.0f, 2.0f);  // 飽和させない（帯域どうしの差を残す）
     first = end;
   }
   return true;

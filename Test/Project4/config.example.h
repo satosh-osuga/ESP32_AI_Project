@@ -61,7 +61,8 @@ const int NAS_MAX_FAILURES = 3;                       // 連続失敗がこの�
 
 // ========== LED設定（WS2812） ==========
 const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38
-const uint8_t LED_BRIGHTNESS = 32;                // 0-255（255は非常に眩しい）
+const uint8_t LED_BRIGHTNESS_PERCENT = 20;       // WS2812の最大輝度（0-100。最大チャンネル値は255×この値/100）
+const unsigned long LED_FX_HUE_MS = 600;       // 色相が追従する時定数（大きいほどゆっくり色が変わる）
 const unsigned long LED_FX_RISE_MS = 200;       // 音声に合わせたWS2812の色・明るさの立ち上がり（一次遅れの時定数）
 const unsigned long LED_FX_FALL_MS = 800;       // 立ち下がりの時定数（大きいほどゆっくり消える）
 const unsigned long LED_FX_UPDATE_MS = 25;      // WS2812とFFTの更新間隔
