@@ -109,7 +109,17 @@ static const char* const PLAYER_PREF_NAMESPACE = "player";
 static const char* const VOL_PREF_KEY = "vol";
 static const unsigned long VOLUME_SAVE_DELAY_MS = 3000;  // 停止・一時停止中に、最後に音量を変えてから書くまで
 static SemaphoreHandle_t volSaveMutex = nullptr;
-static uint8_t volStored = DEFAULT_VOLUME;               // NVS に書いてある値（無いときは、初期値と同じとみなす）
+// ========== スリープをまたぐ引き継ぎ ==========
+// 再生モードと再生中の曲は、ディープスリープ中も残る RTC メモリーに置く。電源の入れ直しやリセットでは初期化される
+struct SleepResume {
+  bool valid;
+  uint8_t mode;
+  char track[512];  // 再生中の曲（NASのパスまたはURL）。長すぎる場合は空
+};
+static RTC_DATA_ATTR SleepResume sleepResume;
+static String resumeTrack;  // 復帰後、一覧を読み込んだら再生する曲（起動後は再生タスクだけが書き換える）
+
+static uint8_t volStored = DEFAULT_VOLUME;              // NVS に書いてある値（無いときは、初期値と同じとみなす）
 static volatile unsigned long volChangedMs = 0;          // 最後に音量が変わった時刻
 
 static bool playerVolumeUnsaved() { return playerVolume != volStored; }
@@ -482,6 +492,24 @@ void playerRestoreSettings() {
   }
   playerSetVolume(volStored);
   Serial.printf("Volume restored: %u\n", (unsigned)playerVolume);
+  if (sleepResume.valid) {  // スリープからの復帰：再生モードと曲を引き継ぐ（電源の入れ直しやリセットでは引き継がない）
+    sleepResume.valid = false;
+    playerSetMode(sleepResume.mode);
+    resumeTrack = sleepResume.track;
+    Serial.printf("Resumed after sleep: mode %u, track %s\n", (unsigned)playerMode, resumeTrack.c_str());
+  }
+}
+
+// スリープの直前に呼ぶ：復帰後に引き継ぐ再生モードと曲を保存する
+void playerSaveForSleep() {
+  if (!playerMutex) return;
+  xSemaphoreTake(playerMutex, portMAX_DELAY);
+  // 引き継ぎ待ちの曲があれば（NASにまだつながらず playlist.txt を再生中など）、その曲を残す
+  const String track = resumeTrack.length() ? resumeTrack : currentUrl;
+  xSemaphoreGive(playerMutex);
+  sleepResume.mode = playerMode;
+  strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
+  sleepResume.valid = true;
 }
 
 static const char* stateName(PlayerState s) {
@@ -1444,6 +1472,14 @@ static void playerTask(void*) {
         }
       }
       replayEntry = "";  // 1回だけ（また WiFi が切れて失敗したら、覚え直す）
+      // スリープからの復帰後、一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する。
+      // NASにつながらず playlist.txt で代替している間は、曲が見つからなくても覚えておく
+      if (resumeTrack.length()) {
+        auto it = std::find(playlist.begin(), playlist.end(), resumeTrack);
+        const bool found = it != playlist.end();
+        if (found && track < 0 && !hasSelected && step == 0) idx = it - playlist.begin();
+        if (found || !nasFallback) resumeTrack = "";
+      }
       url = playlist[idx];
     }
     // 操作で曲やフォルダーを切り替えたときは、多めにためてから出す（曲が終わって次へ進むときは、間を空けないよう通常どおり）

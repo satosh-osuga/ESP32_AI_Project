@@ -8,7 +8,7 @@
 // 無音には、一時停止、停止、再生できる曲が無い、音が届かない、届く音が無音、音量が最小で出力が 0、がある。
 // 操作（スイッチ、Web 画面）や SFTP の要求があれば、数え直す（Activity.h）。
 // 起動して最初の曲の一覧を作っている間は、寝ない。
-// 復帰は再起動と同じで、setup() から始まる（曲は先頭から。音量は Player.h が NVS に保存して引き継ぐ）。
+// 復帰は再起動と同じで、setup() から始まる（再生モードと曲は RTC メモリーで引き継ぎ、曲は頭から。音量は Player.h が NVS に保存して引き継ぐ）。
 // Buttons.h の後に include する。
 
 #include <WiFi.h>
@@ -45,6 +45,7 @@ void enterSleep() {
   if (!playerPaused) playerTogglePause();  // 再生を一時停止する
   playerRequestStop();                     // 曲の通信を閉じて、再生タスクを止める
   const bool stopped = playerWaitStopped(3000);
+  playerSaveForSleep();  // 再生モードと曲を引き継ぐ
   playerSaveVolume();  // 音量が変わっていれば書く（音は消してあるので、書き込みで途切れても聞こえない）
   // 通信を閉じている途中でWiFiを切ると異常終了するので、再生タスクが止まったときだけ切る。
   // 止まらない場合（接続の待ち時間中など）も、ディープスリープに入れば無線の電源は切れる
