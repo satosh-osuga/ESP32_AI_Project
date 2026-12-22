@@ -3,7 +3,7 @@
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
-// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止
+// 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前の曲・次の曲
 // 音量は押し続けると連続して変わる。再生/一時停止は、押したときにすぐ働く。
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
@@ -26,6 +26,8 @@ static Button buttons[] = {
   { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
   { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
   { SW_PLAY_PIN, false, false, false, false, 0, 0 },
+  { SW_PREV_PIN, false, false, false, false, 0, 0 },
+  { SW_NEXT_PIN, false, false, false, false, 0, 0 },
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
@@ -43,6 +45,16 @@ static void onButton(uint8_t pin) {
   if (pin == SW_PLAY_PIN) {
     playerTogglePause();
     Serial.println(playerPaused ? "SW: pause" : "SW: play");
+    return;
+  }
+  if (pin == SW_PREV_PIN) {
+    playerPrev();
+    Serial.println("SW: prev");
+    return;
+  }
+  if (pin == SW_NEXT_PIN) {
+    playerNext();
+    Serial.println("SW: next");
     return;
   }
   playerSetVolume((int)playerVolume + (pin == SW_VOL_UP_PIN ? SW_VOLUME_STEP : -SW_VOLUME_STEP));

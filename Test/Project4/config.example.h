@@ -66,16 +66,24 @@ const unsigned long LED_BLINK_INTERVAL_MS = 500;  // 点滅間隔
 
 // ========== 状態表示LED（白色、LOWで点灯） ==========
 // 配線: 3.3V → 抵抗 → LED → GPIO
-const int PLAY_LED_PIN = 1;                       // 音楽再生中に点滅（間隔はLED_BLINK_INTERVAL_MS）
+const int PLAY_LED_PIN = 1;                       // 音楽再生中にゆっくり明暗（PWM）
 const int WIFI_LED_PIN = 2;                       // WiFi接続中は点灯
 const uint8_t STATUS_LED_ON = LOW;                // 点灯するときの出力レベル
 const uint8_t STATUS_LED_OFF = HIGH;              // 消灯するときの出力レベル
+const uint32_t LED_PWM_FREQ_HZ = 5000;           // 状態LEDのPWM周波数
+const uint8_t LED_PWM_BITS = 8;                   // PWM分解能（ビット）
+const uint8_t LED_MAX_DUTY = 255;                 // 最大の明るさ 0-255（WiFi LEDの点灯、再生LEDの明るい側）
+const unsigned long LED_FADE_PERIOD_MS = 1000;    // 再生LEDの明暗の周期（暗→明→暗）
+const unsigned long LED_UPDATE_MS = 15;           // 状態LEDの更新間隔
+const UBaseType_t LED_TASK_PRIORITY = 1;          // 状態LEDタスクの優先度（低）
 
 // ========== 操作スイッチ（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
 // GPIO35〜37はOPI PSRAMが使用するため使えない
 const uint8_t SW_VOL_DOWN_PIN = 17;               // 音量下げ
 const uint8_t SW_VOL_UP_PIN = 15;                 // 音量上げ
 const uint8_t SW_PLAY_PIN = 16;                   // 再生/一時停止
+const uint8_t SW_PREV_PIN = 7;                    // 前の曲
+const uint8_t SW_NEXT_PIN = 18;                   // 次の曲
 const int SW_VOLUME_STEP = 5;                     // 1回の音量変化
 const unsigned long SW_DEBOUNCE_MS = 30;          // チャタリング除去時間
 const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が始まるまで

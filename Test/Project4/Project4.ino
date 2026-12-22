@@ -122,11 +122,34 @@ void blinkLed(uint8_t r, uint8_t g, uint8_t b) {
   else writeLed(0, 0, 0);
 }
 
-// 白色LED：再生中は点滅、WiFi接続中は点灯
+// 白色LED（PWM）：再生中はゆっくり明暗、WiFi接続中は一定の明るさで点灯
+// デューティ duty(0-255) を出力値に変換して書く（LOW点灯なら反転）
+static void statusLedWrite(int pin, uint32_t duty) {
+  const uint32_t full = (1u << LED_PWM_BITS) - 1;
+  duty = duty * full / 255;
+  ledcWrite(pin, STATUS_LED_ON == LOW ? full - duty : duty);
+}
+
+// 再生LEDの明るさ：三角波にガンマ補正（2乗）をかける
+static uint32_t playLedDuty(unsigned long now) {
+  uint32_t phase = now % LED_FADE_PERIOD_MS;
+  uint32_t half = LED_FADE_PERIOD_MS / 2;
+  uint32_t tri = phase < half ? phase : LED_FADE_PERIOD_MS - phase;  // 0..half
+  uint32_t lin = tri * 1000 / half;                                  // 0..1000
+  return (uint32_t)LED_MAX_DUTY * (lin * lin) / 1000000;
+}
+
 void updateStatusLeds() {
-  bool blinkOn = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
-  digitalWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING && blinkOn ? STATUS_LED_ON : STATUS_LED_OFF);
-  digitalWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? STATUS_LED_ON : STATUS_LED_OFF);
+  statusLedWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING ? playLedDuty(millis()) : 0);
+  statusLedWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? LED_MAX_DUTY : 0);
+}
+
+// 専用の軽量タスク：loop() がWeb/SFTPで詰まっても明暗を止めない
+static void statusLedTask(void*) {
+  for (;;) {
+    updateStatusLeds();
+    vTaskDelay(pdMS_TO_TICKS(LED_UPDATE_MS));
+  }
 }
 
 // SFTPクライアントが接続中か
@@ -139,7 +162,6 @@ static bool sftpClientActive() {
 
 // 現在の状態に応じたLED表示を更新
 void updateLed() {
-  updateStatusLeds();
   if (fatalError || wifiPhase == WIFI_PHASE_FAILED) {
     blinkLed(255, 80, 0);  // オレンジ点滅：エラー
   } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
@@ -468,10 +490,11 @@ void setup() {
   Serial.begin(SERIAL_BAUDRATE);
   extendTaskWatchdog();
   writeLed(0, 0, 0);  // 初期状態：黒
-  pinMode(PLAY_LED_PIN, OUTPUT);
-  pinMode(WIFI_LED_PIN, OUTPUT);
-  digitalWrite(PLAY_LED_PIN, STATUS_LED_OFF);
-  digitalWrite(WIFI_LED_PIN, STATUS_LED_OFF);
+  ledcAttach(PLAY_LED_PIN, LED_PWM_FREQ_HZ, LED_PWM_BITS);
+  ledcAttach(WIFI_LED_PIN, LED_PWM_FREQ_HZ, LED_PWM_BITS);
+  statusLedWrite(PLAY_LED_PIN, 0);
+  statusLedWrite(WIFI_LED_PIN, 0);
+  xTaskCreate(statusLedTask, "statusLed", 3072, nullptr, LED_TASK_PRIORITY, nullptr);
   // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
