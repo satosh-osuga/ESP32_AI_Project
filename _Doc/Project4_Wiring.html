@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A）</title>
+<style>
+:root { color-scheme: dark; }
+a { color: #6cb6ff; }
+a:visited { color: #c4a7ff; }
+body { font-family: system-ui, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.7; max-width: 1100px; margin: 0 auto; padding: 16px; background: #000; color: #e6e9ee; }
+h1 { font-size: 1.4rem; border-bottom: 2px solid #2f6feb; padding-bottom: 6px; }
+h2 { font-size: 1.15rem; margin-top: 28px; }
+.note { background: #101a2b; border-left: 4px solid #2f6feb; padding: 8px 14px; }
+.scroll { overflow-x: auto; }
+svg { width: 100%; height: auto; min-width: 760px; }
+svg polyline { fill: none; stroke: #e6e9ee; stroke-width: 2; }
+svg polygon { fill: none; stroke: #e6e9ee; stroke-width: 2; }
+svg rect.box { fill: #14181e; stroke: #e6e9ee; stroke-width: 2; }
+svg rect.res { fill: #14181e; stroke: #e6e9ee; stroke-width: 2; }
+svg .term { fill: #000; stroke: #e6e9ee; stroke-width: 2; }
+svg text { font-size: 15px; fill: #e6e9ee; }
+svg .small { font-size: 13px; fill: #9aa5b4; }
+svg .head { font-size: 17px; font-weight: bold; }
+svg .pin { fill: #ff6b6f; font-weight: bold; font-size: 14px; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
+.pin { color: #ff6b6f; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A）</h1>
+<p class="note">README の配線表と <code>config.h</code> のピン割り当てに基づく図です。赤字は ESP32-S3 の GPIO 番号です。スイッチは GPIO と GND の間につなぎ（内蔵プルアップ、押すと LOW）、白色 LED は 3.3V 側につなぐので、GPIO が LOW のときに点灯します。</p>
+<div class="scroll"><svg viewBox="0 0 1000 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="配線図">
+<rect x="380" y="70" width="240" height="540" class="box"/>
+<text x="500" y="56" text-anchor="middle" class="head">ESP32-S3 DevKit</text>
+
+<!-- スイッチ（左） -->
+<text x="30" y="108" class="">SW 音量下げ</text>
+<polyline points="380,130 295,130"/><circle cx="290" cy="130" r="5" class="term"/><circle cx="230" cy="130" r="5" class="term"/><polyline points="234,127 286,112"/><polyline points="225,130 170,130"/><polyline points="170,130 170,142"/><polyline points="156,142 184,142"/><polyline points="161,148 179,148"/><polyline points="166,154 174,154"/>
+<text x="390" y="135" class="pin">GPIO17</text>
+
+<text x="30" y="168" class="">SW 音量上げ</text>
+<polyline points="380,190 295,190"/><circle cx="290" cy="190" r="5" class="term"/><circle cx="230" cy="190" r="5" class="term"/><polyline points="234,187 286,172"/><polyline points="225,190 170,190"/><polyline points="170,190 170,202"/><polyline points="156,202 184,202"/><polyline points="161,208 179,208"/><polyline points="166,214 174,214"/>
+<text x="390" y="195" class="pin">GPIO15</text>
+
+<text x="30" y="228" class="">SW 再生/一時停止（長押しでスリープ、スリープから復帰）</text>
+<polyline points="380,250 295,250"/><circle cx="290" cy="250" r="5" class="term"/><circle cx="230" cy="250" r="5" class="term"/><polyline points="234,247 286,232"/><polyline points="225,250 170,250"/><polyline points="170,250 170,262"/><polyline points="156,262 184,262"/><polyline points="161,268 179,268"/><polyline points="166,274 174,274"/>
+<text x="390" y="255" class="pin">GPIO16</text>
+
+<text x="30" y="288" class="">SW 前の曲</text>
+<polyline points="380,310 295,310"/><circle cx="290" cy="310" r="5" class="term"/><circle cx="230" cy="310" r="5" class="term"/><polyline points="234,307 286,292"/><polyline points="225,310 170,310"/><polyline points="170,310 170,322"/><polyline points="156,322 184,322"/><polyline points="161,328 179,328"/><polyline points="166,334 174,334"/>
+<text x="390" y="315" class="pin">GPIO7</text>
+
+<text x="30" y="348" class="">SW 次の曲</text>
+<polyline points="380,370 295,370"/><circle cx="290" cy="370" r="5" class="term"/><circle cx="230" cy="370" r="5" class="term"/><polyline points="234,367 286,352"/><polyline points="225,370 170,370"/><polyline points="170,370 170,382"/><polyline points="156,382 184,382"/><polyline points="161,388 179,388"/><polyline points="166,394 174,394"/>
+<text x="390" y="375" class="pin">GPIO18</text>
+
+<!-- 白色LED（左下） -->
+<text x="30" y="438" class="">白色LED 再生中（なめらかに明暗）</text>
+<text x="30" y="470" class="">3V3</text>
+<polyline points="75,466 100,466"/><rect x="100" y="458" width="50" height="16" class="res"/><text x="125" y="452" text-anchor="middle" class="small">330Ω〜1kΩ</text>
+<polyline points="150,466 200,466"/><polygon points="200,454 200,478 236,466"/><polyline points="236,454 236,478"/><polyline points="236,466 380,466"/>
+<text x="390" y="471" class="pin">GPIO1</text>
+
+<text x="30" y="528" class="">白色LED WiFi接続中（点灯）</text>
+<text x="30" y="560" class="">3V3</text>
+<polyline points="75,556 100,556"/><rect x="100" y="548" width="50" height="16" class="res"/><text x="125" y="542" text-anchor="middle" class="small">330Ω〜1kΩ</text>
+<polyline points="150,556 200,556"/><polygon points="200,544 200,568 236,556"/><polyline points="236,544 236,568"/><polyline points="236,556 380,556"/>
+<text x="390" y="561" class="pin">GPIO2</text>
+
+<!-- 内蔵のLED -->
+<text x="390" y="600" class="small">GPIO48: 基板の WS2812 LED（内蔵）</text>
+
+<!-- PCM5102A（右） -->
+<rect x="760" y="100" width="210" height="400" class="box"/>
+<text x="865" y="86" text-anchor="middle" class="head">PCM5102A モジュール</text>
+<polyline points="620,130 760,130"/><text x="610" y="125" text-anchor="end" class="pin">GPIO4</text><text x="770" y="135">BCK</text>
+<polyline points="620,190 760,190"/><text x="610" y="185" text-anchor="end" class="pin">GPIO5</text><text x="770" y="195">LCK（LRCK）</text>
+<polyline points="620,250 760,250"/><text x="610" y="245" text-anchor="end" class="pin">GPIO6</text><text x="770" y="255">DIN</text>
+<polyline points="620,330 760,330"/><text x="610" y="325" text-anchor="end" class="pin">3V3</text><text x="770" y="335">VIN</text>
+<polyline points="620,390 760,390"/><text x="610" y="385" text-anchor="end" class="pin">GND</text><text x="770" y="395">GND</text>
+<text x="770" y="440" class="small">SCK, FLT, DEMP, FMT → GND</text>
+<text x="770" y="465" class="small">XSMT → 3.3V（ミュート解除）</text>
+<text x="865" y="530" text-anchor="middle" class="small">LINE OUT（L / R / GND）→ アンプ</text>
+</svg></div>
+
+<h2>ピンの一覧</h2>
+<table>
+<tr><th>部品</th><th>ピン</th><th>つなぎ先</th></tr>
+<tr><td>PCM5102A BCK</td><td class="pin">GPIO4</td><td>I2S ビットクロック</td></tr>
+<tr><td>PCM5102A LCK</td><td class="pin">GPIO5</td><td>I2S ワードクロック</td></tr>
+<tr><td>PCM5102A DIN</td><td class="pin">GPIO6</td><td>I2S データ</td></tr>
+<tr><td>SW 音量下げ</td><td class="pin">GPIO17</td><td>GND（内蔵プルアップ）</td></tr>
+<tr><td>SW 音量上げ</td><td class="pin">GPIO15</td><td>GND（内蔵プルアップ）</td></tr>
+<tr><td>SW 再生/一時停止</td><td class="pin">GPIO16</td><td>GND（内蔵プルアップ）。長押しでスリープ、スリープからの復帰にも使う</td></tr>
+<tr><td>SW 前の曲</td><td class="pin">GPIO7</td><td>GND（内蔵プルアップ）</td></tr>
+<tr><td>SW 次の曲</td><td class="pin">GPIO18</td><td>GND（内蔵プルアップ）</td></tr>
+<tr><td>白色LED 再生中</td><td class="pin">GPIO1</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
+<tr><td>白色LED WiFi</td><td class="pin">GPIO2</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
+</table>
+<p class="note">GPIO26〜37 は Flash と OPI PSRAM が使うため、スイッチや LED には使えません。GPIO48 は基板の WS2812 LED です。</p>
+</body>
+</html>
