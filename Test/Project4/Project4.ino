@@ -126,6 +126,77 @@ static void hsvToRgb(float h, float s, float v, float* rgb) {
   }
 }
 
+// WS2812の調整値（実行時に使う値）。config.h の LED_* が初期値で、/LedConfig.txt があれば起動時に上書きする
+static uint8_t ledBrightnessPercent = LED_BRIGHTNESS_PERCENT;
+static unsigned long ledRiseMs = LED_FX_RISE_MS;
+static unsigned long ledFallMs = LED_FX_FALL_MS;
+static unsigned long ledHueMs = LED_FX_HUE_MS;
+
+// 現在の値を LedConfig.txt に書く（コメント付き）
+static void ledSaveConfig() {
+  File f = FFat.open(LED_CONFIG_FILE, "w");
+  if (!f) {
+    Serial.printf("Failed to write %s\n", LED_CONFIG_FILE);
+    return;
+  }
+  f.print("# WS2812（基板のLED）の調整値。編集して再起動すると反映される\r\n");
+  f.print("# 書式: 項目=値（1行1項目）。# から後ろはコメント。項目名の大文字小文字は区別しない\r\n");
+  f.print("# 範囲外の値や読めない行は無視して、初期値を使う\r\n");
+  f.print("#\r\n");
+  f.print("# Brightness: 最大輝度（%）。0〜100。大きいほど明るい。0で消灯\r\n");
+  f.print("# RiseMs: 音が大きくなったとき、明るさが追従する時定数（ms）。20〜5000。大きいほど、ゆっくり点灯する（遅くなる）\r\n");
+  f.print("# FallMs: 音が小さくなったとき、明るさが落ちる（減衰する）時定数（ms）。20〜10000。大きいほど、ゆっくり消える（遅くなる）\r\n");
+  f.print("# HueMs: 色が追従する時定数（ms）。20〜10000。大きいほど、ゆっくり色が変わる（遅くなる）\r\n");
+  f.print("Brightness=" + String((int)LED_BRIGHTNESS_PERCENT) + "\r\n");
+  f.print("RiseMs=" + String(LED_FX_RISE_MS) + "\r\n");
+  f.print("FallMs=" + String(LED_FX_FALL_MS) + "\r\n");
+  f.print("HueMs=" + String(LED_FX_HUE_MS) + "\r\n");
+  f.close();
+}
+
+// 数字だけの文字列なら true（符号・空文字は不可）
+static bool ledIsDigits(const String& s) {
+  if (s.length() == 0 || s.length() > 6) return false;
+  for (unsigned int i = 0; i < s.length(); i++) {
+    if (s[i] < '0' || s[i] > '9') return false;
+  }
+  return true;
+}
+
+// LedConfig.txt を読む（無ければ初期値で作る）。FATFSをマウントした後、WS2812のタスクを作る前に呼ぶ
+static void ledLoadConfig() {
+  if (!FFat.exists(LED_CONFIG_FILE)) {
+    Serial.printf("%s not found. Creating with default values\n", LED_CONFIG_FILE);
+    ledSaveConfig();
+    return;
+  }
+  File f = FFat.open(LED_CONFIG_FILE, "r");
+  if (!f) return;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    int hash = line.indexOf('#');
+    if (hash >= 0) line.remove(hash);  // 行の途中からのコメントも無視する
+    line.trim();
+    line.replace("＝", "=");  // 全角の「＝」も受け付ける
+    const int eq = line.indexOf('=');
+    if (line.length() == 0 || eq < 1) continue;
+    String key = line.substring(0, eq);
+    String val = line.substring(eq + 1);
+    key.trim();
+    key.toUpperCase();
+    val.trim();
+    if (!ledIsDigits(val)) continue;
+    const long n = val.toInt();
+    if (key == "BRIGHTNESS" && n <= 100) ledBrightnessPercent = (uint8_t)n;
+    else if (key == "RISEMS" && n >= 20 && n <= 5000) ledRiseMs = (unsigned long)n;
+    else if (key == "FALLMS" && n >= 20 && n <= 10000) ledFallMs = (unsigned long)n;
+    else if (key == "HUEMS" && n >= 20 && n <= 10000) ledHueMs = (unsigned long)n;
+  }
+  f.close();
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu)\n", LED_CONFIG_FILE,
+                (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs);
+}
+
 // 色相は帯域の重心（低域=赤 0、中域=緑 1/3、高域=青 2/3）、明るさは全体の音の大きさ、彩度は1。
 // 値は静的なので、LEDのタスクだけが呼ぶこと
 static void updateSpectrumLed(unsigned long now) {
@@ -146,7 +217,7 @@ static void updateSpectrumLed(unsigned long now) {
   // 明るさ：帯域の最大。2乗で小さい音を暗くする
   const float peak = max(level[0], max(level[1], level[2]));
   const float goalV = playing ? peak * peak : 0.0f;
-  shownV += (goalV - shownV) * (1.0f - expf(-dt / (goalV > shownV ? (float)LED_FX_RISE_MS : (float)LED_FX_FALL_MS)));
+  shownV += (goalV - shownV) * (1.0f - expf(-dt / (goalV > shownV ? (float)ledRiseMs : (float)ledFallMs)));
 
   // 色相：強さの4乗を重みにした帯域位置の重心（強い帯域に寄り、飽和しても差が残る）
   if (playing) {
@@ -158,13 +229,13 @@ static void updateSpectrumLed(unsigned long now) {
     }
     if (sum > 1e-6f) {
       const float goalHue = pos / sum * (2.0f / 3.0f);
-      shownHue += (goalHue - shownHue) * (1.0f - expf(-dt / (float)LED_FX_HUE_MS));
+      shownHue += (goalHue - shownHue) * (1.0f - expf(-dt / (float)ledHueMs));
     }
   }
 
   float rgb[3];
   hsvToRgb(shownHue, 1.0f, shownV, rgb);
-  const float maxCh = 255.0f * LED_BRIGHTNESS_PERCENT / 100.0f;  // 最大チャンネル値
+  const float maxCh = 255.0f * ledBrightnessPercent / 100.0f;  // 最大チャンネル値
   writeLed((uint8_t)(rgb[0] * maxCh + 0.5f), (uint8_t)(rgb[1] * maxCh + 0.5f), (uint8_t)(rgb[2] * maxCh + 0.5f));
 }
 
@@ -538,12 +609,13 @@ void setup() {
   statusLedWrite(PLAY_LED_PIN, 0);
   statusLedWrite(WIFI_LED_PIN, 0);
   spectrumInit();
-  xTaskCreatePinnedToCore(statusLedTask, "statusLed", 4096, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle, 0);
   // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
   playerRestoreSettings();  // 覚えておいた音量に戻す
   const bool fsOk = FFat.begin(true);
+  if (fsOk) ledLoadConfig();  // WS2812の調整値。タスクを作る前に読む
+  xTaskCreatePinnedToCore(statusLedTask, "statusLed", 4096, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle, 0);
   if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);
 

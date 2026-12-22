@@ -170,7 +170,8 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 再生中だけ点灯し、再生中でないとき（停止、一時停止、スリープ前）は消灯する。再生中の音声を1024点のFFTで解析し、音の重心（低域20〜250Hz、中域250Hz〜2.5kHz、高域2.5kHz〜16kHz の強さの重み）から色相を決める。低域寄りは赤、中域寄りは緑、高域寄りは青で、彩度は最大にするため白にはならない。明るさは音の大きさで決める。色相と明るさは一次遅れで変えるので、ゆっくり滑らかに変化する（明るさは立ち上がり約200ms、立ち下がり約800ms、色相は約600ms）。
 
-- 時定数と更新間隔は `config.h` の `LED_FX_RISE_MS`、`LED_FX_FALL_MS`、`LED_FX_HUE_MS`、`LED_FX_UPDATE_MS`。最大輝度は `LED_BRIGHTNESS_PERCENT`（0〜100、初期値20。最大チャンネル値 = 255 × 割合）
+- 調整値は、FATFS の `/LedConfig.txt` に書く（無ければ初期値で自動作成する。SFTP で編集して再起動すると反映される）。`Brightness`（最大輝度 0〜100、初期値20。最大チャンネル値 = 255 × 割合）、`RiseMs`（明るくなる時定数、初期値200）、`FallMs`（消えていく時定数、初期値800）、`HueMs`（色相の追従、初期値600）。範囲外の値や読めない行は無視して初期値を使う
+- ファイルが無いときの初期値と更新間隔は `config.h` の `LED_BRIGHTNESS_PERCENT`、`LED_FX_RISE_MS`、`LED_FX_FALL_MS`、`LED_FX_HUE_MS`、`LED_FX_UPDATE_MS`
 - 帯域の補正値と dB の範囲は `Spectrum.h` の `SPECTRUM_BAND_GAIN_DB`、`SPECTRUM_FLOOR_DB`、`SPECTRUM_TOP_DB`
 - FFTは、出力タスクとは別の低優先度タスク（core 0）で行う
 

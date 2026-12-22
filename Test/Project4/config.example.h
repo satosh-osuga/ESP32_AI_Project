@@ -31,6 +31,7 @@ const unsigned long SSH_IO_TIMEOUT_MS = 10000;        // 送信・ウィンド�
 
 // ========== ファイル設定（FATFS） ==========
 const char* INDEX_FILE = "/index.html";  // 無ければ初期内容で自動作成する
+const char* LED_CONFIG_FILE = "/LedConfig.txt";  // WS2812の調整値（無ければ下の LED_* を初期値として自動作成。再起動で反映）
 
 // ========== 音楽再生（PCM5102A / I2S） ==========
 // PCM5102Aモジュール側: SCK=GND, FLT=GND, DEMP=GND, FMT=GND, XSMT=3.3V
@@ -61,7 +62,7 @@ const int NAS_MAX_FAILURES = 3;                       // 連続失敗がこの�
 
 // ========== LED設定（WS2812） ==========
 const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38
-const uint8_t LED_BRIGHTNESS_PERCENT = 20;       // WS2812の最大輝度（0-100。最大チャンネル値は255×この値/100）
+const uint8_t LED_BRIGHTNESS_PERCENT = 20;       // LED_BRIGHTNESS_PERCENT・LED_FX_HUE/RISE/FALL_MS は LedConfig.txt が無いときの初期値。WS2812の最大輝度（0-100。最大チャンネル値は255×この値/100）
 const unsigned long LED_FX_HUE_MS = 600;       // 色相が追従する時定数（大きいほどゆっくり色が変わる）
 const unsigned long LED_FX_RISE_MS = 200;       // 音声に合わせたWS2812の色・明るさの立ち上がり（一次遅れの時定数）
 const unsigned long LED_FX_FALL_MS = 800;       // 立ち下がりの時定数（大きいほどゆっくり消える）
