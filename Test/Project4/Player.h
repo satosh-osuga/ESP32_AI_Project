@@ -76,6 +76,8 @@ static volatile PlayerState playerState = PLAYER_IDLE;
 static volatile bool reqReload = true;                 // 設定・プレイリストの読み直し → 先頭から再生
 static volatile bool reqNext = false;
 static volatile bool reqPrev = false;
+static volatile bool reqStop = false;                  // スリープ前の停止の依頼
+static volatile bool playerStopped = false;            // 通信を閉じて、再生タスクが止まった
 static volatile bool playerPaused = false;
 static volatile uint8_t playerVolume = DEFAULT_VOLUME;
 static volatile uint32_t playerRate = 0;
@@ -670,7 +672,7 @@ private:
 
 // ========== 再生 ==========
 static bool abortRequested() {
-  return reqReload || reqListReload|| reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
+  return reqStop || reqReload || reqListReload|| reqNext || reqPrev || reqFolder >= 0 || reqFolderStep != 0 || reqTrack >= 0;
 }
 
 // 平均ビットレートなど、再生中の曲の情報を更新する
@@ -1359,6 +1361,11 @@ static void playerTask(void*) {
   // そちらを優先して消す。WiFi が切れていない失敗（NAS や曲の不具合）は、これまでどおり次の曲へ進む
   String replayEntry;
   for (;;) {
+    if (reqStop) {  // スリープ前：曲の通信は閉じ終わっている。NASの接続も閉じて、ここで止まる
+      nasDisconnect();
+      playerStopped = true;
+      vTaskSuspend(nullptr);
+    }
     if (WiFi.status() != WL_CONNECTED) {
       nasDisconnect();
       playerState = PLAYER_IDLE;
@@ -1475,6 +1482,18 @@ static void playerTask(void*) {
       if (wifiLost) replayEntry = url;
     }
   }
+}
+
+bool playerIsStarting() { return playerStarting; }  // 起動して最初の一覧を作っている
+
+// スリープの前に呼ぶ：再生をやめて通信を閉じ、再生タスクを止めるように依頼する
+void playerRequestStop() { reqStop = true; }
+
+// 再生タスクが止まるまで、最長 timeoutMs 待つ。止まったら true
+bool playerWaitStopped(unsigned long timeoutMs) {
+  const unsigned long startMs = millis();
+  while (!playerStopped && millis() - startMs < timeoutMs) delay(10);
+  return playerStopped;
 }
 
 // 再生機能の初期化：バッファ確保と再生タスクの起動

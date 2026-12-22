@@ -12,6 +12,7 @@
 #include "Sftp.h"
 #include "Player.h"
 #include "Buttons.h"
+#include "Sleep.h"
 #include "BootLog.h"
 #include "DiskTool.h"
 #include "IndexHtml.h"
@@ -142,6 +143,24 @@ static uint32_t playLedDuty(unsigned long now) {
 void updateStatusLeds() {
   statusLedWrite(PLAY_LED_PIN, playerState == PLAYER_PLAYING ? playLedDuty(millis()) : 0);
   statusLedWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? LED_MAX_DUTY : 0);
+}
+
+static TaskHandle_t statusLedTaskHandle = nullptr;
+
+// スリープの前：状態LED（白色2個）とWS2812を消灯する。LOW点灯なので HIGH にして、スリープ中も固定する
+static void ledsShutdown() {
+  if (statusLedTaskHandle) {
+    vTaskDelete(statusLedTaskHandle);  // PWM を書き換えるタスクを止める
+    statusLedTaskHandle = nullptr;
+  }
+  for (int pin : { PLAY_LED_PIN, WIFI_LED_PIN }) {
+    ledcDetach(pin);  // PWM を外す（デューティ最大でも、細いパルスが残るため）
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, STATUS_LED_OFF);
+    gpio_hold_en((gpio_num_t)pin);
+  }
+  lastLedColor = 0xFFFFFFFF;
+  writeLed(0, 0, 0);
 }
 
 // 専用の軽量タスク：loop() がWeb/SFTPで詰まっても明暗を止めない
@@ -327,6 +346,7 @@ static void onControl(const char* path, void (*handler)()) {
   server.on(path, HTTP_GET, [handler]() {
     lastRequestMs = millis();
     if (!checkHost()) return;
+    activityNote();  // 操作は、自動スリープの時間を数え直す
     if (server.header(CONTROL_HEADER) != "1") {
       server.send(403, "text/plain; charset=utf-8", "403 Forbidden: X-Player header is required");
       return;
@@ -490,11 +510,12 @@ void setup() {
   Serial.begin(SERIAL_BAUDRATE);
   extendTaskWatchdog();
   writeLed(0, 0, 0);  // 初期状態：黒
+  for (int pin : { PLAY_LED_PIN, WIFI_LED_PIN }) gpio_hold_dis((gpio_num_t)pin);  // スリープ中の消灯の固定を解除する
   ledcAttach(PLAY_LED_PIN, LED_PWM_FREQ_HZ, LED_PWM_BITS);
   ledcAttach(WIFI_LED_PIN, LED_PWM_FREQ_HZ, LED_PWM_BITS);
   statusLedWrite(PLAY_LED_PIN, 0);
   statusLedWrite(WIFI_LED_PIN, 0);
-  xTaskCreate(statusLedTask, "statusLed", 3072, nullptr, LED_TASK_PRIORITY, nullptr);
+  xTaskCreate(statusLedTask, "statusLed", 3072, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle);
   // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
@@ -542,6 +563,14 @@ void setup() {
 
 // メインループ
 void loop() {
+  const bool silent = !fatalError && silenceNeedsSleep();  // エラーの表示中は、自動では寝ない
+  if (buttonSleepRequested || silent) {
+    audioOutMute();  // 以降の処理で音が途切れないように、最初に音をフェードアウトする
+    ledsShutdown();
+    closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
+    bootLogSleep(buttonSleepRequested ? "Manual" : "Silence");  // 寝た理由を記録する
+    enterSleep();
+  }
   updateLed();
   transferPausePoll();  // 転送のために止めた再生を、転送の後で再開する
   handleSerial();

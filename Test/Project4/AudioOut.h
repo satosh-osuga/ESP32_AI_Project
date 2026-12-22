@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <driver/gpio.h>
+#include "Activity.h"
 
 static const uint32_t PCM_RING_FRAMES = 65536;  // 左右1組を1フレームとする（512KB。96kHzで約0.7秒分）。2のべき乗にすること
 static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレーム数（DMAバッファ1個分）
@@ -27,6 +28,13 @@ static const uint32_t PCM_PAUSE_FADE_OUT_MS = 500;  // 一時停止のフェー�
 static const uint32_t PCM_RESUME_FADE_IN_MS = 500;  // 再開のフェードインの長さ
 static const uint32_t PCM_FADE_EMPTY_WAIT_MS = 50;  // フェードアウト中に音声が足りなくなったとき、続きを待つ上限
 static const uint32_t PCM_FADE_FULL = 1u << 30;     // フェードの位置の最大（等倍）。0 が無音
+static const int32_t PCM_SILENCE_LEVEL = 16 << 16;  // これを超える音（16bit で ±16）が無ければ、無音（自動スリープの判定）
+
+// スリープの前は、音量を下げながら出し終えて（フェードアウト）無音を送り続け、最後にI2Sを止める
+static const uint32_t PCM_FADE_MS = 60;           // 短いフェードアウトの長さ（スリープの前）
+static const int PCM_SILENCE_BLOCKS = 8;          // DMAの中身（240フレーム×6個）がすべて無音になるまで送る回数
+static const uint32_t PCM_SHUTDOWN_WAIT_MS = 500; // 出力タスクの処理を待つ上限
+
 static int32_t* pcmRing = nullptr;
 static std::atomic<uint32_t> pcmHead{0};        // 書き込んだフレーム数
 static std::atomic<uint32_t> pcmTail{0};        // 出力したフレーム数
@@ -38,6 +46,10 @@ static std::atomic<bool> pcmPrime{false};       // 次の出し始めは、多�
 static volatile uint32_t pcmRate = 44100;       // リングの中身のサンプリング周波数（空のときだけ変更する）
 static volatile bool pcmOutputFailed = false;
 static volatile uint32_t pcmUnderruns = 0;      // 出力する音声が足りなくなった回数（途切れの目安）
+static std::atomic<bool> pcmMuteRequest{false};  // スリープの前の消音の依頼（元には戻らない）
+static std::atomic<bool> pcmMuted{false};        // フェードアウトして、無音になった
+static std::atomic<bool> pcmStopRequest{false};  // I2Sの停止の依頼
+static std::atomic<bool> pcmStopped{false};      // I2Sを止めた
 static bool pcmTaskRunning = false;              // 出力タスクを起動した
 static bool pcmI2sStarted = false;               // I2Sを開始した（出力タスクだけが使う）
 
@@ -105,6 +117,23 @@ static bool audioOutPush(const uint8_t* pcm, uint32_t frames, int bits, int chan
   return true;
 }
 
+// スリープの前に呼ぶ：フェードアウトして、無音になるまで待つ。この後は音を出さない
+static void audioOutMute() {
+  if (!pcmTaskRunning) return;
+  pcmMuteRequest = true;
+  const unsigned long startMs = millis();
+  while (!pcmMuted && millis() - startMs < PCM_SHUTDOWN_WAIT_MS) delay(2);
+}
+
+// ディープスリープの直前に呼ぶ：I2Sを止めて、信号線を Low に固定する
+static void audioOutStop() {
+  if (!pcmTaskRunning) return;
+  pcmStopRequest = true;
+  pcmMuteRequest = true;
+  const unsigned long startMs = millis();
+  while (!pcmStopped && millis() - startMs < PCM_SHUTDOWN_WAIT_MS) delay(2);
+}
+
 // I2Sを（再）設定する（出力タスクから呼ぶ）
 static bool audioOutStartI2s(uint32_t rate) {
   static uint32_t current = 0;
@@ -142,6 +171,59 @@ static int64_t audioOutFadeGain(uint32_t pos) {
   return p * p;
 }
 
+// スリープの前のフェードアウト（出力タスクから呼ぶ）：続きの音声を、いまの音量から直線で 0 まで下げながら出す。
+// out は PCM_OUT_FRAMES フレーム分の作業領域
+static void audioOutFadeOut(int32_t* out) {
+  const uint32_t rate = pcmRate;
+  const uint32_t total = min(audioOutUsed(), (uint32_t)(rate * PCM_FADE_MS / 1000));
+  if (total == 0 || !audioOutStartI2s(rate)) return;
+  const int32_t gain = audioOutGain();
+  const int64_t fade = audioOutFadeGain(pcmFadePos);  // 一時停止のフェードの途中なら、その音量から下げる
+  uint32_t tail = pcmTail.load();
+  for (uint32_t done = 0; done < total;) {
+    const int n = (int)min(total - done, (uint32_t)PCM_OUT_FRAMES);
+    for (int i = 0; i < n; i++, done++, tail++) {
+      const int32_t* src = pcmRing + (tail & (PCM_RING_FRAMES - 1)) * 2;
+      for (int ch = 0; ch < 2; ch++) {
+        const int64_t v = ((((int64_t)src[ch] * gain) >> AUDIO_GAIN_SHIFT) * fade) >> 30;
+        out[2 * i + ch] = (int32_t)(v * (int64_t)(total - 1 - done) / (int64_t)total);
+      }
+    }
+    i2s.write((const uint8_t*)out, n * 2 * sizeof(int32_t));
+  }
+  pcmTail.store(tail);
+}
+
+// スリープの前の処理（出力タスクから呼ぶ。戻らない）。fading は、直前まで音声を出していたとき true。
+// out は PCM_OUT_FRAMES フレーム分の作業領域
+static void audioOutShutdown(bool fading, int32_t* out) {
+  const size_t blockBytes = PCM_OUT_FRAMES * 2 * sizeof(int32_t);
+  if (fading) audioOutFadeOut(out);
+
+  // 停止を依頼されるまで、無音を送り続ける
+  memset(out, 0, blockBytes);
+  int blocks = 0;
+  while (!pcmMuted || !pcmStopRequest) {
+    if (pcmFlushRequest) {  // 再生タスクが止まるときに完了を待つので、応じる
+      pcmTail.store(pcmHead.load());
+      pcmFlushRequest = false;
+    }
+    if (pcmI2sStarted) i2s.write((const uint8_t*)out, blockBytes);  // DMAが空くまで待つ
+    else delay(2);
+    if (!pcmMuted && (!pcmI2sStarted || ++blocks >= PCM_SILENCE_BLOCKS)) pcmMuted = true;
+  }
+
+  // I2Sを止めて、信号線を Low にする。ディープスリープ中も Low のままになるように固定する
+  if (pcmI2sStarted) i2s.end();
+  for (int pin : { I2S_DOUT_PIN, I2S_BCLK_PIN, I2S_LRCK_PIN }) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    gpio_hold_en((gpio_num_t)pin);
+  }
+  pcmStopped = true;
+  vTaskSuspend(nullptr);
+}
+
 // 出力タスク
 static void audioOutTask(void*) {
   static int32_t out[PCM_OUT_FRAMES * 2];
@@ -159,6 +241,7 @@ static void audioOutTask(void*) {
       pcmFlushRequest = false;
       feeding = false;  // 捨てた後は、途切れと数えずに、少したまってから出す
     }
+    if (pcmMuteRequest) audioOutShutdown(feeding, out);  // スリープの前（戻らない）
     const uint32_t used = audioOutUsed();
     const bool stopping = playerPaused;  // フェードアウトして止める
     if (stopping && !feeding) pcmFadePos = 0;     // 音を出していなければ、下げる必要は無い
@@ -216,6 +299,14 @@ static void audioOutTask(void*) {
     memcpy(out, pcmRing + pos * 2, n * 2 * sizeof(int32_t));
 
     const int32_t gain = audioOutGain();
+    // 音を出していれば、自動スリープの時間を数え直す。大きさは音量を適用する前で調べる（小さい音量でも、
+    // 曲が流れていれば寝ない）。音量が 1 以上なら音が出ている扱い（0 のときだけ無音）
+    for (int i = 0; gain > 0 && i < n * 2; i++) {
+      if (out[i] > PCM_SILENCE_LEVEL || out[i] < -PCM_SILENCE_LEVEL) {
+        activityNote();
+        break;
+      }
+    }
     for (int i = 0; i < n * 2; i++) out[i] = (int32_t)(((int64_t)out[i] * gain) >> AUDIO_GAIN_SHIFT);
     if (stopping || pcmFadePos < PCM_FADE_FULL) {
       for (int i = 0; i < n; i++) {
@@ -238,6 +329,12 @@ static void audioOutTask(void*) {
 static bool audioOutInit() {
   pcmRing = (int32_t*)heap_caps_malloc(PCM_RING_FRAMES * 2 * sizeof(int32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!pcmRing) return false;
+  // スリープ中に固定した信号線を解除する（解除の瞬間も Low のままになるように、先に出力を設定する）
+  for (int pin : { I2S_DOUT_PIN, I2S_BCLK_PIN, I2S_LRCK_PIN }) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    gpio_hold_dis((gpio_num_t)pin);
+  }
   // 再生タスク（優先度5）より高くして、出力が途切れないようにする
   pcmTaskRunning = xTaskCreatePinnedToCore(audioOutTask, "audio", 4096, nullptr, 6, nullptr, 1) == pdPASS;
   return pcmTaskRunning;

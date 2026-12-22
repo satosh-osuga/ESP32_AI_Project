@@ -18,6 +18,7 @@ const unsigned long BOOT_LOG_TIME_WAIT_MS = 60000;  // 時刻が合うのを待�
 static const char* bootReasonName() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return "PowerOn";  // 電源投入、または RST ボタン（区別できない）
+    case ESP_RST_DEEPSLEEP: return "DeepSleep";
     case ESP_RST_SW: return "Software";
     case ESP_RST_PANIC: return "Panic";
     case ESP_RST_INT_WDT: return "IntWDT";
@@ -61,16 +62,23 @@ static void bootLogAppend(time_t at, const char* event, const char* reason) {
   Serial.println(line);
 }
 
-// 起動ログを1回だけ書く。時刻が合うまで（最長 BOOT_LOG_TIME_WAIT_MS）待つ
-static void bootLogWrite() {
+// 起動ログを1回だけ書く。時刻が合うまで（最長 BOOT_LOG_TIME_WAIT_MS）待つ。
+// now を true にすると、待たずに書く（スリープする前に使う）
+static void bootLogWrite(bool now = false) {
   static bool written = false;
   if (written) return;
   const time_t current = time(nullptr);
   const bool timeValid = bootLogTimeValid(current);
-  if (millis() < BOOT_LOG_TIME_WAIT_MS && !timeValid) return;
+  if (!now && millis() < BOOT_LOG_TIME_WAIT_MS && !timeValid) return;
   written = true;
   // 起動した時刻に戻す（時刻が合っていないときは、そのまま渡して「----」にする）
   bootLogAppend(timeValid ? current - (time_t)(millis() / 1000) : current, "boot", bootReasonName());
+}
+
+// スリープする前に、寝た理由を記録する。起動の記録がまだなら、先に書く
+static void bootLogSleep(const char* reason) {
+  bootLogWrite(true);
+  bootLogAppend(time(nullptr), "sleep", reason);
 }
 
 #endif  // BOOT_LOG_H

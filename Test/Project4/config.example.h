@@ -90,6 +90,10 @@ const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が
 const unsigned long SW_REPEAT_INTERVAL_MS = 200;  // 連続入力の間隔
 const uint32_t SW_TASK_STACK = 4096;              // スイッチ処理タスクのスタック
 const UBaseType_t SW_TASK_PRIORITY = 6;           // 再生タスク(5)より高くして即応させる
+const unsigned long SW_LONG_PRESS_MS = 700;         // 再生/一時停止の長押し（スリープ）とみなす時間
+
+// ========== 自動スリープ ==========
+#define AUTO_SLEEP_MS (3 * 60 * 1000UL)               // 音も操作も無い状態がこれを超えたらスリープする（ミリ秒。0 なら自動ではスリープしない）
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";

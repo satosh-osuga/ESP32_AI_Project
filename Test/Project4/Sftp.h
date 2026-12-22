@@ -9,6 +9,7 @@
 #include <time.h>
 #include "SshServer.h"
 #include "TransferState.h"
+#include "Activity.h"
 #include "TransferPause.h"
 
 #define FFAT_MOUNT_POINT "/ffat"
@@ -523,6 +524,7 @@ static void sftpPump(SshSession& s, int slot) {
       return;
     }
     if (s.chLen < 4 + (size_t)len) break;
+    activityNote();  // ファイルの操作や転送がある間は、自動スリープしない（接続しているだけなら、する）
     bool ok = sftpProcess(s, s.chBuf + 4, len);
     s.consume(4 + (size_t)len);
     if (!ok) return;

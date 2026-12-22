@@ -4,13 +4,15 @@
 #define BUTTONS_H
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前の曲・次の曲
-// 音量は押し続けると連続して変わる。再生/一時停止は、押したときにすぐ働く。
+// 音量は押し続けると連続して変わる。再生/一時停止は、短押し（離したとき）で再生/一時停止、長押しでスリープ。
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
 
+#include <driver/rtc_io.h>
 #include "config.h"
 #include "Player.h"
+#include "Activity.h"
 
 struct Button {
   uint8_t pin;
@@ -20,18 +22,22 @@ struct Button {
   bool settling;               // エッジを検出し、安定待ちの状態
   unsigned long changedMs;     // 最後にエッジを検出した時刻
   unsigned long nextRepeatMs;  // 次の連続入力の時刻
+  bool longPress;              // 短押し（離したとき）と長押し（押し続けて SW_LONG_PRESS_MS 後）を区別するボタンか
+  bool longFired;              // 今の押下で長押しの処理を済ませたか
+  unsigned long pressStartMs;  // 押し始めた時刻
 };
 
 static Button buttons[] = {
   { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
   { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
-  { SW_PLAY_PIN, false, false, false, false, 0, 0 },
+  { SW_PLAY_PIN, false, false, false, false, 0, 0, true },  // 短押し:再生/一時停止、長押し:スリープ
   { SW_PREV_PIN, false, false, false, false, 0, 0 },
   { SW_NEXT_PIN, false, false, false, false, 0, 0 },
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 static TaskHandle_t buttonTaskHandle = nullptr;
+static volatile bool buttonSleepRequested = false;  // スリープの指示（実行はメインループ）
 
 // 割り込みハンドラ：どのボタンが変化したかをビットでタスクに通知するだけ
 static void IRAM_ATTR buttonIsr(void* arg) {
@@ -42,6 +48,7 @@ static void IRAM_ATTR buttonIsr(void* arg) {
 
 // ボタンが押された（または連続入力の）ときの処理
 static void onButton(uint8_t pin) {
+  activityNote();
   if (pin == SW_PLAY_PIN) {
     playerTogglePause();
     Serial.println(playerPaused ? "SW: pause" : "SW: play");
@@ -61,6 +68,13 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
+// 長押しされたときの処理（再生/一時停止：スリープ）。longFired 済みなので、離しても短押しにならない
+static void onLongPress(uint8_t pin) {
+  activityNote();
+  buttonSleepRequested = true;
+  Serial.println("SW: sleep");
+}
+
 // 安定時間が経過したボタンの状態確定と、長押しの連続入力を処理する
 static void updateButton(Button& b, unsigned long now) {
   if (b.settling) {
@@ -71,12 +85,20 @@ static void updateButton(Button& b, unsigned long now) {
       b.pressed = level;
       if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
-        onButton(b.pin);
+        b.pressStartMs = now;
+        b.longFired = false;
+        if (!b.longPress) onButton(b.pin);
       } else {
+        // 長押しを区別するボタンの短押しは、離したときに処理する
+        if (b.longPress && !b.longFired) onButton(b.pin);
         b.repeat = b.canRepeat;
       }
       return;
     }
+  }
+  if (b.pressed && b.longPress && !b.longFired && now - b.pressStartMs >= SW_LONG_PRESS_MS) {
+    b.longFired = true;
+    onLongPress(b.pin);
   }
   if (b.pressed && b.repeat && (long)(now - b.nextRepeatMs) >= 0) {
     b.nextRepeatMs = now + SW_REPEAT_INTERVAL_MS;
@@ -91,6 +113,7 @@ static TickType_t nextWaitTicks(unsigned long now) {
     long remain;
     if (b.settling) remain = (long)(b.changedMs + SW_DEBOUNCE_MS - now);
     else if (b.pressed && b.repeat) remain = (long)(b.nextRepeatMs - now);
+    else if (b.pressed && b.longPress && !b.longFired) remain = (long)(b.pressStartMs + SW_LONG_PRESS_MS - now);
     else continue;
     if (remain < 0) remain = 0;
     if (wait < 0 || remain < wait) wait = remain;
@@ -105,6 +128,7 @@ static void buttonTask(void*) {
     uint32_t bits = 0;
     xTaskNotifyWait(0, UINT32_MAX, &bits, nextWaitTicks(millis()));
     unsigned long now = millis();
+    if (bits) activityNote();  // スイッチのエッジは操作（離したときも数え直す）
     for (int i = 0; i < BUTTON_COUNT; i++) {
       if (bits & (1u << i)) {  // エッジのたびに安定待ちをやり直す（チャタリング除去）
         buttons[i].settling = true;
@@ -116,12 +140,15 @@ static void buttonTask(void*) {
 }
 
 // ピン・タスク・割り込みを設定する。起動時点で押されているボタンは、一度離すまで反応しない
+// （スリープから復帰するときに押したままでも、再生/一時停止や再スリープにはならない）
 bool buttonsInit() {
+  rtc_gpio_deinit((gpio_num_t)SW_PLAY_PIN);  // スリープ復帰に使った設定を解除して、通常のGPIOに戻す
   for (Button& b : buttons) pinMode(b.pin, INPUT_PULLUP);
   delay(5);  // プルアップで電位が安定するのを待つ
   for (Button& b : buttons) {
     b.pressed = digitalRead(b.pin) == LOW;
     b.repeat = b.canRepeat && !b.pressed;
+    b.longFired = b.pressed;  // 起動時に押されていた場合は、離すまで短押し・長押しとして扱わない
   }
   if (xTaskCreatePinnedToCore(buttonTask, "buttons", SW_TASK_STACK, nullptr, SW_TASK_PRIORITY,
                               &buttonTaskHandle, 1) != pdPASS) {
