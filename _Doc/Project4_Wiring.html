@@ -70,7 +70,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <text x="390" y="561" class="pin">GPIO2</text>
 
 <!-- 内蔵のLED -->
-<text x="390" y="600" class="small">GPIO48: 基板の WS2812 LED（内蔵）</text>
+<text x="390" y="600" class="small">GPIO48: 基板の WS2812 LED（再生中だけ、音声のFFTで色が変わる）</text>
 
 <!-- PCM5102A（右） -->
 <rect x="760" y="100" width="210" height="400" class="box"/>
@@ -99,6 +99,6 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <tr><td>白色LED 再生中</td><td class="pin">GPIO1</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
 <tr><td>白色LED WiFi</td><td class="pin">GPIO2</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
 </table>
-<p class="note">GPIO26〜37 は Flash と OPI PSRAM が使うため、スイッチや LED には使えません。GPIO48 は基板の WS2812 LED です。</p>
+<p class="note">GPIO26〜37 は Flash と OPI PSRAM が使うため、スイッチや LED には使えません。GPIO48 は基板の WS2812 LED で、再生中に音声の FFT で色が変わります。</p>
 </body>
 </html>

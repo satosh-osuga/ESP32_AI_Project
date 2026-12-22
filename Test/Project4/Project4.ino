@@ -36,9 +36,6 @@ WifiPhase wifiPhase = WIFI_PHASE_CONNECTING;
 unsigned long wifiPhaseStartMs = 0;
 bool fatalError = false;
 bool serverStarted = false;
-uint32_t lastLedColor = 0xFFFFFFFF;
-unsigned long lastRequestMs = 0;                  // 最後にHTTPリクエストを処理した時刻
-const unsigned long CLIENT_ACTIVE_MS = 3000;      // この間リクエストが無ければ「未接続」とみなす
 
 WebServer server(HTTP_PORT);
 
@@ -100,15 +97,12 @@ void loadIpConfig() {
 }
 
 // ========== LED ==========
-// LED色を設定（同色なら何もしない）
-void writeLed(uint8_t r, uint8_t g, uint8_t b) {
-  uint32_t color = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
-  if (color == lastLedColor) return;
+// WS2812：再生中の音声のスペクトラム（低域→赤、中域→緑、高域→青）に合わせて、ゆっくり色が変わる。再生中でなければ消灯
+static uint32_t lastLedColor = 0xFFFFFFFF;
+static void writeLed(uint8_t r, uint8_t g, uint8_t b) {
+  const uint32_t color = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+  if (color == lastLedColor) return;  // 同色なら何もしない
   lastLedColor = color;
-
-  r = (uint16_t)r * LED_BRIGHTNESS / 255;
-  g = (uint16_t)g * LED_BRIGHTNESS / 255;
-  b = (uint16_t)b * LED_BRIGHTNESS / 255;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   rgbLedWrite(LED_PIN, r, g, b);
 #else
@@ -116,11 +110,27 @@ void writeLed(uint8_t r, uint8_t g, uint8_t b) {
 #endif
 }
 
-// 指定色で点滅（500ms周期）
-void blinkLed(uint8_t r, uint8_t g, uint8_t b) {
-  bool on = (millis() / LED_BLINK_INTERVAL_MS) % 2 == 0;
-  if (on) writeLed(r, g, b);
-  else writeLed(0, 0, 0);
+// 3帯域の強さ（0〜1）を一次遅れで追従させて、色にする。値は静的なので、LEDのタスクだけが呼ぶこと
+static void updateSpectrumLed(unsigned long now) {
+  static float target[3] = {};  // 帯域の強さ（FFTの結果。新しい波形が来るまで保持）
+  static float shown[3] = {};   // 表示している強さ
+  static unsigned long last = 0;
+  static unsigned long lastFx = 0;
+  if (lastFx && now - lastFx < LED_FX_UPDATE_MS) return;
+  const float dt = lastFx ? (float)(now - lastFx) : (float)LED_FX_UPDATE_MS;
+  lastFx = now;
+
+  const bool playing = playerState == PLAYER_PLAYING && !playerPaused;
+  if (playing) spectrumBands(target);
+  for (int i = 0; i < 3; i++) {
+    const float goal = playing ? target[i] : 0.0f;
+    const float tau = goal > shown[i] ? (float)LED_FX_RISE_MS : (float)LED_FX_FALL_MS;
+    shown[i] += (goal - shown[i]) * (1.0f - expf(-dt / tau));
+  }
+  // 2乗で、強い帯域を際立たせる（小さい帯域は暗くなって、色が濁らない）。明るさの上限は LED_BRIGHTNESS
+  uint8_t rgb[3];
+  for (int i = 0; i < 3; i++) rgb[i] = (uint8_t)(shown[i] * shown[i] * LED_BRIGHTNESS + 0.5f);
+  writeLed(rgb[0], rgb[1], rgb[2]);
 }
 
 // 白色LED（PWM）：再生中はゆっくり明暗、WiFi接続中は一定の明るさで点灯
@@ -167,28 +177,8 @@ static void ledsShutdown() {
 static void statusLedTask(void*) {
   for (;;) {
     updateStatusLeds();
+    updateSpectrumLed(millis());
     vTaskDelay(pdMS_TO_TICKS(LED_UPDATE_MS));
-  }
-}
-
-// SFTPクライアントが接続中か
-static bool sftpClientActive() {
-  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
-    if (sessions[i].active()) return true;
-  }
-  return false;
-}
-
-// 現在の状態に応じたLED表示を更新
-void updateLed() {
-  if (fatalError || wifiPhase == WIFI_PHASE_FAILED) {
-    blinkLed(255, 80, 0);  // オレンジ点滅：エラー
-  } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
-    blinkLed(255, 0, 0);   // 赤点滅：WiFi接続中
-  } else if (sftpClientActive() || (lastRequestMs != 0 && millis() - lastRequestMs < CLIENT_ACTIVE_MS)) {
-    blinkLed(0, 255, 0);   // 緑点滅：SFTPクライアント接続中、またはWebアクセス中
-  } else {
-    blinkLed(0, 0, 255);   // 青点滅：WiFi接続済み・クライアント未接続（SFTP/Web）
   }
 }
 
@@ -315,7 +305,6 @@ void handleVolume() {
 
 // 未定義のURL
 void handleNotFound() {
-  lastRequestMs = millis();
   server.send(404, "text/plain; charset=utf-8", "404 Not Found");
 }
 
@@ -336,7 +325,6 @@ static bool checkHost() {
 // ページと状態の取得
 static void onRead(const char* path, void (*handler)()) {
   server.on(path, HTTP_GET, [handler]() {
-    lastRequestMs = millis();
     if (checkHost()) handler();
   });
 }
@@ -344,7 +332,6 @@ static void onRead(const char* path, void (*handler)()) {
 // 再生などの操作
 static void onControl(const char* path, void (*handler)()) {
   server.on(path, HTTP_GET, [handler]() {
-    lastRequestMs = millis();
     if (!checkHost()) return;
     activityNote();  // 操作は、自動スリープの時間を数え直す
     if (server.header(CONTROL_HEADER) != "1") {
@@ -515,7 +502,8 @@ void setup() {
   ledcAttach(WIFI_LED_PIN, LED_PWM_FREQ_HZ, LED_PWM_BITS);
   statusLedWrite(PLAY_LED_PIN, 0);
   statusLedWrite(WIFI_LED_PIN, 0);
-  xTaskCreate(statusLedTask, "statusLed", 3072, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle);
+  spectrumInit();
+  xTaskCreatePinnedToCore(statusLedTask, "statusLed", 4096, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle, 0);
   // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
@@ -571,7 +559,6 @@ void loop() {
     bootLogSleep(buttonSleepRequested ? "Manual" : "Silence");  // 寝た理由を記録する
     enterSleep();
   }
-  updateLed();
   transferPausePoll();  // 転送のために止めた再生を、転送の後で再開する
   handleSerial();
   if (fatalError) {

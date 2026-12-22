@@ -11,6 +11,7 @@
 #include <atomic>
 #include <driver/gpio.h>
 #include "Activity.h"
+#include "Spectrum.h"
 
 static const uint32_t PCM_RING_FRAMES = 65536;  // 左右1組を1フレームとする（512KB。96kHzで約0.7秒分）。2のべき乗にすること
 static const int PCM_OUT_FRAMES = 240;          // 1回にI2Sへ送るフレーム数（DMAバッファ1個分）
@@ -297,6 +298,10 @@ static void audioOutTask(void*) {
     pcmOutputFailed = false;
     feeding = true;
     memcpy(out, pcmRing + pos * 2, n * 2 * sizeof(int32_t));
+
+    // LEDのスペクトラム用（音量とフェードの適用前に渡す）。48kHzを超える場合は1つおきに間引いて、帯域の分け方をそろえる
+    const int skip = rate > 48000 ? 2 : 1;
+    spectrumFeed(out, n, skip, rate / skip);
 
     const int32_t gain = audioOutGain();
     // 音を出していれば、自動スリープの時間を数え直す。大きさは音量を適用する前で調べる（小さい音量でも、

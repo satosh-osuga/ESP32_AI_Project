@@ -1,0 +1,134 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
+#ifndef SPECTRUM_H
+#define SPECTRUM_H
+
+// 再生中の音声を3つの帯域（低・中・高）に分けた強さを求める（LEDの色用）。
+// 音声の出力タスクは spectrumFeed() で波形をコピーするだけで、FFTは LED のタスクが spectrumBands() で行う。
+// FFT は Project9 の Spectrum.h と同じ（1024点、ハン窓）。左右は平均してモノラルにする。
+
+#include <Arduino.h>
+#include <math.h>
+
+const int SPECTRUM_FFT_SIZE = 1024;
+const int SPECTRUM_BANDS = 3;                  // 低・中・高（赤・緑・青に対応）
+const float SPECTRUM_EDGES_HZ[SPECTRUM_BANDS + 1] = { 20.0f, 250.0f, 2500.0f, 16000.0f };
+// 音楽は高音ほど弱いので、帯域ごとに持ち上げて、3つの色が同じくらい出るようにする
+const float SPECTRUM_BAND_GAIN_DB[SPECTRUM_BANDS] = { 0.0f, 8.0f, 16.0f };
+const float SPECTRUM_FLOOR_DB = -75.0f;        // この大きさ以下は 0
+const float SPECTRUM_TOP_DB = -25.0f;          // この大きさ以上は 1
+
+static portMUX_TYPE spectrumMux = portMUX_INITIALIZER_UNLOCKED;
+static int16_t spectrumRing[SPECTRUM_FFT_SIZE];  // 直近の波形（リング）。spectrumMuxで保護
+static uint32_t spectrumPos = 0;                 // 次に書く位置。spectrumMuxで保護
+static uint32_t spectrumRate = 0;                // spectrumMuxで保護
+static uint32_t spectrumSerial = 0;              // spectrumMuxで保護。波形が更新されるたびに増える
+
+// 出力タスクから呼ぶ：音量を適用する前の波形（32bit・ステレオ）を渡す。
+// skip が 2 のときは1つおきに間引く（48kHzを超える場合。帯域の分け方をそろえるため）。rate は間引いた後の値
+static void spectrumFeed(const int32_t* frames, int count, int skip, uint32_t rate) {
+  portENTER_CRITICAL(&spectrumMux);
+  uint32_t pos = spectrumPos;
+  for (int i = 0; i < count; i += skip) {
+    spectrumRing[pos] = (int16_t)(((frames[2 * i] >> 16) + (frames[2 * i + 1] >> 16)) / 2);
+    pos = (pos + 1) & (SPECTRUM_FFT_SIZE - 1);
+  }
+  spectrumPos = pos;
+  spectrumRate = rate;
+  spectrumSerial++;
+  portEXIT_CRITICAL(&spectrumMux);
+}
+
+static float spectrumWindow[SPECTRUM_FFT_SIZE];
+static float spectrumData[SPECTRUM_FFT_SIZE * 2];  // 実部・虚部の順
+static float spectrumCos[SPECTRUM_FFT_SIZE / 2];
+static float spectrumSin[SPECTRUM_FFT_SIZE / 2];
+static uint16_t spectrumReverse[SPECTRUM_FFT_SIZE];  // ビット反転の対応表
+static int16_t spectrumCopy[SPECTRUM_FFT_SIZE];      // 解析する波形（古い順。LEDのタスクだけが使う）
+
+static void spectrumInit() {
+  const int bits = 10;  // log2(SPECTRUM_FFT_SIZE)
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    spectrumWindow[i] = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * i / (SPECTRUM_FFT_SIZE - 1));  // ハン窓
+    int r = 0;
+    for (int b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+    spectrumReverse[i] = r;
+  }
+  for (int k = 0; k < SPECTRUM_FFT_SIZE / 2; k++) {
+    spectrumCos[k] = cosf(2.0f * (float)M_PI * k / SPECTRUM_FFT_SIZE);
+    spectrumSin[k] = sinf(2.0f * (float)M_PI * k / SPECTRUM_FFT_SIZE);
+  }
+}
+
+// 基数2のFFT（spectrumData をその場で変換する。正規化なし）
+static void spectrumFft() {
+  float* d = spectrumData;
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    int j = spectrumReverse[i];
+    if (j > i) {
+      std::swap(d[2 * i], d[2 * j]);
+      std::swap(d[2 * i + 1], d[2 * j + 1]);
+    }
+  }
+  for (int len = 2; len <= SPECTRUM_FFT_SIZE; len <<= 1) {
+    int half = len / 2, step = SPECTRUM_FFT_SIZE / len;
+    for (int i = 0; i < SPECTRUM_FFT_SIZE; i += len) {
+      for (int k = 0; k < half; k++) {
+        float wr = spectrumCos[k * step], wi = -spectrumSin[k * step];
+        float* a = d + 2 * (i + k);
+        float* b = d + 2 * (i + k + half);
+        float tr = b[0] * wr - b[1] * wi;
+        float ti = b[0] * wi + b[1] * wr;
+        b[0] = a[0] - tr;
+        b[1] = a[1] - ti;
+        a[0] += tr;
+        a[1] += ti;
+      }
+    }
+  }
+}
+
+// 直近の波形を解析して、3帯域の強さ（0〜1。dB を直線に割り当てる）を levels に入れる。
+// 前回の呼び出しから新しい波形が無ければ false（levels は変えない）
+static bool spectrumBands(float* levels) {
+  static uint32_t lastSerial = 0;
+  uint32_t rate = 0;
+  bool fresh = false;
+  portENTER_CRITICAL(&spectrumMux);
+  if (spectrumSerial != lastSerial) {
+    lastSerial = spectrumSerial;
+    const uint32_t pos = spectrumPos;  // 一番古いサンプルの位置
+    memcpy(spectrumCopy, spectrumRing + pos, (SPECTRUM_FFT_SIZE - pos) * sizeof(int16_t));
+    memcpy(spectrumCopy + (SPECTRUM_FFT_SIZE - pos), spectrumRing, pos * sizeof(int16_t));
+    rate = spectrumRate;
+    fresh = true;
+  }
+  portEXIT_CRITICAL(&spectrumMux);
+  if (!fresh || rate == 0) return false;
+
+  for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    spectrumData[2 * i] = spectrumCopy[i] / 32768.0f * spectrumWindow[i];
+    spectrumData[2 * i + 1] = 0.0f;
+  }
+  spectrumFft();
+
+  const float binHz = (float)rate / SPECTRUM_FFT_SIZE;
+  const float nyquist = rate / 2.0f;
+  const float reference = SPECTRUM_FFT_SIZE / 4.0f;  // 最大振幅の正弦波が 0dB になる値
+  int first = max(1, (int)(SPECTRUM_EDGES_HZ[0] / binHz));
+  for (int band = 0; band < SPECTRUM_BANDS; band++) {
+    const float edge = min(SPECTRUM_EDGES_HZ[band + 1], nyquist);
+    const int end = min(max(first + 1, (int)(edge / binHz)), SPECTRUM_FFT_SIZE / 2);
+    float peak = 0.0f;
+    for (int k = first; k < end; k++) {
+      const float re = spectrumData[2 * k], im = spectrumData[2 * k + 1];
+      peak = max(peak, re * re + im * im);
+    }
+    const float db = 10.0f * log10f(peak / (reference * reference) + 1e-12f) + SPECTRUM_BAND_GAIN_DB[band];
+    levels[band] = constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f);
+    first = end;
+  }
+  return true;
+}
+
+#endif  // SPECTRUM_H

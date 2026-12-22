@@ -166,6 +166,14 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。再生の�
 配線: 3.3V → 抵抗（330Ω〜1kΩ） → LEDアノード、カソード → GPIO。GPIOがLOWで点灯する。
 PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転して出力する。明暗の更新は専用タスクが15msごとに行う。
 
+### 基板のLED（WS2812 / GPIO48）
+
+再生中だけ点灯し、再生中でないとき（停止、一時停止、スリープ前）は消灯する。再生中の音声を1024点のFFTで解析し、低域（20〜250Hz）を赤、中域（250Hz〜2.5kHz）を緑、高域（2.5kHz〜16kHz）を青の強さにして色を決める。色と明るさは一次遅れで変えるので、ゆっくり滑らかに変化する（立ち上がり約200ms、立ち下がり約800ms）。
+
+- 時定数と更新間隔は `config.h` の `LED_FX_RISE_MS`、`LED_FX_FALL_MS`、`LED_FX_UPDATE_MS`、明るさの上限は `LED_BRIGHTNESS`
+- 帯域の補正値と dB の範囲は `Spectrum.h` の `SPECTRUM_BAND_GAIN_DB`、`SPECTRUM_FLOOR_DB`、`SPECTRUM_TOP_DB`
+- FFTは、出力タスクとは別の低優先度タスク（core 0）で行う
+
 ### 操作スイッチ
 
 | SW | ピン | 機能 |
