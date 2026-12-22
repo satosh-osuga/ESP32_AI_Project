@@ -127,7 +127,7 @@ TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・�
 <details>
 <summary><h2>Project4 - ネットワーク音楽プレーヤー（PCM5102A / I2S）</h2></summary>
 
-Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インターネット上のMP3をHTTP/HTTPSで取得し、PCM5102A DACでステレオ再生する。再生リスト（URL一覧）はFATFSの `/playlist.txt` で、SFTPで差し替えられる。
+Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。再生の処理は Project9 に合わせてある（画面、Bluetooth、電池、スリープは除く）。NAS（SMB、DLNA）の曲、またはHTTP/HTTPSのURLを、PCM5102A DACでステレオ再生する。
 
 ### 配線（PCM5102Aモジュール）
 
@@ -145,8 +145,8 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 ### セットアップ
 
 1. `Test/Project4/config.example.h` を `Test/Project4/config.h` としてコピーし、WiFiのSSID・パスワードを書き換える（IP初期値は 192.168.1.226）
-2. Arduino IDE を[共通の設定](#共通の-arduino-ide-設定)にし、`partitions.csv` を使って書き込む。外部ライブラリは不要（MP3デコーダ minimp3 を `minimp3.h` として同梱、CC0）
-3. SFTPで `/playlist.txt` を編集してアップロードする（初回起動時に雛形を自動作成）
+2. `partitions.csv` を使い、外部ライブラリは `libraries/`（`esp_audio_codec`）を指定してコンパイルする（`--libraries d:/ESP32_AI_Project/libraries`）。MP3デコーダ minimp3（CC0）と libsmb2（LGPL-2.1、`src/libsmb2/`）は同梱
+3. SFTPで `/nas.txt`（NAS・DLNAの接続先）または `/playlist.txt`（URL一覧）を編集してアップロードする（初回起動時に雛形を自動作成）
 4. `http://192.168.1.226/` で再生状態の確認・操作ができる
 
 ### 白色LED
@@ -164,30 +164,35 @@ Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。インタ�
 |---|---|---|
 | 音量下げ | GPIO17 | 1回で5下げる（長押しで連続） |
 | 音量上げ | GPIO15 | 1回で5上げる（長押しで連続） |
-| 再生/停止 | GPIO16 | 一時停止と再開の切り替え（長く止めると接続が切れ、次の曲に進むことがある） |
+| 再生/停止 | GPIO16 | 一時停止と再開の切り替え |
 
-配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。GPIO35〜37はOPI PSRAMが使用するため使えない。
+配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。GPIO35〜37はOPI PSRAMが使用するため使えない。スイッチは割り込みで専用タスクが処理する。起動時に押されているスイッチは、離すまで反応しない。
 
-### プレイリスト（/playlist.txt）
+### 再生元
 
-- 1行1URL（`http://` または `https://`）。`#` で始まる行と空行は無視。最大100曲、末尾まで再生したら先頭に戻る
-- SFTPで内容を変えてアップロードすると約2〜4秒後に自動で読み直し、先頭の曲から再生し直す（再起動不要）
-- HTTPSは証明書を検証しない（自己署名・期限切れでも接続する）。リダイレクトは追従する（ただし `http://` から `https://` への転送は不可。その場合は `https://` のURLを書く）
+- NAS（SMB）、DLNA（MiniDLNA）、URLの `/playlist.txt` に対応する。`/nas.txt` の書き方は Project6 の「NASの設定」と同じ
+- 曲一覧は `/nasPlayList.txt` に保存する。フォルダー、再生モード（通常、フォルダーリピート、フォルダーランダム、1曲リピート）、曲の選択、シークをWeb画面とAPIで操作できる
+- URLのプレイリストは、1行1URL（`#` はコメント）。HTTPSは証明書を検証しない。`http://` から `https://` への転送は不可
+- 再生できる形式: MP3、FLAC、AAC、M4A（ALAC含む）。詳細は [Project9 の README](../Project9/README.md#再生できる形式の補足)
+- 音声はPSRAMのリングバッファを介して専用タスクが出力する。一時停止と再開は0.5秒のフェードを付ける
+- 音量は0〜100（2乗カーブ、初期値60）。NVSに保存し、再起動後も引き継ぐ
 
-### 再生仕様
+### SFTP
 
-- 対応形式: MP3（MPEG-1/2/2.5 Layer III、CBR/VBR、モノラルは両チャンネルに複製）。ID3v2タグは読み飛ばす
-- 受信バッファ128KB（PSRAM）。1/4溜まってから再生を開始し、10秒無受信・HTTPエラー・接続失敗の曲は5秒後に次へ進む
-- 再生は専用タスク（core 1）で動くため、Web/SFTP操作中も途切れにくい
-- 音量は0〜100（2乗カーブ、初期値60）
+- 同時に2接続まで。32KBを超えるファイルの転送中は再生を自動で一時停止し、転送が終わって約3秒後に再開する
+- 受信データは8KBずつ書き込み、そのたびに10ms待つ。タスクウォッチドッグは20秒
+- シリアル（115200 bps）で `df` を送ると、FATFSの空き容量とファイル一覧を出力する
+- 起動のたびに `/Log/boot.log` へ時刻と起動理由を追記する
 
 ### Web API
 
-`/api/status`（状態＋プレイヤー情報のJSON）、`/api/next`、`/api/prev`、`/api/pause`（再生/一時停止の切替）、`/api/volume?v=0-100`
+`/api/status`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`
+
+操作のAPIは、Web画面が付ける `X-Player: 1` ヘッダーが必要。Host は本体のIPアドレスのときだけ受け付ける。
 
 ### 注意
 
-- FATFSに Project3 の `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、プレイヤー用の画面が作成される
+- FATFSに古い `/index.html` が残っていると、旧画面が表示される。SFTPで削除して再起動すれば、新しい画面が作成される
 - LED・SFTPの使い方・`/ipconfig.txt` は Project3 と同じ
 
 </details>

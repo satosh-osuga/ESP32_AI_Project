@@ -1,7 +1,12 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #ifndef BUTTONS_H
 #define BUTTONS_H
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止
+// 音量は押し続けると連続して変わる。再生/一時停止は、押したときにすぐ働く。
+// GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
+// 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
 
 #include "config.h"
@@ -9,27 +14,28 @@
 
 struct Button {
   uint8_t pin;
-  bool repeat;                 // 長押しで連続入力するか
-  bool raw;                    // 直近の読み取り値（true=押下）
-  bool pressed;                // チャタリング除去後の状態
-  unsigned long changedMs;     // rawが変化した時刻
+  bool canRepeat;              // 長押しで連続入力するボタンか
+  bool repeat;                 // 今の押下で連続入力するか
+  bool pressed;                // チャタリング除去後の状態（true=押下）
+  bool settling;               // エッジを検出し、安定待ちの状態
+  unsigned long changedMs;     // 最後にエッジを検出した時刻
   unsigned long nextRepeatMs;  // 次の連続入力の時刻
 };
 
 static Button buttons[] = {
-  { SW_VOL_DOWN_PIN, true, false, false, 0, 0 },
-  { SW_VOL_UP_PIN, true, false, false, 0, 0 },
-  { SW_PLAY_PIN, false, false, false, 0, 0 },
+  { SW_VOL_DOWN_PIN, true, true, false, false, 0, 0 },
+  { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
+  { SW_PLAY_PIN, false, false, false, false, 0, 0 },
 };
+static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
-// ピンを設定する。起動時点で押されているボタンは、一度離すまで反応しない
-void buttonsInit() {
-  for (Button& b : buttons) pinMode(b.pin, INPUT_PULLUP);
-  delay(5);  // プルアップで電位が安定するのを待つ
-  for (Button& b : buttons) {
-    b.raw = b.pressed = digitalRead(b.pin) == LOW;
-    b.repeat = b.repeat && !b.pressed;
-  }
+static TaskHandle_t buttonTaskHandle = nullptr;
+
+// 割り込みハンドラ：どのボタンが変化したかをビットでタスクに通知するだけ
+static void IRAM_ATTR buttonIsr(void* arg) {
+  BaseType_t woken = pdFALSE;
+  xTaskNotifyFromISR(buttonTaskHandle, 1u << (uintptr_t)arg, eSetBits, &woken);
+  portYIELD_FROM_ISR(woken);
 }
 
 // ボタンが押された（または連続入力の）ときの処理
@@ -43,30 +49,78 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
-// メインループから呼ぶ
-void buttonsPoll() {
-  unsigned long now = millis();
-  for (Button& b : buttons) {
-    bool raw = digitalRead(b.pin) == LOW;
-    if (raw != b.raw) {
-      b.raw = raw;
-      b.changedMs = now;
-    }
-    if (now - b.changedMs < SW_DEBOUNCE_MS) continue;
-
-    if (raw != b.pressed) {
-      b.pressed = raw;
-      if (raw) {
+// 安定時間が経過したボタンの状態確定と、長押しの連続入力を処理する
+static void updateButton(Button& b, unsigned long now) {
+  if (b.settling) {
+    if (now - b.changedMs < SW_DEBOUNCE_MS) return;
+    b.settling = false;
+    bool level = digitalRead(b.pin) == LOW;
+    if (level != b.pressed) {
+      b.pressed = level;
+      if (level) {
         b.nextRepeatMs = now + SW_REPEAT_DELAY_MS;
         onButton(b.pin);
       } else {
-        b.repeat = (b.pin != SW_PLAY_PIN);
+        b.repeat = b.canRepeat;
       }
-    } else if (b.pressed && b.repeat && (long)(now - b.nextRepeatMs) >= 0) {
-      b.nextRepeatMs = now + SW_REPEAT_INTERVAL_MS;
-      onButton(b.pin);
+      return;
     }
   }
+  if (b.pressed && b.repeat && (long)(now - b.nextRepeatMs) >= 0) {
+    b.nextRepeatMs = now + SW_REPEAT_INTERVAL_MS;
+    onButton(b.pin);
+  }
+}
+
+// 次に時間で処理すべきことがあるまでの待ち時間（無ければ割り込みが来るまで待つ）
+static TickType_t nextWaitTicks(unsigned long now) {
+  long wait = -1;
+  for (const Button& b : buttons) {
+    long remain;
+    if (b.settling) remain = (long)(b.changedMs + SW_DEBOUNCE_MS - now);
+    else if (b.pressed && b.repeat) remain = (long)(b.nextRepeatMs - now);
+    else continue;
+    if (remain < 0) remain = 0;
+    if (wait < 0 || remain < wait) wait = remain;
+  }
+  if (wait < 0) return portMAX_DELAY;
+  TickType_t ticks = pdMS_TO_TICKS(wait);
+  return ticks > 0 ? ticks : 1;
+}
+
+static void buttonTask(void*) {
+  for (;;) {
+    uint32_t bits = 0;
+    xTaskNotifyWait(0, UINT32_MAX, &bits, nextWaitTicks(millis()));
+    unsigned long now = millis();
+    for (int i = 0; i < BUTTON_COUNT; i++) {
+      if (bits & (1u << i)) {  // エッジのたびに安定待ちをやり直す（チャタリング除去）
+        buttons[i].settling = true;
+        buttons[i].changedMs = now;
+      }
+      updateButton(buttons[i], now);
+    }
+  }
+}
+
+// ピン・タスク・割り込みを設定する。起動時点で押されているボタンは、一度離すまで反応しない
+bool buttonsInit() {
+  for (Button& b : buttons) pinMode(b.pin, INPUT_PULLUP);
+  delay(5);  // プルアップで電位が安定するのを待つ
+  for (Button& b : buttons) {
+    b.pressed = digitalRead(b.pin) == LOW;
+    b.repeat = b.canRepeat && !b.pressed;
+  }
+  if (xTaskCreatePinnedToCore(buttonTask, "buttons", SW_TASK_STACK, nullptr, SW_TASK_PRIORITY,
+                              &buttonTaskHandle, 1) != pdPASS) {
+    return false;
+  }
+  for (int i = 0; i < BUTTON_COUNT; i++) {
+    attachInterruptArg(digitalPinToInterrupt(buttons[i].pin), buttonIsr, (void*)(uintptr_t)i, CHANGE);
+  }
+  // 初期状態の読み取りから割り込み設定までの間の変化を取りこぼさないよう、一度全ボタンを確認する
+  xTaskNotify(buttonTaskHandle, (1u << BUTTON_COUNT) - 1, eSetBits);
+  return true;
 }
 
 #endif  // BUTTONS_H

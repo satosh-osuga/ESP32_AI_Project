@@ -1,14 +1,33 @@
+// Copyright (c) 2026 Satoshi.Osuga
+// SPDX-License-Identifier: MIT
 #include <WiFi.h>
 #include <WebServer.h>
 #include <FFat.h>
 #include <esp_arduino_version.h>
 #include <esp_sntp.h>
+#include <esp_task_wdt.h>
 #include <time.h>
 #include "config.h"
 #include "SshServer.h"
 #include "Sftp.h"
 #include "Player.h"
 #include "Buttons.h"
+#include "BootLog.h"
+#include "DiskTool.h"
+#include "IndexHtml.h"
+
+// ========== 監視 ==========
+const uint32_t TASK_WDT_TIMEOUT_MS = 20000;  // CPU0 のアイドルタスクがこの時間動けなければ、再起動する（コアの初期値は 5秒）
+
+// タスクウォッチドッグの監視時間を延ばす。監視するのは、コアの初期設定と同じ CPU0 のアイドルタスクで、時間切れなら再起動する
+static void extendTaskWatchdog() {
+  esp_task_wdt_config_t config = {};
+  config.timeout_ms = TASK_WDT_TIMEOUT_MS;
+  config.idle_core_mask = 1 << 0;
+  config.trigger_panic = true;
+  const esp_err_t err = esp_task_wdt_reconfigure(&config);
+  if (err != ESP_OK) Serial.printf("Task watchdog reconfigure failed (%d)\n", (int)err);
+}
 
 // ========== 状態 ==========
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -25,8 +44,8 @@ WebServer server(HTTP_PORT);
 bool sftpStarted = false;
 String hostKeyFingerprint;
 WiFiServer sftpServer(SFTP_PORT);
-SshSession session;
-bool wasActive = false;
+SshSession sessions[SFTP_MAX_SESSIONS];
+bool wasActive[SFTP_MAX_SESSIONS] = {};
 
 // ========== IP・認証情報の設定ファイル ==========
 IPAddress localIp = LOCAL_IP;  // 実行時のIP（既定はconfig.h）
@@ -110,6 +129,14 @@ void updateStatusLeds() {
   digitalWrite(WIFI_LED_PIN, WiFi.status() == WL_CONNECTED ? STATUS_LED_ON : STATUS_LED_OFF);
 }
 
+// SFTPクライアントが接続中か
+static bool sftpClientActive() {
+  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
+    if (sessions[i].active()) return true;
+  }
+  return false;
+}
+
 // 現在の状態に応じたLED表示を更新
 void updateLed() {
   updateStatusLeds();
@@ -117,7 +144,7 @@ void updateLed() {
     blinkLed(255, 80, 0);  // オレンジ点滅：エラー
   } else if (wifiPhase == WIFI_PHASE_CONNECTING) {
     blinkLed(255, 0, 0);   // 赤点滅：WiFi接続中
-  } else if (session.active() || (lastRequestMs != 0 && millis() - lastRequestMs < CLIENT_ACTIVE_MS)) {
+  } else if (sftpClientActive() || (lastRequestMs != 0 && millis() - lastRequestMs < CLIENT_ACTIVE_MS)) {
     blinkLed(0, 255, 0);   // 緑点滅：SFTPクライアント接続中、またはWebアクセス中
   } else {
     blinkLed(0, 0, 255);   // 青点滅：WiFi接続済み・クライアント未接続（SFTP/Web）
@@ -166,56 +193,6 @@ String currentTimeString() {
 }
 
 // ========== FATFS（index.html） ==========
-// /index.html の初期内容。ページ内のJavaScriptが /api/status から状態を取得して表示する
-const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32-S3 Player</title>
-</head>
-<body>
-<h1>ESP32-S3 Music Player</h1>
-<p>状態: <span id="state">-</span> (<span id="idx">-</span>/<span id="count">-</span>)</p>
-<p>曲: <span id="url">-</span></p>
-<p>形式: <span id="fmt">-</span></p>
-<p>
-  <button onclick="api('/api/prev')">&#9198; 前</button>
-  <button onclick="api('/api/pause')">&#9199; 再生/一時停止</button>
-  <button onclick="api('/api/next')">&#9197; 次</button>
-</p>
-<p>音量: <input id="vol" type="range" min="0" max="100" oninput="api('/api/volume?v=' + this.value)"> <span id="volv">-</span></p>
-<hr>
-<p>時刻: <span id="time">-</span> / IP: <span id="ip">-</span> / RSSI: <span id="rssi">-</span> dBm / 稼働: <span id="up">-</span> s / 空きヒープ: <span id="heap">-</span></p>
-<script>
-const $ = id => document.getElementById(id);
-let dragging = false;
-$('vol').addEventListener('pointerdown', () => dragging = true);
-$('vol').addEventListener('pointerup', () => dragging = false);
-function show(d) {
-  $('time').textContent = d.time || '(時刻未同期)';
-  $('ip').textContent = d.ip;
-  $('rssi').textContent = d.rssi;
-  $('up').textContent = d.uptime_s;
-  $('heap').textContent = d.free_heap;
-  const p = d.player;
-  $('state').textContent = p.state;
-  $('idx').textContent = p.index;
-  $('count').textContent = p.count;
-  $('url').textContent = p.url || '(プレイリストが空です。/playlist.txt をSFTPで更新してください)';
-  $('fmt').textContent = p.rate ? p.rate + ' Hz / ' + (p.channels == 1 ? 'モノラル' : 'ステレオ') : '-';
-  if (!dragging) $('vol').value = p.volume;
-  $('volv').textContent = p.volume;
-}
-async function api(path) {
-  try { show(await (await fetch(path)).json()); } catch (e) {}
-}
-setInterval(() => api('/api/status'), 1000);
-api('/api/status');
-</script>
-</body>
-</html>
-)HTML";
 
 // /index.html が無ければ初期内容で作成する
 bool ensureIndexFile() {
@@ -232,7 +209,6 @@ bool ensureIndexFile() {
 // ========== Webサーバー ==========
 // "/" と "/index.html" : FATFS上の index.html を返す
 void handleRoot() {
-  lastRequestMs = millis();
   File f = FFat.open(INDEX_FILE, "r");
   if (!f) {
     server.send(500, "text/plain; charset=utf-8", "index.html not found");
@@ -248,23 +224,50 @@ void sendStatus() {
   json += ",\"rssi\":" + String(WiFi.RSSI());
   json += ",\"uptime_s\":" + String(millis() / 1000);
   json += ",\"free_heap\":" + String(ESP.getFreeHeap());
-  json += ",\"time\":\"" + currentTimeString() + "\",";
+  json += ",\"time\":\"" + currentTimeString() + "\"";
+  json += ",";
   json += playerStatusJson() + "}";
   server.send(200, "application/json", json);
 }
 
 // "/api/status" : JSONで状態を返す
 void handleStatus() {
-  lastRequestMs = millis();
   sendStatus();
 }
 
-// "/api/next" "/api/prev" "/api/pause" "/api/volume?v=0-100" : 操作して状態を返す
-void handleNext() { lastRequestMs = millis(); playerNext(); sendStatus(); }
-void handlePrev() { lastRequestMs = millis(); playerPrev(); sendStatus(); }
-void handlePause() { lastRequestMs = millis(); playerTogglePause(); sendStatus(); }
+// "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
+void handleRescan() { playerRescan(); sendStatus(); }
+void handleNext() { playerNext(); sendStatus(); }
+void handlePrev() { playerPrev(); sendStatus(); }
+void handlePause() { playerTogglePause(); sendStatus(); }
+// "/api/folders" : フォルダー一覧、"/api/folder?i=N" "/api/prevfolder" "/api/nextfolder" : フォルダー移動
+void handleFolders() { server.send(200, "application/json", playerFoldersJson()); }
+void handlePrevFolder() { playerStepFolder(-1); sendStatus(); }
+void handleNextFolder() { playerStepFolder(1); sendStatus(); }
+void handleFolder() {
+  if (server.hasArg("i")) playerSelectFolder(server.arg("i").toInt());
+  sendStatus();
+}
+// "/api/tracks?f=N" : フォルダー N の曲名の一覧、"/api/track?i=N" : プレイリスト内の位置 N の曲を再生
+void handleTracks() {
+  int folder = server.hasArg("f") ? server.arg("f").toInt() : -1;
+  server.send(200, "application/json", playerTracksJson(folder));
+}
+void handleTrack() {
+  if (server.hasArg("i")) playerSelectTrack(server.arg("i").toInt());
+  sendStatus();
+}
+// "/api/seek?ms=N&t=ID" : 再生中の曲（状態の track_id が ID）の N ミリ秒の位置へ移る
+void handleSeek() {
+  if (server.hasArg("ms") && server.hasArg("t")) playerSeek(server.arg("ms").toInt(), strtoul(server.arg("t").c_str(), nullptr, 10));
+  sendStatus();
+}
+// "/api/mode" : 再生モードを次へ、"/api/mode?v=0-3" : 指定（0:通常 1:フォルダーリピート 2:フォルダーランダム 3:1曲リピート）
+void handleMode() {
+  playerSetMode(server.hasArg("v") ? server.arg("v").toInt() : -1);
+  sendStatus();
+}
 void handleVolume() {
-  lastRequestMs = millis();
   if (server.hasArg("v")) playerSetVolume(server.arg("v").toInt());
   sendStatus();
 }
@@ -275,15 +278,61 @@ void handleNotFound() {
   server.send(404, "text/plain; charset=utf-8", "404 Not Found");
 }
 
+// ---------- アクセスの確認 ----------
+// 操作の API は、Web画面が付けるヘッダーがあるときだけ受け付ける。他のサイトのページは、確認なしにこのヘッダーを
+// 付けて送れない（ブラウザが事前の確認を行い、このサーバーは許可を返さないため）ので、勝手な操作を防げる
+static const char* const CONTROL_HEADER = "X-Player";
+
+// Host が本体のIPアドレスでなければ断る（別の名前で本体にアクセスさせる手口の対策）
+static bool checkHost() {
+  const String host = server.hostHeader();
+  const String ip = WiFi.localIP().toString();
+  if (host == ip || host == ip + ":" + String(HTTP_PORT)) return true;
+  server.send(403, "text/plain; charset=utf-8", "403 Forbidden: open this page with the IP address");
+  return false;
+}
+
+// ページと状態の取得
+static void onRead(const char* path, void (*handler)()) {
+  server.on(path, HTTP_GET, [handler]() {
+    lastRequestMs = millis();
+    if (checkHost()) handler();
+  });
+}
+
+// 再生などの操作
+static void onControl(const char* path, void (*handler)()) {
+  server.on(path, HTTP_GET, [handler]() {
+    lastRequestMs = millis();
+    if (!checkHost()) return;
+    if (server.header(CONTROL_HEADER) != "1") {
+      server.send(403, "text/plain; charset=utf-8", "403 Forbidden: X-Player header is required");
+      return;
+    }
+    handler();
+  });
+}
+
 // Webサーバーを起動する
 void startWebServer() {
-  server.on("/", HTTP_GET, handleRoot);
-  server.on("/index.html", HTTP_GET, handleRoot);
-  server.on("/api/status", HTTP_GET, handleStatus);
-  server.on("/api/next", HTTP_GET, handleNext);
-  server.on("/api/prev", HTTP_GET, handlePrev);
-  server.on("/api/pause", HTTP_GET, handlePause);
-  server.on("/api/volume", HTTP_GET, handleVolume);
+  static const char* headers[] = { CONTROL_HEADER };
+  server.collectHeaders(headers, 1);
+  onRead("/", handleRoot);
+  onRead("/index.html", handleRoot);
+  onRead("/api/status", handleStatus);
+  onRead("/api/folders", handleFolders);
+  onRead("/api/tracks", handleTracks);
+  onControl("/api/next", handleNext);
+  onControl("/api/prev", handlePrev);
+  onControl("/api/pause", handlePause);
+  onControl("/api/rescan", handleRescan);
+  onControl("/api/folder", handleFolder);
+  onControl("/api/mode", handleMode);
+  onControl("/api/track", handleTrack);
+  onControl("/api/prevfolder", handlePrevFolder);
+  onControl("/api/nextfolder", handleNextFolder);
+  onControl("/api/volume", handleVolume);
+  onControl("/api/seek", handleSeek);
   server.onNotFound(handleNotFound);
   server.begin();
   serverStarted = true;
@@ -335,8 +384,7 @@ void handleWiFi() {
     case WIFI_PHASE_CONNECTED:
       if (WiFi.status() != WL_CONNECTED) {
         Serial.println("WiFi connection lost. Reconnecting...");
-        session.end();
-        sftpReset();
+        closeSftpSessions();
         startWiFi();
       }
       break;
@@ -350,50 +398,92 @@ void handleWiFi() {
 }
 
 // ========== SFTPセッション ==========
+// SFTPの接続をすべて閉じる（開いているファイルも閉じる）
+void closeSftpSessions() {
+  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
+    if (!wasActive[i] && !sessions[i].active()) continue;
+    sessions[i].end();
+    sftpReset(i);
+    wasActive[i] = false;
+  }
+}
+
 // SFTPクライアントの受付と受信データの処理
 void handleSftp() {
   if (sftpServer.hasClient()) {
     WiFiClient incoming = sftpServer.accept();
-    if (session.active()) {
-      incoming.stop();  // 同時接続は1クライアントまで
+    int slot = -1;
+    for (int i = 0; i < SFTP_MAX_SESSIONS && slot < 0; i++) {
+      if (!sessions[i].active()) slot = i;
+    }
+    if (slot < 0) {
+      Serial.println("SSH client rejected: too many connections");
+      incoming.stop();
     } else {
-      sftpReset();
-      Serial.print("SSH client connected: ");
+      sftpReset(slot);
+      Serial.printf("SSH client connected (%d): ", slot + 1);
       Serial.println(incoming.remoteIP());
-      session.begin(incoming);
+      sessions[slot].begin(incoming);
     }
   }
 
-  if (!session.active()) {
-    if (wasActive) {
-      wasActive = false;
-      sftpReset();
-      Serial.println("SSH client disconnected");
+  for (int i = 0; i < SFTP_MAX_SESSIONS; i++) {
+    if (sessions[i].active()) {
+      wasActive[i] = true;
+      sessions[i].poll();
+      if (sessions[i].active()) sftpPump(sessions[i], i);
     }
-    return;
+    if (!sessions[i].active() && wasActive[i]) {
+      wasActive[i] = false;
+      sftpReset(i);
+      Serial.printf("SSH client disconnected (%d)\n", i + 1);
+    }
   }
-  wasActive = true;
+}
 
-  session.poll();
-  if (session.active()) sftpPump(session);
+// ========== シリアルのコマンド ==========
+// 届いている文字だけを読み（待たない）、1行そろったら実行する。改行は CR、LF、CRLF のどれでもよい。
+//   df    FATFS の容量とファイルの一覧を出す
+void handleSerial() {
+  static char line[16];
+  static size_t length = 0;  // line より長い行は、改行まで読み捨てる
+  while (Serial.available() > 0) {
+    const char c = (char)Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (length < sizeof(line)) line[length] = c;
+      if (length <= sizeof(line)) length++;
+      continue;
+    }
+    String command = length <= sizeof(line) ? String(line, length) : String();
+    length = 0;
+    command.trim();
+    if (command == "df") printDiskUsage();
+    else if (command.length() > 0) Serial.println("Unknown command. Available: df");
+  }
 }
 
 // ========== メイン ==========
 // 初期化：FATFS・設定ファイル・index.html・SSH・WiFi
 void setup() {
   Serial.begin(SERIAL_BAUDRATE);
+  extendTaskWatchdog();
   writeLed(0, 0, 0);  // 初期状態：黒
   pinMode(PLAY_LED_PIN, OUTPUT);
   pinMode(WIFI_LED_PIN, OUTPUT);
   digitalWrite(PLAY_LED_PIN, STATUS_LED_OFF);
   digitalWrite(WIFI_LED_PIN, STATUS_LED_OFF);
-  buttonsInit();
+  // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
+  setenv("TZ", NTP_TIMEZONE, 1);
+  tzset();
+  playerRestoreSettings();  // 覚えておいた音量に戻す
+  const bool fsOk = FFat.begin(true);
+  if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);
 
   Serial.println();
   Serial.println("=== ESP32-S3 Music Player Start ===");
 
-  if (!FFat.begin(true)) {
+  if (!fsOk) {
     Serial.println("FATFS mount failed");
     fatalError = true;
     return;
@@ -403,7 +493,9 @@ void setup() {
                 (unsigned)(FFat.totalBytes() / 1024));
   loadIpConfig();  // ipconfig.txt からIP・認証情報を設定
 
-  if (!sshInit(hostKeyFingerprint) || !session.allocBuffers() || !sftpInit()) {
+  bool sshOk = sshInit(hostKeyFingerprint) && sftpInit();
+  for (int i = 0; sshOk && i < SFTP_MAX_SESSIONS; i++) sshOk = sessions[i].allocBuffers();
+  if (!sshOk) {
     Serial.println("SSH initialization failed");
     fatalError = true;
     return;
@@ -428,14 +520,16 @@ void setup() {
 // メインループ
 void loop() {
   updateLed();
+  transferPausePoll();  // 転送のために止めた再生を、転送の後で再開する
+  handleSerial();
   if (fatalError) {
     delay(10);
     return;
   }
   handleWiFi();
   reportTimeSync();
+  bootLogWrite();
   playerPoll();
-  buttonsPoll();
   if (serverStarted) server.handleClient();
   if (wifiPhase == WIFI_PHASE_CONNECTED) handleSftp();
   delay(1);

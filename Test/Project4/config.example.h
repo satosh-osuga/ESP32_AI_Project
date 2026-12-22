@@ -39,10 +39,25 @@ const int I2S_LRCK_PIN = 5;                        // PCM5102A LRCK(LCK)
 const int I2S_DOUT_PIN = 6;                        // PCM5102A DIN
 const char* PLAYLIST_FILE = "/playlist.txt";       // プレイリスト（1行1URL、#はコメント。無ければ雛形を自動作成）
 const uint8_t DEFAULT_VOLUME = 60;                 // 初期音量 0-100
-const size_t STREAM_BUFFER_SIZE = 128 * 1024;      // 受信バッファ（PSRAMがあればPSRAMに確保）
+const size_t STREAM_BUFFER_SIZE = 256 * 1024;      // 受信バッファ（PSRAMがあればPSRAMに確保）
 const unsigned long STREAM_STALL_TIMEOUT_MS = 10000;   // 無受信がこの間続いたら次の曲へ
 const unsigned long TRACK_RETRY_DELAY_MS = 5000;       // 再生失敗後、次の曲へ進むまでの待ち時間
 const unsigned long PLAYLIST_CHECK_INTERVAL_MS = 2000; // プレイリスト更新の確認間隔
+
+// ========== NAS（SMB2/3の共有フォルダ） ==========
+// SERVER〜PASSWORDは、FATFSに nas.txt が無いときの初期値（作成時に書き込まれる）。通常は nas.txt を編集する
+const char* NAS_CONFIG_FILE = "/nas.txt";
+const char* NAS_SERVER = "";                          // NASのIPアドレス（空ならNASを使わず playlist.txt を再生）
+const char* NAS_SHARE = "";                           // 共有名
+const char* NAS_FOLDER = "";                          // 共有内のフォルダ（空なら共有全体）
+const char* NAS_USER = "";                            // 空ならゲスト
+const char* NAS_PASSWORD = "";
+const int NAS_TIMEOUT_S = 10;                         // SMBの応答待ちタイムアウト（秒）
+const int NAS_MAX_TRACKS = 1000;                      // プレイリストの最大曲数
+const int NAS_MAX_DEPTH = 4;                          // サブフォルダをたどる深さ
+const unsigned long NAS_RESCAN_INTERVAL_MS = 600000;  // フォルダを列挙し直す間隔（曲の切れ目で実行）
+const unsigned long NAS_RETRY_INTERVAL_MS = 10000;    // 列挙に失敗したときの再試行間隔
+const int NAS_MAX_FAILURES = 3;                       // 連続失敗がこの回数に達したら playlist.txt を再生
 
 // ========== LED設定（WS2812） ==========
 const int LED_PIN = 48;                           // DevKitC-1 v1.0=48 / v1.1=38
@@ -65,6 +80,8 @@ const int SW_VOLUME_STEP = 5;                     // 1回の音量変化
 const unsigned long SW_DEBOUNCE_MS = 30;          // チャタリング除去時間
 const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が始まるまで
 const unsigned long SW_REPEAT_INTERVAL_MS = 200;  // 連続入力の間隔
+const uint32_t SW_TASK_STACK = 4096;              // スイッチ処理タスクのスタック
+const UBaseType_t SW_TASK_PRIORITY = 6;           // 再生タスク(5)より高くして即応させる
 
 // ========== 時刻同期（NTP） ==========
 const char* NTP_SERVER1 = "ntp.nict.jp";
