@@ -417,7 +417,7 @@ poll();
 
 // スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
 // 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
-const BARS = 24, ROWS = 12;
+const BARS = 20, ROWS = 12;
 let specPlaying = false, specBusy = false, specFail = false;
 const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
 const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);

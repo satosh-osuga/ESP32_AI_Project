@@ -18,7 +18,8 @@ const float SPECTRUM_BAND_GAIN_DB[SPECTRUM_BANDS] = { 0.0f, 8.0f, 16.0f };
 const float SPECTRUM_FLOOR_DB = -75.0f;        // この大きさ以下は 0
 const float SPECTRUM_TOP_DB = -25.0f;          // この大きさ以上は 1
 
-const int SPECTRUM_WEB_BARS = 24;              // Web 画面のバーの数（対数周波数軸）
+const int SPECTRUM_WEB_BARS = 20;              // Web 画面のバーの数（対数周波数軸）
+const float SPECTRUM_WEB_MIN_HZ = 200.0f;      // これ未満は表示しない
 const float SPECTRUM_WEB_MAX_HZ = 16000.0f;
 static uint8_t spectrumWebBars[SPECTRUM_WEB_BARS];  // 最新のバー（0〜255）。spectrumMuxで保護
 
@@ -92,23 +93,18 @@ static void spectrumFft() {
   }
 }
 
-// spectrumData（FFT済み）を、ビン1（約47Hz）〜16kHz の対数軸 SPECTRUM_WEB_BARS 本にまとめて spectrumWebBars に入れる。
+// spectrumData（FFT済み）を、200Hz〜16kHz の対数軸 SPECTRUM_WEB_BARS 本にまとめて spectrumWebBars に入れる。
 // 各バーは帯域内の最大ビンの dBFS を -75〜-25dB で 0〜255 にする。高域は 100Hz から +3dB/oct 持ち上げる
-// 低域は 1バー=1ビンの線形4本、残りは対数（グラフィックイコライザー型）。
 // 境界（ビン番号）は、レートが変わったときだけ作り直す。バー i はビン [edge[i], edge[i+1])
 static void spectrumWebUpdate(float binHz, float nyquist, float reference) {
   static float edgeRate = 0.0f;
   static int edge[SPECTRUM_WEB_BARS + 1];
   if (edgeRate != binHz) {
     edgeRate = binHz;
-    // 低い4本は 1バー=1ビン（ビン1〜4）。残りは、その上端から 16kHz までの対数等分（切り捨て、前の境界+1ビン以上）
-    const int linear = 4;
-    const float fLow = (linear + 1) * binHz;
-    const float ratio = SPECTRUM_WEB_MAX_HZ / fLow;
-    edge[0] = 1;
+    // SPECTRUM_WEB_MIN_HZ〜16kHz の対数等分（切り捨て、前の境界+1ビン以上）。下端は最寄りのビン
+    edge[0] = max(1, (int)lroundf(SPECTRUM_WEB_MIN_HZ / binHz));
     for (int i = 0; i < SPECTRUM_WEB_BARS; i++) {
-      if (i < linear) { edge[i + 1] = i + 2; continue; }
-      const float f1 = fLow * powf(ratio, (float)(i + 1 - linear) / (SPECTRUM_WEB_BARS - linear));
+      const float f1 = SPECTRUM_WEB_MIN_HZ * powf(SPECTRUM_WEB_MAX_HZ / SPECTRUM_WEB_MIN_HZ, (float)(i + 1) / SPECTRUM_WEB_BARS);
       edge[i + 1] = max(edge[i] + 1, (int)(f1 / binHz));
     }
   }

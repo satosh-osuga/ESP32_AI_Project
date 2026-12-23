@@ -440,7 +440,7 @@ void handleStatus() {
   sendStatus();
 }
 
-// "/api/spectrum" : {"bars":[0〜255 x 24],"playing":true/false}（再生中でなければ全部 0）
+// "/api/spectrum" : {"bars":[0〜255 x 20],"playing":true/false}（再生中でなければ全部 0）
 void handleSpectrum() {
   const bool playing = playerState == PLAYER_PLAYING && !playerPaused;
   uint8_t bars[SPECTRUM_WEB_BARS] = {};
