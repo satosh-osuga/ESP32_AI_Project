@@ -190,6 +190,7 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 ### 再生元
 
 - NAS（SMB）、DLNA（MiniDLNA）、URLの `/playlist.txt` に対応する。`/nas.txt` の書き方は Project6 の「NASの設定」と同じ
+- `/nas.txt` の `TYPE` は `SMB`（既定）、`DLNA`、`PLAYLIST` のいずれか。`TYPE=PLAYLIST`（大文字小文字は区別しない）にすると、`SERVER` と `SHARE` が設定されていても無視して `/playlist.txt` を再生する。NAS障害時の代替表示にはならず、通常の `playlist.txt` 再生になる。`nas.txt` を更新すると自動で切り替わる
 - 曲一覧は `/nasPlayList.txt` に保存する。フォルダー、再生モード（通常、フォルダーリピート、フォルダーランダム、1曲リピート）、曲の選択、シークをWeb画面とAPIで操作できる
 - URLのプレイリストは、1行1URL（`#` はコメント）。HTTPSは証明書を検証しない。`http://` から `https://` への転送は不可
 - 再生できる形式: MP3、FLAC、AAC、M4A（ALAC含む）。詳細は [Project9 の README](../Project9/README.md#再生できる形式の補足)

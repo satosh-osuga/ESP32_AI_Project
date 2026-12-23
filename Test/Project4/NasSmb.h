@@ -24,7 +24,8 @@ struct NasConfig {
   bool dlna = false;                     // TYPE=DLNA
   String dlnaUrl, dlnaName, dlnaFolder;  // DLNA_URL、DLNA_NAME、DLNA_FOLDER
   int dlnaMaxFolders = 0;                // DLNA_MAX_FOLDERS：曲があるフォルダーの数の上限（0：制限なし）
-  bool enabled() const { return dlna || (server.length() > 0 && share.length() > 0); }
+  bool playlistOnly = false;             // TYPE=PLAYLIST：SERVER/SHARE があっても playlist.txt を使う
+  bool enabled() const { return !playlistOnly && (dlna || (server.length() > 0 && share.length() > 0)); }
 };
 
 static NasConfig nasConfig;
@@ -40,7 +41,7 @@ static bool ensureNasConfigFile() {
   File f = FFat.open(NAS_CONFIG_FILE, "w");
   if (!f) return false;
   f.print("# NAS settings. Upload via SFTP: reloaded automatically.\r\n");
-  f.print("# TYPE = SMB (default) or DLNA (MiniDLNA etc.)\r\n");
+  f.print("# TYPE = SMB (default), DLNA (MiniDLNA etc.) or PLAYLIST (use playlist.txt; SERVER/SHARE are ignored)\r\n");
   f.print("TYPE=SMB\r\n");
   f.print("# If SERVER and SHARE are set, all MP3, FLAC, AAC and M4A files under FOLDER are played (playlist.txt is not used).\r\n");
   f.print("# SERVER = IP address of the NAS, SHARE = share name, FOLDER = path inside the share (empty = whole share)\r\n");
@@ -79,7 +80,10 @@ static void loadNasConfig() {
     else if (key == "FOLDER") c.folder = val;
     else if (key == "USER") c.user = val;
     else if (key == "PASSWORD") c.password = val;
-    else if (key == "TYPE") c.dlna = val.equalsIgnoreCase("DLNA");
+    else if (key == "TYPE") {
+      c.dlna = val.equalsIgnoreCase("DLNA");
+      c.playlistOnly = val.equalsIgnoreCase("PLAYLIST");
+    }
     else if (key == "DLNA_URL") c.dlnaUrl = val;
     else if (key == "DLNA_NAME") c.dlnaName = val;
     else if (key == "DLNA_FOLDER") c.dlnaFolder = val;
