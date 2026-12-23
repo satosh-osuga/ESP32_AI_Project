@@ -46,7 +46,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
 /* 狭い幅でも、2行目の長い名前どうしが横に並ぶように詰める */
 @media (max-width:379px){.meta div{gap:6px}.meta span{padding:3px 7px}}
-#spec{display:block;width:100%;height:80px;margin-top:14px}
+#spec{display:block;width:100%;height:78px;margin-top:14px}
 #err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
 .ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0 18px}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
@@ -464,13 +464,13 @@ function specDraw(now) {
   // ブロック描画：20段。座標は実ピクセル（整数）で計算してにじみを防ぐ
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   const W = specCv.width, H = specCv.height;
-  const gap = Math.max(1, Math.round(r * 0.75)), gx = Math.max(2, Math.round(r * 3));
-  const slot = W / BARS, bh = (H - gap * (ROWS - 1)) / ROWS;
+  const gap = Math.max(1, Math.round(r * 2)), gx = Math.max(2, Math.round(r * 3));  // 段の隙間は2CSS px
+  const slot = W / BARS, bh = Math.round(r * 2);  // ブロック高さは2CSS px（20*2+19*2=78px）
   for (let i = 0; i < BARS; i++) {
     const x0 = Math.round(i * slot + gx / 2), bw = Math.round((i + 1) * slot - gx / 2) - x0;
     const lit = Math.ceil(specShown[i] * ROWS - 0.001), pk = Math.ceil(specPeak[i] * ROWS - 0.001);
     for (let j = 0; j < ROWS; j++) {
-      const y = Math.round(H - (j + 1) * bh - j * gap), hh = Math.round(H - j * bh - j * gap) - y;
+      const y = H - (j + 1) * bh - j * gap, hh = bh;
       const col = '#88D0E8';  // スカイブルー。最上段とピークは白
       if (j < lit) { specCtx.fillStyle = j === ROWS - 1 ? '#FFFFFF' : col; specCtx.globalAlpha = .85; }
       else if (j === pk - 1) { specCtx.fillStyle = '#FFFFFF'; specCtx.globalAlpha = .9; }
