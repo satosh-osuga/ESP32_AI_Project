@@ -18,6 +18,11 @@ const float SPECTRUM_BAND_GAIN_DB[SPECTRUM_BANDS] = { 0.0f, 8.0f, 16.0f };
 const float SPECTRUM_FLOOR_DB = -75.0f;        // この大きさ以下は 0
 const float SPECTRUM_TOP_DB = -25.0f;          // この大きさ以上は 1
 
+const int SPECTRUM_WEB_BARS = 24;              // Web 画面のバーの数（対数周波数軸）
+const float SPECTRUM_WEB_MIN_HZ = 20.0f;
+const float SPECTRUM_WEB_MAX_HZ = 16000.0f;
+static uint8_t spectrumWebBars[SPECTRUM_WEB_BARS];  // 最新のバー（0〜255）。spectrumMuxで保護
+
 static portMUX_TYPE spectrumMux = portMUX_INITIALIZER_UNLOCKED;
 static int16_t spectrumRing[SPECTRUM_FFT_SIZE];  // 直近の波形（リング）。spectrumMuxで保護
 static uint32_t spectrumPos = 0;                 // 次に書く位置。spectrumMuxで保護
@@ -88,6 +93,31 @@ static void spectrumFft() {
   }
 }
 
+// spectrumData（FFT済み）を、20Hz〜16kHz の対数軸 SPECTRUM_WEB_BARS 本にまとめて spectrumWebBars に入れる。
+// 各バーは帯域内の最大ビンの dBFS を -75〜-25dB で 0〜255 にする。高域は 100Hz から +3dB/oct 持ち上げる
+static void spectrumWebUpdate(float binHz, float nyquist, float reference) {
+  uint8_t bars[SPECTRUM_WEB_BARS];
+  const float ratio = SPECTRUM_WEB_MAX_HZ / SPECTRUM_WEB_MIN_HZ;
+  for (int i = 0; i < SPECTRUM_WEB_BARS; i++) {
+    const float f0 = SPECTRUM_WEB_MIN_HZ * powf(ratio, (float)i / SPECTRUM_WEB_BARS);
+    const float f1 = SPECTRUM_WEB_MIN_HZ * powf(ratio, (float)(i + 1) / SPECTRUM_WEB_BARS);
+    const int lo = max(1, (int)(f0 / binHz));
+    const int hi = min(max(lo + 1, (int)(f1 / binHz)), SPECTRUM_FFT_SIZE / 2);
+    if (f0 >= nyquist || lo >= hi) { bars[i] = 0; continue; }
+    float peak = 0.0f;
+    for (int k = lo; k < hi; k++) {
+      const float re = spectrumData[2 * k], im = spectrumData[2 * k + 1];
+      peak = max(peak, re * re + im * im);
+    }
+    const float tilt = 3.0f * max(0.0f, log2f(sqrtf(f0 * f1) / 100.0f));
+    const float db = 10.0f * log10f(peak / (reference * reference) + 1e-12f) + tilt;
+    bars[i] = (uint8_t)(constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f) * 255.0f);
+  }
+  portENTER_CRITICAL(&spectrumMux);
+  memcpy(spectrumWebBars, bars, SPECTRUM_WEB_BARS);
+  portEXIT_CRITICAL(&spectrumMux);
+}
+
 // 直近の波形を解析して、3帯域の強さ（0〜1。dB を直線に割り当てる）を levels に入れる。
 // 前回の呼び出しから新しい波形が無ければ false（levels は変えない）
 // hueWeights（省略可）には、1で頭打ちにしない強さ（0〜2）を入れる。色相の重心計算用
@@ -131,7 +161,15 @@ static bool spectrumBands(float* levels, float* hueWeights = nullptr) {
     if (hueWeights) hueWeights[band] = constrain(raw, 0.0f, 2.0f);  // 飽和させない（帯域どうしの差を残す）
     first = end;
   }
+  spectrumWebUpdate(binHz, nyquist, reference);
   return true;
+}
+
+// Web 表示用：最新のバー（0〜255）を out にコピーする。spectrumBands() がまだ動いていなければ 0
+static void spectrumWebRead(uint8_t* out) {
+  portENTER_CRITICAL(&spectrumMux);
+  memcpy(out, spectrumWebBars, SPECTRUM_WEB_BARS);
+  portEXIT_CRITICAL(&spectrumMux);
 }
 
 #endif  // SPECTRUM_H

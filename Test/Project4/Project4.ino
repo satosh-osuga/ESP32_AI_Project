@@ -440,6 +440,19 @@ void handleStatus() {
   sendStatus();
 }
 
+// "/api/spectrum" : {"bars":[0〜255 x 24],"playing":true/false}（再生中でなければ全部 0）
+void handleSpectrum() {
+  const bool playing = playerState == PLAYER_PLAYING && !playerPaused;
+  uint8_t bars[SPECTRUM_WEB_BARS] = {};
+  if (playing) spectrumWebRead(bars);
+  char json[16 + SPECTRUM_WEB_BARS * 4 + 24];
+  int n = snprintf(json, sizeof(json), "{\"bars\":[");
+  for (int i = 0; i < SPECTRUM_WEB_BARS; i++) n += snprintf(json + n, sizeof(json) - n, i ? ",%u" : "%u", bars[i]);
+  snprintf(json + n, sizeof(json) - n, "],\"playing\":%s}", playing ? "true" : "false");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
 // "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
 void handleRescan() { playerRescan(); sendStatus(); }
 void handleNext() { playerNext(); sendStatus(); }
@@ -523,6 +536,7 @@ void startWebServer() {
   onRead("/", handleRoot);
   onRead("/index.html", handleRoot);
   onRead("/api/status", handleStatus);
+  onRead("/api/spectrum", handleSpectrum);
   onRead("/api/folders", handleFolders);
   onRead("/api/tracks", handleTracks);
   onControl("/api/next", handleNext);

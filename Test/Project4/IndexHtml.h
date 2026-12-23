@@ -46,6 +46,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
 /* 狭い幅でも、2行目の長い名前どうしが横に並ぶように詰める */
 @media (max-width:379px){.meta div{gap:6px}.meta span{padding:3px 7px}}
+#spec{display:block;width:100%;height:64px;margin-top:14px}
 #err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
 .ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0 18px}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
@@ -140,6 +141,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
       <div><span id="modeTxt">-</span></div>
     </div>
   </div>
+  <canvas id="spec" aria-hidden="true"></canvas>
   <div id="err" role="alert"></div>
 
   <div class="ctrl">
@@ -362,6 +364,7 @@ function show(d) {
   const p = d.player;
   showLists(p);
   const playing = p.state == 'playing';
+  specPlaying = playing;
   $('app').classList.toggle('playing', playing);
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
 
@@ -399,6 +402,7 @@ async function api(path) {
     show(await (await fetch(path, {headers: {'X-Player': '1'}, signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined})).json());
   } catch (e) {
     badge('ng', '未接続');
+    specPlaying = false;
     $('app').classList.remove('playing');
     showError('プレーヤーに接続できません。電源とWiFiを確認してください。');
   }
@@ -410,6 +414,65 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 poll();
+
+// スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
+// 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
+const BARS = 24;
+let specPlaying = false, specBusy = false, specFail = false;
+const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
+const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);
+
+async function specFetch() {
+  if (specBusy || document.hidden) return;
+  if (!specPlaying) { specTarget.fill(0); return; }
+  specBusy = true;
+  try {
+    const d = await (await fetch('/api/spectrum', {signal: AbortSignal.timeout ? AbortSignal.timeout(2000) : undefined})).json();
+    d.bars.forEach((v, i) => { if (i < BARS) specTarget[i] = v / 255; });
+    if (!d.playing) specTarget.fill(0);
+    specFail = false;
+  } catch (e) {
+    specTarget.fill(0);
+    specFail = true;
+  } finally {
+    specBusy = false;
+  }
+}
+// 取得に失敗している間は、1秒おきに再試行する
+(function specLoop() { specFetch(); setTimeout(specLoop, specFail ? 1000 : 100); })();
+
+const specCv = $('spec'), specCtx = specCv.getContext('2d');
+let specLast = 0;
+function specDraw(now) {
+  requestAnimationFrame(specDraw);
+  const dt = Math.min(now - specLast, 100);
+  specLast = now;
+  const w = specCv.clientWidth, h = specCv.clientHeight, r = devicePixelRatio || 1;
+  if (specCv.width != Math.round(w * r) || specCv.height != Math.round(h * r)) { specCv.width = Math.round(w * r); specCv.height = Math.round(h * r); }
+  let active = false;
+  for (let i = 0; i < BARS; i++) {
+    specShown[i] = Math.max(specTarget[i], specShown[i] - dt * 0.002);
+    if (specShown[i] >= specPeak[i]) { specPeak[i] = specShown[i]; specHold[i] = 600; }
+    else if (specHold[i] > 0) specHold[i] -= dt;
+    else specPeak[i] = Math.max(specShown[i], specPeak[i] - dt * 0.0008);
+    if (specPeak[i] > 0.001) active = true;
+  }
+  if (!active && !specDraw.dirty) return;  // 全部 0 になったら、描き直さない
+  specDraw.dirty = active;
+  specCtx.setTransform(r, 0, 0, r, 0, 0);
+  specCtx.clearRect(0, 0, w, h);
+  const g = specCtx.createLinearGradient(0, h, 0, 0);
+  g.addColorStop(0, 'rgba(124,92,255,.55)');
+  g.addColorStop(1, 'rgba(34,211,238,.75)');
+  const slot = w / BARS, bw = Math.max(1, slot - 3);
+  for (let i = 0; i < BARS; i++) {
+    const x = i * slot + 1.5, bh = specShown[i] * (h - 2), ph = specPeak[i] * (h - 2);
+    specCtx.fillStyle = g;
+    specCtx.fillRect(x, h - bh, bw, bh);
+    if (ph > 1) { specCtx.fillStyle = 'rgba(238,240,255,.6)'; specCtx.fillRect(x, h - ph - 2, bw, 1.5); }
+  }
+}
+requestAnimationFrame(specDraw);
 </script>
 </body>
 </html>

@@ -205,7 +205,9 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 ### Web API
 
-`/api/status`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`
+`/api/status`、`/api/spectrum`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`
+
+`/api/spectrum` は、再生中の音声の FFT 結果を、20Hz〜16kHz を対数に24等分したバーの値（0〜255）で返す（例 `{"bars":[12,40,...],"playing":true}`）。Web画面は、再生中だけ約100msごとに取得して、canvas にスペクトラムを描く（上昇は即時、下降は少しずつ、ピークは線で保持）。再生中でないときは、すべて0で `playing:false`。
 
 操作のAPIは、Web画面が付ける `X-Player: 1` ヘッダーが必要。Host は本体のIPアドレスのときだけ受け付ける。
 
