@@ -46,7 +46,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
 /* 狭い幅でも、2行目の長い名前どうしが横に並ぶように詰める */
 @media (max-width:379px){.meta div{gap:6px}.meta span{padding:3px 7px}}
-#spec{display:block;width:100%;height:64px;margin-top:14px}
+#spec{display:block;width:100%;height:80px;margin-top:14px}
 #err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
 .ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0 18px}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
@@ -417,7 +417,7 @@ poll();
 
 // スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
 // 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
-const BARS = 24;
+const BARS = 24, ROWS = 16;
 let specPlaying = false, specBusy = false, specFail = false;
 const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
 const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);
@@ -459,18 +459,27 @@ function specDraw(now) {
   }
   if (!active && !specDraw.dirty) return;  // 全部 0 になったら、描き直さない
   specDraw.dirty = active;
-  specCtx.setTransform(r, 0, 0, r, 0, 0);
-  specCtx.clearRect(0, 0, w, h);
-  const g = specCtx.createLinearGradient(0, h, 0, 0);
-  g.addColorStop(0, 'rgba(124,92,255,.55)');
-  g.addColorStop(1, 'rgba(34,211,238,.75)');
-  const slot = w / BARS, bw = Math.max(1, slot - 3);
+  specCtx.setTransform(1, 0, 0, 1, 0, 0);
+  specCtx.clearRect(0, 0, specCv.width, specCv.height);
+  // ブロック描画：16段。座標は実ピクセル（整数）で計算してにじみを防ぐ
+  specCtx.setTransform(1, 0, 0, 1, 0, 0);
+  const W = specCv.width, H = specCv.height;
+  const gap = Math.max(1, Math.round(r * 1.5)), gx = Math.max(2, Math.round(r * 3));
+  const slot = W / BARS, bh = (H - gap * (ROWS - 1)) / ROWS;
   for (let i = 0; i < BARS; i++) {
-    const x = i * slot + 1.5, bh = specShown[i] * (h - 2), ph = specPeak[i] * (h - 2);
-    specCtx.fillStyle = g;
-    specCtx.fillRect(x, h - bh, bw, bh);
-    if (ph > 1) { specCtx.fillStyle = 'rgba(238,240,255,.6)'; specCtx.fillRect(x, h - ph - 2, bw, 1.5); }
+    const x0 = Math.round(i * slot + gx / 2), bw = Math.round((i + 1) * slot - gx / 2) - x0;
+    const lit = Math.ceil(specShown[i] * ROWS - 0.001), pk = Math.ceil(specPeak[i] * ROWS - 0.001);
+    for (let j = 0; j < ROWS; j++) {
+      const y = Math.round(H - (j + 1) * bh - j * gap), hh = Math.round(H - j * bh - j * gap) - y;
+      const t = j / (ROWS - 1);
+      const col = `rgb(${Math.round(124 - 90 * t)},${Math.round(92 + 119 * t)},${Math.round(255 - 17 * t)})`;
+      if (j < lit) { specCtx.fillStyle = col; specCtx.globalAlpha = .85; }
+      else if (j === pk - 1) { specCtx.fillStyle = '#eef0ff'; specCtx.globalAlpha = .7; }
+      else { specCtx.fillStyle = col; specCtx.globalAlpha = .08; }
+      specCtx.fillRect(x0, y, bw, hh);
+    }
   }
+  specCtx.globalAlpha = 1;
 }
 requestAnimationFrame(specDraw);
 </script>

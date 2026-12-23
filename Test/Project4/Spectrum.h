@@ -95,14 +95,25 @@ static void spectrumFft() {
 
 // spectrumData（FFT済み）を、20Hz〜16kHz の対数軸 SPECTRUM_WEB_BARS 本にまとめて spectrumWebBars に入れる。
 // 各バーは帯域内の最大ビンの dBFS を -75〜-25dB で 0〜255 にする。高域は 100Hz から +3dB/oct 持ち上げる
+// 低域は 1バー=1ビン（線形）、対数の境界がそれを超えた所から対数（グラフィックイコライザー型）。
+// 境界（ビン番号）は、レートが変わったときだけ作り直す。バー i はビン [edge[i], edge[i+1])
 static void spectrumWebUpdate(float binHz, float nyquist, float reference) {
+  static float edgeRate = 0.0f;
+  static int edge[SPECTRUM_WEB_BARS + 1];
+  if (edgeRate != binHz) {
+    edgeRate = binHz;
+    const float ratio = SPECTRUM_WEB_MAX_HZ / SPECTRUM_WEB_MIN_HZ;
+    edge[0] = 1;
+    for (int i = 0; i < SPECTRUM_WEB_BARS; i++) {
+      const float f1 = SPECTRUM_WEB_MIN_HZ * powf(ratio, (float)(i + 1) / SPECTRUM_WEB_BARS);
+      edge[i + 1] = max(edge[i] + 1, (int)(f1 / binHz));
+    }
+  }
   uint8_t bars[SPECTRUM_WEB_BARS];
-  const float ratio = SPECTRUM_WEB_MAX_HZ / SPECTRUM_WEB_MIN_HZ;
   for (int i = 0; i < SPECTRUM_WEB_BARS; i++) {
-    const float f0 = SPECTRUM_WEB_MIN_HZ * powf(ratio, (float)i / SPECTRUM_WEB_BARS);
-    const float f1 = SPECTRUM_WEB_MIN_HZ * powf(ratio, (float)(i + 1) / SPECTRUM_WEB_BARS);
-    const int lo = max(1, (int)(f0 / binHz));
-    const int hi = min(max(lo + 1, (int)(f1 / binHz)), SPECTRUM_FFT_SIZE / 2);
+    const int lo = edge[i];
+    const int hi = min(edge[i + 1], SPECTRUM_FFT_SIZE / 2);
+    const float f0 = lo * binHz, f1 = edge[i + 1] * binHz;
     if (f0 >= nyquist || lo >= hi) { bars[i] = 0; continue; }
     float peak = 0.0f;
     for (int k = lo; k < hi; k++) {
