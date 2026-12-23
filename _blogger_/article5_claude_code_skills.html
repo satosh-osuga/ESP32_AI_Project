@@ -1,0 +1,47 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>Claude Code（AI）に、スキルとプラグインをいくつか追加しました。<br>
+スキルは、AI に「この作業はこう進める」という手順や知識を足す追加部品です。<br>
+入れたものの概要と使い方を、簡単にまとめます。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/ClaudeCode/ClaudeCodeSkills.png" alt="Claude Code に入れたスキルの一覧" style="width:100%;max-width:640px;"></p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">入れ方</h2>
+
+<p>どれも Claude Code に「○○をインストールして」と日本語で頼むだけで入ります。<br>
+入れたあとは、VSCode を開き直すと使えるようになります。<br>
+pstack は昨日、そのほかは今日入れました。一部のスキルは Node.js（<code style="color:#ffd479;">npx</code> コマンド）を使うので、先に Node.js も入れました。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">入れたスキルとプラグイン</h2>
+
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">名前</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">概要</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">使い方</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">インストール元</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">pstack</td><td style="border:1px solid #888;padding:4px 8px;">60個ほどのスキル集。簡潔で確かな作業スタイル（poteto-mode）、複数の案を競わせる arena、並列で調べる swarm、厳しいレビューの interrogate など</td><td style="border:1px solid #888;padding:4px 8px;"><code style="color:#ffd479;">/poteto-help</code> で使い方を聞く。<code style="color:#ffd479;">/setup-pstack</code> で役割ごとの AI モデルを設定</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/backnotprop/pstack" style="color:#8ab4f8;">backnotprop/pstack</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Find Skills</td><td style="border:1px solid #888;padding:4px 8px;">スキルを探して入れる手伝い</td><td style="border:1px solid #888;padding:4px 8px;">「○○のスキルはある？」と聞く</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/vercel-labs/skills" style="color:#8ab4f8;">vercel-labs/skills</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Claude Mem</td><td style="border:1px solid #888;padding:4px 8px;">会話の内容を覚えて、次の会話でも思い出す</td><td style="border:1px solid #888;padding:4px 8px;">自動で動く。「前にどうやった？」と聞ける</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/thedotmack/claude-mem" style="color:#8ab4f8;">thedotmack/claude-mem</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">ponytail</td><td style="border:1px solid #888;padding:4px 8px;">変更を最小限にする「怠け者の先輩」モード。レビューや監査も</td><td style="border:1px solid #888;padding:4px 8px;"><code style="color:#ffd479;">/ponytail lite|full|ultra|off</code>、<code style="color:#ffd479;">/ponytail-review</code>、<code style="color:#ffd479;">/ponytail-audit</code></td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/DietrichGebert/ponytail" style="color:#8ab4f8;">DietrichGebert/ponytail</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">SuperPowers</td><td style="border:1px solid #888;padding:4px 8px;">計画→テスト→実装と、きちんと手順を踏む進め方</td><td style="border:1px solid #888;padding:4px 8px;">ponytail と考え方が逆なので、普段は OFF。必要なときだけ ON</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/obra/superpowers-marketplace" style="color:#8ab4f8;">obra/superpowers-marketplace</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Matt Pocock's Skills</td><td style="border:1px solid #888;padding:4px 8px;">バグ調査、テスト駆動、レビュー、考えの質問攻め（grilling）など</td><td style="border:1px solid #888;padding:4px 8px;">「このバグを調べて」「この案を突っ込んで」と頼む</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/mattpocock/skills" style="color:#8ab4f8;">mattpocock/skills</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Security Audit（Cloudflare）</td><td style="border:1px solid #888;padding:4px 8px;">コードのセキュリティ点検</td><td style="border:1px solid #888;padding:4px 8px;"><code style="color:#ffd479;">/security-audit</code> または「セキュリティを調べて」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/cloudflare/security-audit-skill" style="color:#8ab4f8;">cloudflare/security-audit-skill</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Archify</td><td style="border:1px solid #888;padding:4px 8px;">コードから構成図・流れ図を HTML で作る</td><td style="border:1px solid #888;padding:4px 8px;">「この Project の構成図を描いて」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/tt-a1i/archify" style="color:#8ab4f8;">tt-a1i/archify</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">UI UX Pro Max</td><td style="border:1px solid #888;padding:4px 8px;">画面デザインのルール集（配色、フォント、レイアウト）</td><td style="border:1px solid #888;padding:4px 8px;">画面を作る・直すときに自動で使われる</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/nextlevelbuilder/ui-ux-pro-max-skill" style="color:#8ab4f8;">nextlevelbuilder/ui-ux-pro-max-skill</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Hallmark</td><td style="border:1px solid #888;padding:4px 8px;">「AI が作ったっぽくない」Web ページのデザイン</td><td style="border:1px solid #888;padding:4px 8px;">「hallmark でページを作って」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/Nutlope/hallmark" style="color:#8ab4f8;">Nutlope/hallmark</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">impeccable</td><td style="border:1px solid #888;padding:4px 8px;">画面の点検と手直し</td><td style="border:1px solid #888;padding:4px 8px;">「この画面をレビューして」「整えて」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/pbakaus/impeccable" style="color:#8ab4f8;">pbakaus/impeccable</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Hyperframes</td><td style="border:1px solid #888;padding:4px 8px;">HTML から動画を作る（FFmpeg が必要）</td><td style="border:1px solid #888;padding:4px 8px;">「説明動画を作って」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/heygen-com/hyperframes" style="color:#8ab4f8;">heygen-com/hyperframes</a></td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Unslop</td><td style="border:1px solid #888;padding:4px 8px;">文章から AI っぽい言い回しを取る</td><td style="border:1px solid #888;padding:4px 8px;">「この文章を自然にして」</td><td style="border:1px solid #888;padding:4px 8px;"><a href="https://github.com/theclaymethod/unslop" style="color:#8ab4f8;">theclaymethod/unslop</a></td></tr>
+</table>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">気づいたこと</h2>
+
+<ul>
+<li>どれも無料です。ponytail の画面に出る「cost」は、API 料金に換算した目安で、請求ではありません。</li>
+<li>インストール時に安全性の判定（Gen・Socket・Snyk）が表示されます。「高」が出たものは中身を確認しました。</li>
+<li>考え方が逆のスキル（ponytail と SuperPowers）を同時に動かすと、AI の進め方がぶれることがあります。</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">引用元</h2>
+
+<ul>
+<li><a href="https://www.youtube.com/watch?v=HewD4MWShb4" style="color:#8ab4f8;">https://www.youtube.com/watch?v=HewD4MWShb4</a></li>
+<li><a href="https://www.youtube.com/watch?v=qjiWv0CG3d0" style="color:#8ab4f8;">https://www.youtube.com/watch?v=qjiWv0CG3d0</a></li>
+</ul>
+</div>
