@@ -207,7 +207,7 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 `/api/status`、`/api/spectrum`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`
 
-`/api/spectrum` は、再生中の音声の FFT 結果を、24本のバーの値（0〜255）で返す（例 `{"bars":[12,40,...],"playing":true}`）。バーは、低域（約47Hz〜600Hz）が1ビン（約47Hz）ずつ、それより上は対数に分け、16kHz まで。Web画面は、再生中だけ約100msごとに取得して、canvas に16段のブロックで描く（上昇は即時、下降は少しずつ、ピークは1ブロックで保持）。再生中でないときは、すべて0で `playing:false`。
+`/api/spectrum` は、再生中の音声の FFT 結果を、24本のバーの値（0〜255）で返す（例 `{"bars":[12,40,...],"playing":true}`）。バーは、低域（約47Hz〜300Hz）が1ビン（約47Hz）ずつ、それより上は対数に分け、16kHz まで。Web画面は、再生中だけ約100msごとに取得して、canvas に12段のブロックで描く（スカイブルー、最上段とピークは白。上昇は即時、下降は少しずつ）。再生中でないときは、すべて0で `playing:false`。
 
 操作のAPIは、Web画面が付ける `X-Player: 1` ヘッダーが必要。Host は本体のIPアドレスのときだけ受け付ける。
 

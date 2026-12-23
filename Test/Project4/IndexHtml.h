@@ -417,7 +417,7 @@ poll();
 
 // スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
 // 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
-const BARS = 24, ROWS = 16;
+const BARS = 24, ROWS = 12;
 let specPlaying = false, specBusy = false, specFail = false;
 const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
 const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);
@@ -461,7 +461,7 @@ function specDraw(now) {
   specDraw.dirty = active;
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   specCtx.clearRect(0, 0, specCv.width, specCv.height);
-  // ブロック描画：16段。座標は実ピクセル（整数）で計算してにじみを防ぐ
+  // ブロック描画：12段。座標は実ピクセル（整数）で計算してにじみを防ぐ
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   const W = specCv.width, H = specCv.height;
   const gap = Math.max(1, Math.round(r * 1.5)), gx = Math.max(2, Math.round(r * 3));
@@ -471,10 +471,9 @@ function specDraw(now) {
     const lit = Math.ceil(specShown[i] * ROWS - 0.001), pk = Math.ceil(specPeak[i] * ROWS - 0.001);
     for (let j = 0; j < ROWS; j++) {
       const y = Math.round(H - (j + 1) * bh - j * gap), hh = Math.round(H - j * bh - j * gap) - y;
-      const t = j / (ROWS - 1);
-      const col = `rgb(${Math.round(124 - 90 * t)},${Math.round(92 + 119 * t)},${Math.round(255 - 17 * t)})`;
-      if (j < lit) { specCtx.fillStyle = col; specCtx.globalAlpha = .85; }
-      else if (j === pk - 1) { specCtx.fillStyle = '#eef0ff'; specCtx.globalAlpha = .7; }
+      const col = '#88D0E8';  // スカイブルー。最上段とピークは白
+      if (j < lit) { specCtx.fillStyle = j === ROWS - 1 ? '#FFFFFF' : col; specCtx.globalAlpha = .85; }
+      else if (j === pk - 1) { specCtx.fillStyle = '#FFFFFF'; specCtx.globalAlpha = .9; }
       else { specCtx.fillStyle = col; specCtx.globalAlpha = .08; }
       specCtx.fillRect(x0, y, bw, hh);
     }
