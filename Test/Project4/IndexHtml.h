@@ -417,7 +417,7 @@ poll();
 
 // スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
 // 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
-const BARS = 20, ROWS = 12;
+const BARS = 20, ROWS = 24;
 let specPlaying = false, specBusy = false, specFail = false;
 const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
 const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);
@@ -461,10 +461,10 @@ function specDraw(now) {
   specDraw.dirty = active;
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   specCtx.clearRect(0, 0, specCv.width, specCv.height);
-  // ブロック描画：12段。座標は実ピクセル（整数）で計算してにじみを防ぐ
+  // ブロック描画：24段。座標は実ピクセル（整数）で計算してにじみを防ぐ
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   const W = specCv.width, H = specCv.height;
-  const gap = Math.max(1, Math.round(r * 1.5)), gx = Math.max(2, Math.round(r * 3));
+  const gap = Math.max(1, Math.round(r * 0.75)), gx = Math.max(2, Math.round(r * 3));
   const slot = W / BARS, bh = (H - gap * (ROWS - 1)) / ROWS;
   for (let i = 0; i < BARS; i++) {
     const x0 = Math.round(i * slot + gx / 2), bw = Math.round((i + 1) * slot - gx / 2) - x0;
