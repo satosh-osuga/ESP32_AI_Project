@@ -69,6 +69,9 @@ const unsigned long LED_FX_FALL_MS = 800;       // 立ち下がりの時定数�
 const unsigned long LED_FX_AVG_MS = 1500;       // 直近の平均の強さを取る時定数（ms。100-10000）。明るさ=「いまの強さ-平均」。LedConfig.txt が無いときの初期値
 const float LED_FX_GAIN = 4.0f;                 // 感度（0.1-20）。大きいほど平均との差が小さくても強く光る
 const uint8_t LED_FX_BASE_PERCENT = 0;          // 下駄（0-50 %）。大きいほど静かな部分も暗くならない
+const float SPECTRUM_WEB_FLOOR_DB = -70.0f;     // Web画面のバー: この大きさ(dB)以下を 0 にする。LedConfig.txt が無いときの初期値
+const float SPECTRUM_WEB_TOP_DB = -15.0f;       // Web画面のバー: この大きさ(dB)以上を 255 にする
+const float SPECTRUM_WEB_TILT_DB = 3.0f;        // Web画面のバー: 高音の持ち上げ(dB/oct。100Hz起点)
 const unsigned long LED_FX_UPDATE_MS = 25;     // WS2812とFFTの更新間隔
 
 // ========== 状態表示LED（白色、LOWで点灯） ==========

@@ -134,12 +134,21 @@ static unsigned long ledHueMs = LED_FX_HUE_MS;
 static unsigned long ledAvgMs = LED_FX_AVG_MS;
 static float ledGain = LED_FX_GAIN;
 static uint8_t ledBaseVPercent = LED_FX_BASE_PERCENT;
+static float specFloorDb = SPECTRUM_WEB_FLOOR_DB;  // Web画面のバー用（Spectrum.h へは setup() で渡す）
+static float specTopDb = SPECTRUM_WEB_TOP_DB;
+static float specTiltDb = SPECTRUM_WEB_TILT_DB;
 
 // 新しい項目（AvgMs・Gain・BaseV）の説明と初期値の行
 static const char* LED_CFG_NEW_COMMENTS =
   "# AvgMs: 直近の平均の強さを取る時定数（ms）。100〜10000。明るさは「いまの強さ - 平均」で決まる。大きいほど、長い目で見た平均になり、盛り上がりが続いても光りやすい\r\n"
   "# Gain: 感度。0.1〜20（小数可）。大きいほど、平均との差が小さくても強く光る（明るさが飽和しやすい）。小さいほど、大きなビートだけ光る\r\n"
   "# BaseV: 下駄（%）。0〜50。平均並みのときの最低の明るさ。大きいほど、静かな部分も暗くならず点いたままになる。0で、平均以下は消える\r\n";
+
+// Web画面のバー（SpecFloorDb・SpecTopDb・SpecTiltDb）の説明
+static const char* LED_CFG_SPEC_COMMENTS =
+  "# SpecFloorDb: Web画面のバーの下限（dB）。-120〜-20（小数可）。この大きさ以下は高さ0。下げると小さい音も見える。TopDb より小さくすること\r\n"
+  "# SpecTopDb: Web画面のバーの上限（dB）。-60〜0（小数可）。この大きさ以上は最大の高さ。上げると、バーが低くなる（張り付きにくい）\r\n"
+  "# SpecTiltDb: Web画面の高音の持ち上げ（dB/oct）。0〜6（小数可）。100Hz から高くなるほど足す。大きくすると高音が伸びる\r\n";
 
 // 現在の値を LedConfig.txt に書く（コメント付き）
 static void ledSaveConfig() {
@@ -164,6 +173,10 @@ static void ledSaveConfig() {
   f.print("AvgMs=" + String(LED_FX_AVG_MS) + "\r\n");
   f.print("Gain=" + String(LED_FX_GAIN, 1) + "\r\n");
   f.print("BaseV=" + String((int)LED_FX_BASE_PERCENT) + "\r\n");
+  f.print(LED_CFG_SPEC_COMMENTS);
+  f.print("SpecFloorDb=" + String(SPECTRUM_WEB_FLOOR_DB, 1) + "\r\n");
+  f.print("SpecTopDb=" + String(SPECTRUM_WEB_TOP_DB, 1) + "\r\n");
+  f.print("SpecTiltDb=" + String(SPECTRUM_WEB_TILT_DB, 1) + "\r\n");
   f.close();
 }
 
@@ -176,11 +189,12 @@ static bool ledIsDigits(const String& s) {
   return true;
 }
 
-// 数字と小数点1個だけ（例 4 / 4.5 / .5）の文字列なら true
+// 数字と小数点1個だけ（例 4 / 4.5 / .5）の文字列なら true。先頭の - は可（SpecFloorDb 用）
 static bool ledIsDecimal(const String& s) {
   if (s.length() == 0 || s.length() > 8) return false;
   int dots = 0, digits = 0;
   for (unsigned int i = 0; i < s.length(); i++) {
+    if (i == 0 && s[i] == '-') continue;
     if (s[i] == '.') dots++;
     else if (s[i] >= '0' && s[i] <= '9') digits++;
     else return false;
@@ -197,7 +211,7 @@ static void ledLoadConfig() {
   }
   File f = FFat.open(LED_CONFIG_FILE, "r");
   if (!f) return;
-  bool hasAvg = false, hasGain = false, hasBase = false;  // 新しい項目の行があるか（古いファイルに追記するため）
+  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false;  // 新しい項目の行があるか（古いファイルに追記するため）
   while (f.available()) {
     String line = f.readStringUntil('\n');
     int hash = line.indexOf('#');
@@ -214,6 +228,18 @@ static void ledLoadConfig() {
     if (key == "AVGMS") hasAvg = true;
     else if (key == "GAIN") hasGain = true;
     else if (key == "BASEV") hasBase = true;
+    else if (key == "SPECFLOORDB") hasFloor = true;
+    else if (key == "SPECTOPDB") hasTop = true;
+    else if (key == "SPECTILTDB") hasTilt = true;
+    if (key == "SPECFLOORDB" || key == "SPECTOPDB" || key == "SPECTILTDB") {
+      if (ledIsDecimal(val)) {
+        const float v = val.toFloat();
+        if (key == "SPECFLOORDB" && v >= -120.0f && v <= -20.0f) specFloorDb = v;
+        else if (key == "SPECTOPDB" && v >= -60.0f && v <= 0.0f) specTopDb = v;
+        else if (key == "SPECTILTDB" && v >= 0.0f && v <= 6.0f) specTiltDb = v;
+      }
+      continue;
+    }
     if (key == "GAIN") {
       if (ledIsDecimal(val)) {
         const float g = val.toFloat();
@@ -231,9 +257,13 @@ static void ledLoadConfig() {
     else if (key == "HUEMS" && n >= 20 && n <= 10000) ledHueMs = (unsigned long)n;
   }
   f.close();
-  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u)\n",
+  if (specFloorDb >= specTopDb) {  // 矛盾したら両方とも初期値
+    specFloorDb = SPECTRUM_WEB_FLOOR_DB;
+    specTopDb = SPECTRUM_WEB_TOP_DB;
+  }
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f)\n",
                 LED_CONFIG_FILE, (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs, ledAvgMs,
-                (double)ledGain, (unsigned)ledBaseVPercent);
+                (double)ledGain, (unsigned)ledBaseVPercent, (double)specFloorDb, (double)specTopDb, (double)specTiltDb);
   if (!hasAvg || !hasGain || !hasBase) {
     // 古いファイル：既存の行は触らず、足りない項目だけ末尾に追記する
     File a = FFat.open(LED_CONFIG_FILE, "a");
@@ -245,6 +275,18 @@ static void ledLoadConfig() {
       if (!hasBase) a.print("BaseV=" + String((int)LED_FX_BASE_PERCENT) + "\r\n");
       a.close();
       Serial.println("Appended new items to LedConfig.txt");
+    }
+  }
+  if (!hasFloor || !hasTop || !hasTilt) {
+    File a = FFat.open(LED_CONFIG_FILE, "a");
+    if (a) {
+      a.print("\r\n");
+      a.print(LED_CFG_SPEC_COMMENTS);
+      if (!hasFloor) a.print("SpecFloorDb=" + String(SPECTRUM_WEB_FLOOR_DB, 1) + "\r\n");
+      if (!hasTop) a.print("SpecTopDb=" + String(SPECTRUM_WEB_TOP_DB, 1) + "\r\n");
+      if (!hasTilt) a.print("SpecTiltDb=" + String(SPECTRUM_WEB_TILT_DB, 1) + "\r\n");
+      a.close();
+      Serial.println("Appended Spec items to LedConfig.txt");
     }
   }
 }
@@ -697,6 +739,7 @@ void setup() {
   playerRestoreSettings();  // 覚えておいた音量に戻す
   const bool fsOk = FFat.begin(true);
   if (fsOk) ledLoadConfig();  // WS2812の調整値。タスクを作る前に読む
+  spectrumWebSetRange(specFloorDb, specTopDb, specTiltDb);
   xTaskCreatePinnedToCore(statusLedTask, "statusLed", 4096, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle, 0);
   if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);

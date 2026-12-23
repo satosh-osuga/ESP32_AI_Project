@@ -21,6 +21,15 @@ const float SPECTRUM_TOP_DB = -25.0f;          // この大きさ以上は 1
 const int SPECTRUM_WEB_BARS = 20;              // Web 画面のバーの数（対数周波数軸）
 const float SPECTRUM_WEB_MIN_HZ = 200.0f;      // これ未満は表示しない
 const float SPECTRUM_WEB_MAX_HZ = 16000.0f;
+// Web 用の割り当て（LED 用の SPECTRUM_FLOOR_DB / TOP_DB とは別）。起動時に spectrumWebSetRange で LedConfig.txt の値にする
+static float spectrumWebFloorDb = -70.0f;
+static float spectrumWebTopDb = -15.0f;
+static float spectrumWebTiltDb = 3.0f;
+static void spectrumWebSetRange(float floorDb, float topDb, float tiltDb) {
+  spectrumWebFloorDb = floorDb;
+  spectrumWebTopDb = topDb;
+  spectrumWebTiltDb = tiltDb;
+}
 static uint8_t spectrumWebBars[SPECTRUM_WEB_BARS];  // 最新のバー（0〜255）。spectrumMuxで保護
 
 static portMUX_TYPE spectrumMux = portMUX_INITIALIZER_UNLOCKED;
@@ -94,7 +103,7 @@ static void spectrumFft() {
 }
 
 // spectrumData（FFT済み）を、200Hz〜16kHz の対数軸 SPECTRUM_WEB_BARS 本にまとめて spectrumWebBars に入れる。
-// 各バーは帯域内の最大ビンの dBFS を -75〜-25dB で 0〜255 にする。高域は 100Hz から +3dB/oct 持ち上げる
+// 各バーは帯域内の最大ビンの dBFS を spectrumWebFloorDb〜spectrumWebTopDb（初期値 -70〜-15dB）で 0〜255 にする。高域は 100Hz から spectrumWebTiltDb（dB/oct）持ち上げる
 // 境界（ビン番号）は、レートが変わったときだけ作り直す。バー i はビン [edge[i], edge[i+1])
 static void spectrumWebUpdate(float binHz, float nyquist, float reference) {
   static float edgeRate = 0.0f;
@@ -119,9 +128,9 @@ static void spectrumWebUpdate(float binHz, float nyquist, float reference) {
       const float re = spectrumData[2 * k], im = spectrumData[2 * k + 1];
       peak = max(peak, re * re + im * im);
     }
-    const float tilt = 3.0f * max(0.0f, log2f(sqrtf(f0 * f1) / 100.0f));
+    const float tilt = spectrumWebTiltDb * max(0.0f, log2f(sqrtf(f0 * f1) / 100.0f));
     const float db = 10.0f * log10f(peak / (reference * reference) + 1e-12f) + tilt;
-    bars[i] = (uint8_t)(constrain((db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB), 0.0f, 1.0f) * 255.0f);
+    bars[i] = (uint8_t)(constrain((db - spectrumWebFloorDb) / (spectrumWebTopDb - spectrumWebFloorDb), 0.0f, 1.0f) * 255.0f);
   }
   portENTER_CRITICAL(&spectrumMux);
   memcpy(spectrumWebBars, bars, SPECTRUM_WEB_BARS);
