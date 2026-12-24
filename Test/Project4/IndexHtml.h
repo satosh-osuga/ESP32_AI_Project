@@ -29,14 +29,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .badge.ok i{background:var(--ok);color:var(--ok)}
 .badge.warn i{background:var(--warn);color:var(--warn)}
 .badge.ng i{background:var(--ng);color:var(--ng)}
-.stage{display:flex;justify-content:center;align-items:flex-end;gap:14px;margin:20px 0 16px}
-.spk{flex:none;display:block;width:72px;height:94px;filter:drop-shadow(0 8px 14px rgba(0,0,0,.55))}
-.spk .wf,.spk .tw{transform-box:fill-box;transform-origin:center}
-.playing .spk .wf{animation:pump .5s ease-in-out infinite alternate}
-.playing .spk .tw{animation:pump .25s ease-in-out infinite alternate}
-@keyframes pump{to{transform:scale(1.06)}}
-.spacer{width:95px}
-.info{text-align:center}
+.info{text-align:center;margin-top:18px}
 #title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
 #sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 #sub:empty{display:none}
@@ -79,10 +72,16 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 9px;font:inherit;font-size:12px;white-space:nowrap}
 /* 横1列に入らない幅では、フォルダー番号を上の段にする */
 @media (max-width:449px){.fhead{flex-wrap:wrap}.fhead span{order:-1;width:100%}}
-.fsel{padding:8px;border-bottom:1px solid var(--line)}
-#fsel{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#171a2b;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
-#fsel option{background:#171a2b;color:var(--text)}
-#tlist{list-style:none;margin-top:10px;max-height:152px;overflow-y:auto;position:relative}
+/* フォルダー一覧：左からスライド表示 */
+#dbk{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .22s;z-index:10}
+#drw{position:fixed;top:0;left:0;bottom:0;width:min(80vw,320px);background:#171a2b;border-right:1px solid var(--line);overflow-y:auto;z-index:11;transform:translateX(-100%);visibility:hidden;transition:transform .22s,visibility .22s;padding:8px 0}
+.dopen #dbk{opacity:1;pointer-events:auto}
+.dopen #drw{transform:none;visibility:visible}
+#drw h2{font-size:12px;font-weight:600;color:var(--dim);padding:8px 16px}
+#drw button{display:block;width:100%;height:auto;border-radius:0;background:none;padding:12px 16px;font:inherit;font-size:13px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#drw button:hover{background:var(--card)}
+#drw [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
+#tlist{list-style:none;margin-top:10px;height:190px;overflow-y:auto;position:relative}
 #tlist button{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 14px;border-radius:0;background:none;font:inherit;font-size:13px;text-align:left}
 #tlist button:hover{background:var(--card)}
 #tlist button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -91,7 +90,6 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){.spk .wf,.spk .tw{animation:none!important}}
 </style>
 </head>
 <body>
@@ -100,38 +98,6 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <span>Music Player ESP32-S3&nbsp; (NAS)</span>
     <span id="badge" class="badge"><i></i><span id="src">接続中</span></span>
   </header>
-
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b87a3e"/><stop offset=".5" stop-color="#9a6330"/><stop offset="1" stop-color="#a96d36"/></linearGradient>
-    <radialGradient id="cone" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#5a4c40"/><stop offset="1" stop-color="#1f1913"/></radialGradient>
-  </defs></svg>
-  <div class="stage" aria-hidden="true">
-    <svg class="spk" viewBox="0 0 76 99">
-      <rect x="1" y="1" width="74" height="97" rx="7" fill="url(#wood)" stroke="#3b2210" stroke-width="1.6"/>
-      <g fill="none" stroke="#4a2a12" stroke-opacity=".35" stroke-width=".8">
-        <path d="M4 14C20 18 30 10 46 14S66 12 72 16"/><path d="M4 34C18 30 34 38 50 33S68 36 72 32"/>
-        <path d="M4 52C22 56 32 48 48 52S66 50 72 54"/><path d="M4 76C18 72 34 80 50 75S68 78 72 74"/><path d="M4 90C20 94 34 86 50 90S66 88 72 92"/>
-      </g>
-      <rect x="4.5" y="4.5" width="67" height="90" rx="5" fill="none" stroke="#ffe1b4" stroke-opacity=".2"/>
-      <g fill="#2a1a0c"><circle cx="9" cy="9" r="1.6"/><circle cx="67" cy="9" r="1.6"/><circle cx="9" cy="90" r="1.6"/><circle cx="67" cy="90" r="1.6"/></g>
-      <g class="tw"><circle cx="38" cy="24" r="10" fill="#1b1511" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="24" r="4.5" fill="#3a2f26"/><circle cx="36.5" cy="22.5" r="1.4" fill="#fff" fill-opacity=".3"/></g>
-      <circle cx="38" cy="65" r="25" fill="#1b1511" stroke="#3b2210" stroke-width="1.5"/>
-      <g class="wf"><circle cx="38" cy="65" r="21" fill="url(#cone)" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="65" r="12" fill="none" stroke="#000" stroke-opacity=".35"/><circle cx="38" cy="65" r="6" fill="#5a4c40"/><circle cx="36" cy="63" r="1.8" fill="#fff" fill-opacity=".25"/></g>
-    </svg>
-    <div class="spacer"></div>
-    <svg class="spk" viewBox="0 0 76 99">
-      <rect x="1" y="1" width="74" height="97" rx="7" fill="url(#wood)" stroke="#3b2210" stroke-width="1.6"/>
-      <g fill="none" stroke="#4a2a12" stroke-opacity=".35" stroke-width=".8">
-        <path d="M4 18C20 14 30 22 46 17S66 20 72 14"/><path d="M4 38C18 42 34 34 50 39S68 36 72 40"/>
-        <path d="M4 58C22 54 32 62 48 57S66 60 72 56"/><path d="M4 72C18 76 34 68 50 73S68 70 72 74"/><path d="M4 88C20 84 34 92 50 87S66 90 72 86"/>
-      </g>
-      <rect x="4.5" y="4.5" width="67" height="90" rx="5" fill="none" stroke="#ffe1b4" stroke-opacity=".2"/>
-      <g fill="#2a1a0c"><circle cx="9" cy="9" r="1.6"/><circle cx="67" cy="9" r="1.6"/><circle cx="9" cy="90" r="1.6"/><circle cx="67" cy="90" r="1.6"/></g>
-      <g class="tw"><circle cx="38" cy="24" r="10" fill="#1b1511" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="24" r="4.5" fill="#3a2f26"/><circle cx="36.5" cy="22.5" r="1.4" fill="#fff" fill-opacity=".3"/></g>
-      <circle cx="38" cy="65" r="25" fill="#1b1511" stroke="#3b2210" stroke-width="1.5"/>
-      <g class="wf"><circle cx="38" cy="65" r="21" fill="url(#cone)" stroke="#c8ad7a" stroke-width="1.6"/><circle cx="38" cy="65" r="12" fill="none" stroke="#000" stroke-opacity=".35"/><circle cx="38" cy="65" r="6" fill="#5a4c40"/><circle cx="36" cy="63" r="1.8" fill="#fff" fill-opacity=".25"/></g>
-    </svg>
-  </div>
 
   <div class="info">
     <div id="title">-</div>
@@ -167,11 +133,11 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 
   <section class="folders" aria-label="フォルダー">
     <div class="fhead">
+      <button id="fopen" aria-label="フォルダー一覧を開く">&#9776; 一覧</button>
       <button onclick="api('/api/prevfolder')">&#9664; 前フォルダー</button>
       <span id="fpos">フォルダー -</span>
       <button onclick="api('/api/nextfolder')">次フォルダー &#9654;</button>
     </div>
-    <div class="fsel"><select id="fsel" aria-label="フォルダーを選ぶ"></select></div>
     <ul id="tlist" aria-label="曲名"></ul>
   </section>
 
@@ -185,6 +151,8 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <div>空きヒープ<b id="heap">-</b></div>
   </footer>
 </main>
+<div id="dbk"></div>
+<nav id="drw" aria-label="フォルダー一覧"></nav>
 <script>
 const $ = id => document.getElementById(id);
 // 再生モード（ボタンを押すたびに切り替わる）：名前とアイコン
@@ -266,10 +234,6 @@ function showError(text) {
 // フォルダー一覧：list_ver が変わったときだけ取得し直す
 let listVer = null, loadingVer = null, curFolder = -1, folderCount = 0;
 
-// ドロップダウンのフォルダー名は、長いときに FOLDER_NAME_MAX 文字で省略して「...」を付ける
-const FOLDER_NAME_MAX = 26;
-const shorten = (s, n) => { const a = Array.from(s); return a.length > n ? a.slice(0, n).join('') + '...' : s; };
-
 function folderLabel(name) {
   if (!/^https?:/i.test(name)) return name;
   const s = name.replace(/^https?:\/\//i, '');
@@ -279,11 +243,22 @@ function folderLabel(name) {
 function markFolder(index) {
   curFolder = index;
   $('fpos').textContent = 'フォルダー ' + (index < 0 ? '-' : index + 1) + ' / ' + folderCount;
-  // ドロップダウンは、値が違うときだけ更新する（開いている間に閉じてしまわないように）
-  const sel = $('fsel');
-  if (index >= 0 && sel.value != index) sel.value = index;
+  [...$('drw').querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-current', i == index));
 }
-$('fsel').addEventListener('change', e => api('/api/folder?i=' + e.target.value));
+
+// フォルダー一覧のドロワー：ボタン、または左端から右へのスワイプで開く。背景のタップ、フォルダーの選択、左スワイプで閉じる
+const drawer = open => document.body.classList.toggle('dopen', open);
+$('fopen').onclick = () => drawer(true);
+$('dbk').onclick = () => drawer(false);
+let tx = null, ty = 0;
+addEventListener('touchstart', e => { const t = e.touches[0]; tx = (document.body.classList.contains('dopen') || t.clientX <= 24) ? t.clientX : null; ty = t.clientY; }, {passive: true});
+addEventListener('touchend', e => {
+  if (tx === null) return;
+  const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+  tx = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  drawer(dx > 0);
+}, {passive: true});
 
 async function loadFolders(ver) {
   if (loadingVer === ver) return;
@@ -291,11 +266,11 @@ async function loadFolders(ver) {
   try {
     const d = await (await fetch('/api/folders')).json();
     folderCount = d.folders.length;
-    $('fsel').replaceChildren(...d.folders.map((f, i) => {
-      const o = document.createElement('option');
-      o.value = i;
-      o.textContent = (i + 1) + '. ' + shorten(folderLabel(f.name), FOLDER_NAME_MAX) + '（' + f.tracks + '曲）';
-      o.title = folderLabel(f.name);  // 省略していない名前（マウスを乗せると表示）
+    $('drw').replaceChildren(...d.folders.map((f, i) => {
+      const o = document.createElement('button');
+      o.textContent = (i + 1) + '. ' + folderLabel(f.name) + '（' + f.tracks + '曲）';
+      o.title = folderLabel(f.name);
+      o.onclick = () => { drawer(false); api('/api/folder?i=' + i); };
       return o;
     }));
     listVer = d.ver;
@@ -310,7 +285,7 @@ async function loadFolders(ver) {
 
 const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
 
-// 曲名の一覧：いま再生中のフォルダーの曲を、4曲分の高さで表示する（スクロールで残りを見る）
+// 曲名の一覧：いま再生中のフォルダーの曲を、5曲分の高さで表示する（スクロールで残りを見る）
 let tracksKey = null, loadingTracks = null, trackStart = 0, curTrack = -1;
 
 function markTrack(index) {
@@ -379,7 +354,7 @@ function show(d) {
   $('modeIcon').innerHTML = mode.icon;
   $('mode').title = '再生モード：' + mode.name + '（押すと切り替え）';
   $('modeTxt').textContent = mode.name;
-  $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz ' + (p.channels == 1 ? 'MONO' : 'STEREO') : '-';
+  $('fmt').textContent = p.rate ?p.rate / 1000 + ' kHz' + (p.channels == 1 ? ' MONO' : '') : '-';
 
   const nasName = p.type == 'dlna' ? 'DLNA' : 'NAS';
   if (p.nas == 'ok') badge('ok', nasName);
@@ -441,6 +416,13 @@ async function specFetch() {
 // 取得に失敗している間は、1秒おきに再試行する
 (function specLoop() { specFetch(); setTimeout(specLoop, specFail ? 1000 : 100); })();
 
+// 段ごとの色：0=濃い青、.4=スカイブルー、.7=黄、1=赤
+const SPEC_COL = Array.from({length: ROWS}, (_, j) => {
+  const t = j / (ROWS - 1), S = [[0, [20, 50, 160]], [.4, [136, 208, 232]], [.7, [255, 225, 77]], [1, [255, 59, 48]]];
+  let k = 1; while (t > S[k][0]) k++;
+  const [t0, a] = S[k - 1], [t1, b] = S[k], f = (t - t0) / (t1 - t0);
+  return 'rgb(' + a.map((v, n) => Math.round(v + (b[n] - v) * f)).join() + ')';
+});
 const specCv = $('spec'), specCtx = specCv.getContext('2d');
 let specLast = 0;
 function specDraw(now) {
@@ -471,7 +453,7 @@ function specDraw(now) {
     const lit = Math.ceil(specShown[i] * ROWS - 0.001), pk = Math.ceil(specPeak[i] * ROWS - 0.001);
     for (let j = 0; j < ROWS; j++) {
       const y = H - (j + 1) * bh - j * gap, hh = bh;
-      const col = '#88D0E8';  // スカイブルー。最上段とピークは白
+      const col = SPEC_COL[j];  // 下から 濃い青 → スカイブルー → 黄 → 赤。最上段とピークは白
       if (j < lit) { specCtx.fillStyle = j === ROWS - 1 ? '#FFFFFF' : col; specCtx.globalAlpha = .85; }
       else if (j === pk - 1) { specCtx.fillStyle = '#FFFFFF'; specCtx.globalAlpha = .9; }
       else { specCtx.fillStyle = col; specCtx.globalAlpha = .08; }
