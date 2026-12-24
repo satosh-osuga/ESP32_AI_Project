@@ -14,12 +14,12 @@ const char DEFAULT_INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0d0f1a">
+<meta name="theme-color" content="#0F0F23">
 <title>Music Player ESP32-S3 (NAS)</title>
 <style>
-:root{--bg:#0d0f1a;--card:rgba(255,255,255,.055);--line:rgba(255,255,255,.09);--text:#eef0ff;--dim:#8d93b3;--a:#7c5cff;--b:#22d3ee;--ok:#34d399;--warn:#fbbf24;--ng:#fb7185}
+:root{--bg:#0F0F23;--card:#1B1B30;--line:#312E81;--text:#E8E8FF;--dim:#A5A8D6;--a:#4338CA;--b:#6366F1;--ok:#22C55E;--warn:#FBBF24;--ng:#FB7185}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
+body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
   background:radial-gradient(900px 600px at 10% 0%,rgba(124,92,255,.28),transparent 60%),radial-gradient(800px 600px at 100% 100%,rgba(34,211,238,.18),transparent 60%),var(--bg)}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:22px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5);backdrop-filter:blur(18px)}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;letter-spacing:.03em;color:var(--dim)}
@@ -74,7 +74,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 @media (max-width:449px){.fhead{flex-wrap:wrap}.fhead span{order:-1;width:100%}}
 /* フォルダー一覧：左からスライド表示 */
 #dbk{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .22s;z-index:10}
-#drw{position:fixed;top:0;left:0;bottom:0;width:min(80vw,320px);background:#171a2b;border-right:1px solid var(--line);overflow-y:auto;z-index:11;transform:translateX(-100%);visibility:hidden;transition:transform .22s,visibility .22s;padding:8px 0}
+#drw{position:fixed;top:0;left:0;bottom:0;width:min(80vw,320px);background:#000;border-right:1px solid var(--line);overflow-y:auto;z-index:11;transform:translateX(-100%);visibility:hidden;transition:transform .22s,visibility .22s;padding:8px 0}
 .dopen #dbk{opacity:1;pointer-events:auto}
 .dopen #drw{transform:none;visibility:visible}
 #drw h2{font-size:12px;font-weight:600;color:var(--dim);padding:8px 16px}
@@ -90,6 +90,29 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif}
+.ctrl{gap:18px}
+.mini{width:44px;height:44px}
+.fhead button{min-height:44px;padding:7px 10px}
+#tlist{height:220px}
+#tlist button{height:44px}
+#drw button{min-height:44px}
+.rescan{min-height:44px}
+input[type=range]{height:44px;padding:19px 0;background-clip:content-box;background-origin:content-box;background-image:linear-gradient(90deg,#7DD3FC,#38BDF8),linear-gradient(#2a2a4a,#2a2a4a);background-size:var(--p,60%) 100%,100% 100%;background-repeat:no-repeat;background-color:transparent;position:relative}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:transparent}
+input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:transparent}
+input[type=range]::-webkit-slider-thumb{margin-top:-6px;width:18px;height:18px}
+
+body{background:radial-gradient(800px 500px at 10% 0%,rgba(67,56,202,.25),transparent 60%),radial-gradient(700px 500px at 100% 100%,rgba(99,102,241,.12),transparent 60%),#0F0F23}
+main{background:#1B1B30;border-color:#312E81;box-shadow:0 20px 60px rgba(0,0,0,.45);backdrop-filter:none}
+button{background:#25254a}
+#play{background:#22C55E;color:#052e16;box-shadow:0 8px 24px rgba(34,197,94,.3)}
+#drw{background:#1B1B30}
+#drw button:hover,#tlist button:hover{background:#25254a}
+#drw [aria-current=true],#tlist [aria-current=true]{background:linear-gradient(90deg,rgba(99,102,241,.4),rgba(99,102,241,.08));box-shadow:inset 3px 0 #818CF8}
+#err{background:rgba(251,113,133,.12)}
+.ctrl>*{flex:none}
+@media (max-width:420px){.ctrl{gap:5px}.side{width:46px;height:46px}#play{width:62px;height:62px}}
 </style>
 </head>
 <body>
@@ -111,6 +134,7 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
   <div id="err" role="alert"></div>
 
   <div class="ctrl">
+    <button class="mini" id="fopen" aria-label="フォルダー一覧" title="フォルダー一覧"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z"/></svg></button>
     <button class="side" onclick="api('/api/prev')" aria-label="前の曲"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
     <button id="play" onclick="api('/api/pause')" aria-label="再生/一時停止"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
     <button class="side" onclick="api('/api/next')" aria-label="次の曲"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
@@ -133,7 +157,6 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
 
   <section class="folders" aria-label="フォルダー">
     <div class="fhead">
-      <button id="fopen" aria-label="フォルダー一覧を開く">&#9776; 一覧</button>
       <button onclick="api('/api/prevfolder')">&#9664; 前フォルダー</button>
       <span id="fpos">フォルダー -</span>
       <button onclick="api('/api/nextfolder')">次フォルダー &#9654;</button>
