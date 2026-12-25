@@ -93,7 +93,7 @@ function show(d){
   function av(k){return W.reduce(function(s,e){return s+e[k]},0)/W.length}
   var hf=av('heapFree'),hm=Math.min.apply(null,W.map(function(e){return e.heapMin})),pf=av('psramFree'),r=Math.round(av('rssi')),fu=av('fsUsed');
   var hu=d.heapTotal-hf;
-  $('hv').textContent='内部 '+kb(hf)+' 空き / '+kb(d.heapTotal);
+  $('hv').textContent='内部 '+kb(hf)+' 空き / ヒープ '+kb(d.heapTotal);
   $('hb').style.width=pct(hu,d.heapTotal)+'%';
   $('hs').textContent='最小空き '+kb(hm)+' / 最大連続 '+kb(av('heapLargest'));
   $('pv').textContent='PSRAM '+mb(pf)+' 空き / '+mb(d.psramTotal);
