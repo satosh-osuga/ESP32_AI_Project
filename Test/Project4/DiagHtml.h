@@ -3,7 +3,7 @@
 #ifndef DIAG_HTML_H
 #define DIAG_HTML_H
 
-// /diag.html の初期内容（縦長の診断画面）。/api/diag を1秒ごとに取得して、CPU負荷・メモリ・WiFi・FATFSを表示する。
+// /diag.html の初期内容（縦長の診断画面）。/api/diag?cpu=1 を1秒ごと（CPU負荷）、/api/diag を5秒ごと（メモリ・WiFi・FATFS、60秒平均）に取得して表示する。
 // FATFSに /diag.html が無いときだけ書き出すので、内容を変えたら /diag.html を削除して再起動する。
 
 #include <Arduino.h>
@@ -41,12 +41,12 @@ canvas{display:block;width:100%;height:120px;margin-top:8px}
   <a href="/">&larr; プレイヤー</a>
   <h1>診断</h1>
   <section>
-    <h2>CPU負荷</h2>
+    <h2>CPU負荷（1秒ごと）</h2>
     <div class="lg"><span style="color:#7DD3FC">&#9632; コア0 <b id="c0">-</b></span><span style="color:#FBBF24">&#9632; コア1 <b id="c1">-</b></span></div>
     <canvas id="cv" width="360" height="120"></canvas>
   </section>
   <section>
-    <h2>メモリ</h2>
+    <h2>メモリ（5秒ごとに取得・60秒平均）</h2>
     <div class="v" id="hv">-</div>
     <div class="bar"><i id="hb"></i></div>
     <div class="s" id="hs"></div>
@@ -54,13 +54,13 @@ canvas{display:block;width:100%;height:120px;margin-top:8px}
     <div class="bar"><i id="pb"></i></div>
   </section>
   <section>
-    <h2>WiFi電波強度</h2>
+    <h2>WiFi電波強度（5秒ごとに取得・60秒平均）</h2>
     <div class="v" id="rv">-</div>
     <div class="lv" id="lv"><i style="height:20%"></i><i style="height:40%"></i><i style="height:60%"></i><i style="height:80%"></i><i style="height:100%"></i></div>
     <div class="s" id="rs"></div>
   </section>
   <section>
-    <h2>FATFS（空き容量）</h2>
+    <h2>FATFS（空き容量・5秒ごとに取得・60秒平均）</h2>
     <div class="v" id="fv">-</div>
     <div class="bar"><i id="fb"></i></div>
     <div class="s" id="fs"></div>
@@ -68,7 +68,7 @@ canvas{display:block;width:100%;height:120px;margin-top:8px}
   <div class="s" id="up" style="text-align:center"></div>
 </main>
 <script>
-var H0=[],H1=[],N=60,busy=false;
+var H0=[],H1=[],W=[],N=60,busyC=false,busyF=false;
 function $(i){return document.getElementById(i)}
 function mb(b){return (b/1048576).toFixed(2)+' MB'}
 function kb(b){return (b/1024).toFixed(0)+' KB'}
@@ -84,20 +84,24 @@ function draw(){
     x.stroke();
   });
 }
-function show(d){
+function showCpu(d){
   H0.push(d.cpu0);H1.push(d.cpu1);if(H0.length>N){H0.shift();H1.shift()}
   $('c0').textContent=d.cpu0+'%';$('c1').textContent=d.cpu1+'%';draw();
-  var hu=d.heapTotal-d.heapFree;
-  $('hv').textContent='内部 '+kb(d.heapFree)+' 空き / '+kb(d.heapTotal);
+}
+function show(d){
+  W.push(d);if(W.length>12)W.shift();
+  function av(k){return W.reduce(function(s,e){return s+e[k]},0)/W.length}
+  var hf=av('heapFree'),hm=Math.min.apply(null,W.map(function(e){return e.heapMin})),pf=av('psramFree'),r=Math.round(av('rssi')),fu=av('fsUsed');
+  var hu=d.heapTotal-hf;
+  $('hv').textContent='内部 '+kb(hf)+' 空き / '+kb(d.heapTotal);
   $('hb').style.width=pct(hu,d.heapTotal)+'%';
-  $('hs').textContent='最小空き '+kb(d.heapMin)+' / 最大連続 '+kb(d.heapLargest);
-  $('pv').textContent='PSRAM '+mb(d.psramFree)+' 空き / '+mb(d.psramTotal);
-  $('pb').style.width=pct(d.psramTotal-d.psramFree,d.psramTotal)+'%';
-  var r=d.rssi,l=r>=-55?5:r>=-65?4:r>=-72?3:r>=-80?2:1;
+  $('hs').textContent='最小空き '+kb(hm)+' / 最大連続 '+kb(av('heapLargest'));
+  $('pv').textContent='PSRAM '+mb(pf)+' 空き / '+mb(d.psramTotal);
+  $('pb').style.width=pct(d.psramTotal-pf,d.psramTotal)+'%';
+  var l=r>=-55?5:r>=-65?4:r>=-72?3:r>=-80?2:1;
   $('rv').textContent=r+' dBm';
   Array.prototype.forEach.call($('lv').children,function(e,i){e.className=i<l?'on':''});
   $('rs').textContent=d.ip;
-  var fu=d.fsUsed;
   $('fv').textContent=mb(d.fsTotal-fu)+' 空き';
   $('fb').style.width=pct(fu,d.fsTotal)+'%';
   $('fs').textContent='使用 '+mb(fu)+' / 全体 '+mb(d.fsTotal);
@@ -105,11 +109,16 @@ function show(d){
   $('up').textContent='稼働時間 '+Math.floor(u/3600)+'時間'+Math.floor(u%3600/60)+'分'+u%60+'秒';
 }
 function poll(){
-  if(busy||document.hidden)return;
-  busy=true;
-  fetch('/api/diag',{cache:'no-store'}).then(function(r){return r.json()}).then(show).catch(function(){}).then(function(){busy=false});
+  if(busyC||document.hidden)return;
+  busyC=true;
+  fetch('/api/diag?cpu=1',{cache:'no-store'}).then(function(r){return r.json()}).then(showCpu).catch(function(){}).then(function(){busyC=false});
 }
-setInterval(poll,1000);poll();
+function pollFull(){
+  if(busyF||document.hidden)return;
+  busyF=true;
+  fetch('/api/diag',{cache:'no-store'}).then(function(r){return r.json()}).then(show).catch(function(){}).then(function(){busyF=false});
+}
+setInterval(poll,1000);poll();setInterval(pollFull,5000);pollFull();
 </script>
 </body>
 </html>

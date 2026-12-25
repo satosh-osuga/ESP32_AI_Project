@@ -522,10 +522,17 @@ static void cpuLoadSample(int load[2]) {
   for (int c = 0; c < 2; c++) load[c] = constrain((int)(lastLoad[c] + 0.5f), 0, 100);
 }
 
-// "/api/diag" : CPU負荷・メモリ・WiFi・FATFSの状態
+// "/api/diag" : CPU負荷・メモリ・WiFi・FATFSの状態。"/api/diag?cpu=1" はCPU負荷だけ
 void handleDiagApi() {
   int cpu[2];
   cpuLoadSample(cpu);
+  if (server.hasArg("cpu")) {  // 軽量モード：CPU負荷だけ（FATFS等を読まない）
+    char small[40];
+    snprintf(small, sizeof(small), "{\"cpu0\":%d,\"cpu1\":%d}", cpu[0], cpu[1]);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", small);
+    return;
+  }
   char json[400];
   snprintf(json, sizeof(json),
            "{\"cpu0\":%d,\"cpu1\":%d,\"heapFree\":%u,\"heapTotal\":%u,\"heapMin\":%u,\"heapLargest\":%u,"
