@@ -6,6 +6,7 @@
 // 無音が続いたときの自動スリープの、時間を数えるところ。次のときに数え直す：
 //   ・音を出している（AudioOut.h）
 //   ・スイッチや Web 画面で操作した（Buttons.h、Project4.ino）
+//   ・Web の診断画面を表示している（Project4.ino の /api/diag）
 //   ・SFTP の要求を処理した（Sftp.h）
 //   ・寝ると困る処理の間（Sleep.h）
 // AUTO_SLEEP_MS の間どれも無ければ、スリープする（判定は Sleep.h）。

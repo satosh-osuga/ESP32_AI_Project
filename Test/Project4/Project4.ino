@@ -17,7 +17,7 @@
 #include "DiskTool.h"
 #include "IndexHtml.h"
 #include "DiagHtml.h"
-#include <esp_freertos_hooks.h>
+#include <esp_timer.h>
 #include <esp_heap_caps.h>
 
 // ========== 監視 ==========
@@ -491,39 +491,29 @@ void handleDiag() {
   f.close();
 }
 
-// CPU負荷：各コアのアイドルフックの回数から求める。
-// shortcut: 負荷 = 100 - 100 * (今のアイドル回数/秒 ÷ 観測した最大回数/秒)。最大は観測値なので、起動後に一度も暇にならないと負荷が低く出る。±5%程度の目安
-static volatile uint32_t idleCount[2];
-static bool idleHook0() { idleCount[0]++; return false; }
-static bool idleHook1() { idleCount[1]++; return false; }
-static void cpuLoadInit() {
-  esp_register_freertos_idle_hook_for_cpu(idleHook0, 0);
-  esp_register_freertos_idle_hook_for_cpu(idleHook1, 1);
-}
-
-// 500ms 以上たっていれば測り直す（複数の画面から呼ばれても、測定間隔が短くなりすぎないように）
+// CPU負荷：各コアのアイドルタスクの実行時間（FreeRTOS の実行時間統計。esp_timer と同じ時計で、32ビットのマイクロ秒）から求める。
+// 500ms 以上たっていれば測り直す（複数の画面から呼ばれても、測定間隔が短くなりすぎないように）。最初の1回は、起動からの平均になる（起動から約71分を過ぎていれば 0）
 static void cpuLoadSample(int load[2]) {
-  static uint32_t lastCount[2], lastMs;
-  static float maxRate[2], lastLoad[2];
-  const uint32_t now = millis();
-  if (lastMs == 0 || now - lastMs >= 500) {
-    const uint32_t dt = now - lastMs;
+  static uint32_t lastIdle[2];
+  static int64_t lastUs;
+  static int lastLoad[2];
+  const int64_t now = esp_timer_get_time();
+  const int64_t dt = now - lastUs;
+  if (dt >= 500000) {
     for (int c = 0; c < 2; c++) {
-      const uint32_t n = idleCount[c];
-      if (lastMs != 0) {
-        const float rate = (n - lastCount[c]) * 1000.0f / dt;
-        if (rate > maxRate[c]) maxRate[c] = rate;
-        lastLoad[c] = maxRate[c] > 0 ? 100.0f - 100.0f * rate / maxRate[c] : 0;
-      }
-      lastCount[c] = n;
+      const uint32_t idle = ulTaskGetIdleRunTimeCounterForCore(c);
+      // カウンターは約71分で一周する。前回がそれより古ければ差は使えないので、基準だけ取り直す
+      if (dt <= UINT32_MAX) lastLoad[c] = constrain((int)(100.5f - 100.0f * (uint32_t)(idle - lastIdle[c]) / dt), 0, 100);
+      lastIdle[c] = idle;
     }
-    lastMs = now;
+    lastUs = now;
   }
-  for (int c = 0; c < 2; c++) load[c] = constrain((int)(lastLoad[c] + 0.5f), 0, 100);
+  for (int c = 0; c < 2; c++) load[c] = lastLoad[c];
 }
 
 // "/api/diag" : CPU負荷・メモリ・WiFi・FATFSの状態。"/api/diag?cpu=1" はCPU負荷だけ
 void handleDiagApi() {
+  activityNote();  // 診断画面を表示している間は、自動スリープしない（画面が隠れると取得が止まるので、寝る）
   int cpu[2];
   cpuLoadSample(cpu);
   if (server.hasArg("cpu")) {  // 軽量モード：CPU負荷だけ（FATFS等を読まない）
@@ -861,7 +851,6 @@ void setup() {
     return;
   }
   if (!ensureDiagFile()) Serial.println("Failed to create diag.html");
-  cpuLoadInit();
   if (!playerInit()) {
     Serial.println("Player initialization failed");
     fatalError = true;
