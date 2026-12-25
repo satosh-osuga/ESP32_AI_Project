@@ -96,7 +96,7 @@ function show(d){
   var r=d.rssi,l=r>=-55?5:r>=-65?4:r>=-72?3:r>=-80?2:1;
   $('rv').textContent=r+' dBm';
   Array.prototype.forEach.call($('lv').children,function(e,i){e.className=i<l?'on':''});
-  $('rs').textContent=d.ssid+' / '+d.ip;
+  $('rs').textContent=d.ip;
   var fu=d.fsUsed;
   $('fv').textContent=mb(d.fsTotal-fu)+' 空き';
   $('fb').style.width=pct(fu,d.fsTotal)+'%';

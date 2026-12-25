@@ -526,19 +526,16 @@ static void cpuLoadSample(int load[2]) {
 void handleDiagApi() {
   int cpu[2];
   cpuLoadSample(cpu);
-  String ssid = WiFi.SSID();
-  ssid.replace("\\", "\\\\");
-  ssid.replace("\"", "\\\"");
   char json[400];
   snprintf(json, sizeof(json),
            "{\"cpu0\":%d,\"cpu1\":%d,\"heapFree\":%u,\"heapTotal\":%u,\"heapMin\":%u,\"heapLargest\":%u,"
-           "\"psramFree\":%u,\"psramTotal\":%u,\"rssi\":%d,\"ssid\":\"%s\",\"ip\":\"%s\","
+           "\"psramFree\":%u,\"psramTotal\":%u,\"rssi\":%d,\"ip\":\"%s\","
            "\"fsTotal\":%u,\"fsUsed\":%u,\"uptime\":%lu}",
            cpu[0], cpu[1],
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
-           WiFi.RSSI(), ssid.c_str(), WiFi.localIP().toString().c_str(),
+           WiFi.RSSI(),WiFi.localIP().toString().c_str(),
            (unsigned)FFat.totalBytes(), (unsigned)(FFat.totalBytes() - FFat.freeBytes()), millis() / 1000);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
