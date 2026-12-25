@@ -76,6 +76,9 @@ static Mode mode = MODE_S3;
 static Phase phase = PHASE_COMPUTE;
 static unsigned long phaseMs = 0;     // 今の phase になった時刻（計算中は、最初のジョブを配った時刻）
 static unsigned long elapsedMs = 0;   // 完成までの時間
+// 場所とモードごとの、直近の計算時間（未計測は 0）。シリアルから s を受け取ると一覧を出す。
+// PC がポートを開いている間は USB の割り込みがコア1の時間の約半分を奪うので、閉じて動かした時間を後から読む
+static unsigned long recentMs[PLACE_COUNT][MODE_BOTH + 1];
 static unsigned long s3OnlyMs = 0;    // この場所を S3 だけで計算した時間
 static unsigned long activityMs = 0;  // 最後に操作した時刻
 static unsigned long flushMs = 0;
@@ -205,6 +208,7 @@ static void finishFrame() {
   elapsedMs = max(millis() - phaseMs, 1UL);
   phase = PHASE_TINT;
   phaseMs = millis();
+  recentMs[place][mode] = elapsedMs;
   if (mode == MODE_S3) s3OnlyMs = elapsedMs;
   flushScreen();
 
@@ -283,6 +287,13 @@ static void nextFrame() {
   }
 }
 
+static void printRecent() {
+  for (int i = 0; i < PLACE_COUNT; i++) {
+    const unsigned long* ms = recentMs[i];
+    Serial.printf("%s | S3=%lu ESP32=%lu BOTH=%lu ms\n", PLACES[i].name, ms[MODE_S3], ms[MODE_ESP32], ms[MODE_BOTH]);
+  }
+}
+
 static void roleSetup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
@@ -313,6 +324,8 @@ static void roleLoop() {
       startPlace(place + 1);
     }
   }
+
+  if (Serial.read() == 's') printRecent();
 
   childrenPoll();
   static Result result;

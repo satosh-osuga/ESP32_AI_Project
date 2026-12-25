@@ -33,7 +33,7 @@ struct __attribute__((packed)) Result {
 // 0 = 集合の内側、それ以外は 1 + 反復回数 % 255。
 // |z| <= 2 から1回進んだ各成分は 4+|c| 以下なので、|cx| と |cy| が 4 未満なら Q4.28（±8）に収まる。
 // 2乗の和は、int64 の Q8.56（±128）のまま比べる（表示範囲での最大は 90 程度）
-__attribute__((optimize("O2"))) static uint8_t mandelPixel(int32_t cx, int32_t cy, int maxIter) {
+__attribute__((always_inline)) static inline uint8_t mandelBody(int32_t cx, int32_t cy, int maxIter) {
   int32_t x = 0, y = 0;
   for (int n = 0; n < maxIter; n++) {
     const int64_t x2 = (int64_t)x * x;
@@ -45,6 +45,18 @@ __attribute__((optimize("O2"))) static uint8_t mandelPixel(int32_t cx, int32_t c
   return 0;
 }
 
+__attribute__((optimize("O2"))) static uint8_t mandelPixel(int32_t cx, int32_t cy, int maxIter) {
+  return mandelBody(cx, cy, maxIter);
+}
+
+#if CONFIG_IDF_TARGET_ESP32S3
+// S3 は命令キャッシュが2コア共用で、両コアが同じ関数を実行すると遅くなる（1反復 34 → 48 サイクル。IRAM でも 41〜48）。
+// コア1 だけ IRAM の別のコピーを使うと、両方 35 サイクルになる。キャッシュがコアごとにある ESP32 では、IRAM は逆に遅い
+__attribute__((optimize("O2"), noinline, no_icf)) static uint8_t IRAM_ATTR mandelPixelIram(int32_t cx, int32_t cy, int maxIter) {
+  return mandelBody(cx, cy, maxIter);
+}
+#endif
+
 static volatile uint32_t currentFrame = 0;  // これと違うフレームの計算は、途中でやめる
 static QueueHandle_t jobQueue = nullptr;
 
@@ -52,6 +64,11 @@ static void deliver(const Result& result);  // 計算タスクから呼ばれる
 
 static void computeTask(void*) {
   static const uint32_t YIELD_MS = 200;
+#if CONFIG_IDF_TARGET_ESP32S3
+  const auto pixel = xPortGetCoreID() == 1 ? mandelPixelIram : mandelPixel;
+#else
+  const auto pixel = mandelPixel;
+#endif
   Job job;
   Result result;
   uint32_t yieldMs = millis();
@@ -61,7 +78,7 @@ static void computeTask(void*) {
     for (; row < TILE_ROWS && job.frame == currentFrame; row++) {
       uint8_t* out = result.pixels + row * IMAGE_WIDTH;
       const int32_t cy = job.y0 - row * job.step;
-      for (int i = 0; i < IMAGE_WIDTH; i++) out[i] = mandelPixel(job.x0 + i * job.step, cy, job.maxIter);
+      for (int i = 0; i < IMAGE_WIDTH; i++) out[i] = pixel(job.x0 + i * job.step, cy, job.maxIter);
       // ジョブが途切れないときも IDLE を動かす（タスクウォッチドッグの対策）
       if (millis() - yieldMs >= YIELD_MS) {
         vTaskDelay(1);

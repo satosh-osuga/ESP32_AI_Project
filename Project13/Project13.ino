@@ -34,16 +34,25 @@ static bool feedAll(LinkParser& p, const uint8_t* data, size_t len) {
   return complete;
 }
 
-static bool selfTest() {
+// 関数はテンプレートで渡す（引数で渡すと、最適化が変わって mandelPixel の命令が増える）
+template <uint8_t (*pixel)(int32_t, int32_t, int)>
+static bool pixelTest() {
   const int32_t ONE = 1 << 28;
-  if (mandelPixel(0, 0, 500) != 0) return false;         // 内側
-  if (mandelPixel(-2 * ONE, 0, 500) != 0) return false;  // 内側の端（|z| = 2 のまま）
-  if (mandelPixel(2 * ONE, 0, 500) != 3) return false;   // 0 → 2 → 6 で、2回目に発散
-  if (mandelPixel(ONE, 0, 500) != 4) return false;       // 0 → 1 → 2 → 5 で、3回目に発散
+  if (pixel(0, 0, 500) != 0) return false;         // 内側
+  if (pixel(-2 * ONE, 0, 500) != 0) return false;  // 内側の端（|z| = 2 のまま）
+  if (pixel(2 * ONE, 0, 500) != 3) return false;   // 0 → 2 → 6 で、2回目に発散
+  return pixel(ONE, 0, 500) == 4;                  // 0 → 1 → 2 → 5 で、3回目に発散
+}
+
+static bool selfTest() {
+  if (!pixelTest<mandelPixel>()) return false;
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (!pixelTest<mandelPixelIram>()) return false;
+#endif
 
   LinkParser p = {};
   uint8_t frame[LINK_MAX_FRAME];
-  const Job job = { 0x12345678, 53, 2000, -ONE, ONE, 16 };
+  const Job job = { 0x12345678, 53, 2000, -(1 << 28), 1 << 28, 16 };
   const size_t len = linkBuild(frame, LINK_JOB, &job);
   const uint8_t noise[] = { 0x00, LINK_SYNC0, LINK_SYNC1, LINK_JOB, 0xFF, 0xFF, LINK_SYNC0 };  // 長さが不正なフレームと、余分な同期
   if (feedAll(p, noise, sizeof(noise))) return false;
