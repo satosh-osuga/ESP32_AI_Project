@@ -172,6 +172,7 @@ button{background:#25254a}
     <div>電波強度<b id="rssi">-</b></div>
     <div>稼働時間<b id="up">-</b></div>
     <div>空きヒープ<b id="heap">-</b></div>
+    <div>診断<b><a href="/diag.html" style="color:inherit;display:inline-block;min-width:44px;min-height:24px">開く</a></b></div>
   </footer>
 </main>
 <div id="dbk"></div>

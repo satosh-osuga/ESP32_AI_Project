@@ -16,6 +16,9 @@
 #include "BootLog.h"
 #include "DiskTool.h"
 #include "IndexHtml.h"
+#include "DiagHtml.h"
+#include <esp_freertos_hooks.h>
+#include <esp_heap_caps.h>
 
 // ========== 監視 ==========
 const uint32_t TASK_WDT_TIMEOUT_MS = 20000;  // CPU0 のアイドルタスクがこの時間動けなければ、再起動する（コアの初期値は 5秒）
@@ -453,6 +456,18 @@ bool ensureIndexFile() {
   return written == len;
 }
 
+// /diag.html が無ければ初期内容で作成する（SFTPで編集できる）
+static const char* const DIAG_FILE = "/diag.html";
+bool ensureDiagFile() {
+  if (FFat.exists(DIAG_FILE)) return true;
+  File f = FFat.open(DIAG_FILE, "w");
+  if (!f) return false;
+  size_t len = strlen_P(DEFAULT_DIAG_HTML);
+  size_t written = f.write((const uint8_t*)DEFAULT_DIAG_HTML, len);
+  f.close();
+  return written == len;
+}
+
 // ========== Webサーバー ==========
 // "/" と "/index.html" : FATFS上の index.html を返す
 void handleRoot() {
@@ -463,6 +478,70 @@ void handleRoot() {
   }
   server.streamFile(f, "text/html; charset=utf-8");
   f.close();
+}
+
+// "/diag.html" "/diag" : FATFS上の diag.html を返す
+void handleDiag() {
+  File f = FFat.open(DIAG_FILE, "r");
+  if (!f) {
+    server.send(500, "text/plain; charset=utf-8", "diag.html not found");
+    return;
+  }
+  server.streamFile(f, "text/html; charset=utf-8");
+  f.close();
+}
+
+// CPU負荷：各コアのアイドルフックの回数から求める。
+// shortcut: 負荷 = 100 - 100 * (今のアイドル回数/秒 ÷ 観測した最大回数/秒)。最大は観測値なので、起動後に一度も暇にならないと負荷が低く出る。±5%程度の目安
+static volatile uint32_t idleCount[2];
+static bool idleHook0() { idleCount[0]++; return false; }
+static bool idleHook1() { idleCount[1]++; return false; }
+static void cpuLoadInit() {
+  esp_register_freertos_idle_hook_for_cpu(idleHook0, 0);
+  esp_register_freertos_idle_hook_for_cpu(idleHook1, 1);
+}
+
+// 500ms 以上たっていれば測り直す（複数の画面から呼ばれても、測定間隔が短くなりすぎないように）
+static void cpuLoadSample(int load[2]) {
+  static uint32_t lastCount[2], lastMs;
+  static float maxRate[2], lastLoad[2];
+  const uint32_t now = millis();
+  if (lastMs == 0 || now - lastMs >= 500) {
+    const uint32_t dt = now - lastMs;
+    for (int c = 0; c < 2; c++) {
+      const uint32_t n = idleCount[c];
+      if (lastMs != 0) {
+        const float rate = (n - lastCount[c]) * 1000.0f / dt;
+        if (rate > maxRate[c]) maxRate[c] = rate;
+        lastLoad[c] = maxRate[c] > 0 ? 100.0f - 100.0f * rate / maxRate[c] : 0;
+      }
+      lastCount[c] = n;
+    }
+    lastMs = now;
+  }
+  for (int c = 0; c < 2; c++) load[c] = constrain((int)(lastLoad[c] + 0.5f), 0, 100);
+}
+
+// "/api/diag" : CPU負荷・メモリ・WiFi・FATFSの状態
+void handleDiagApi() {
+  int cpu[2];
+  cpuLoadSample(cpu);
+  String ssid = WiFi.SSID();
+  ssid.replace("\\", "\\\\");
+  ssid.replace("\"", "\\\"");
+  char json[400];
+  snprintf(json, sizeof(json),
+           "{\"cpu0\":%d,\"cpu1\":%d,\"heapFree\":%u,\"heapTotal\":%u,\"heapMin\":%u,\"heapLargest\":%u,"
+           "\"psramFree\":%u,\"psramTotal\":%u,\"rssi\":%d,\"ssid\":\"%s\",\"ip\":\"%s\","
+           "\"fsTotal\":%u,\"fsUsed\":%u,\"uptime\":%lu}",
+           cpu[0], cpu[1],
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
+           WiFi.RSSI(), ssid.c_str(), WiFi.localIP().toString().c_str(),
+           (unsigned)FFat.totalBytes(), (unsigned)(FFat.totalBytes() - FFat.freeBytes()), millis() / 1000);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
 }
 
 // 状態をJSONで返す（プレイヤー情報を含む）
@@ -577,6 +656,9 @@ void startWebServer() {
   server.collectHeaders(headers, 1);
   onRead("/", handleRoot);
   onRead("/index.html", handleRoot);
+  onRead("/diag.html", handleDiag);
+  onRead("/diag", handleDiag);
+  onRead("/api/diag", handleDiagApi);
   onRead("/api/status", handleStatus);
   onRead("/api/spectrum", handleSpectrum);
   onRead("/api/folders", handleFolders);
@@ -774,6 +856,8 @@ void setup() {
     fatalError = true;
     return;
   }
+  if (!ensureDiagFile()) Serial.println("Failed to create diag.html");
+  cpuLoadInit();
   if (!playerInit()) {
     Serial.println("Player initialization failed");
     fatalError = true;

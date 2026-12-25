@@ -206,9 +206,13 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 ### Web API
 
-`/api/status`、`/api/spectrum`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`
+`/api/status`、`/api/spectrum`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`、`/api/diag`
 
 `/api/spectrum` は、再生中の音声の FFT 結果を、20本のバーの値（0〜255）で返す（例 `{"bars":[12,40,...],"playing":true}`）。バーは、約200Hz〜16kHz を対数に20等分する（200Hz 未満は表示しない）。Web画面は、再生中だけ約100msごとに取得して、canvas に20段のブロックで描く（下は濃い青、中ほどはスカイブルー、上は黄から赤。最上段とピークは白。上昇は即時、下降は少しずつ）。再生中でないときは、すべて0で `playing:false`。
+
+診断画面（縦長）は `/diag.html`（`/diag` でも可）で、`/index.html` とは別のページ。`/api/diag` を表示中だけ1秒ごとに取得し、CPU負荷（コア0・コア1、直近60秒のグラフ）、メモリ（内部ヒープの空き・最小空き・最大連続、PSRAMの空き）、WiFi電波強度（RSSIと5段階）、FATFSの空き容量を表示する。プレイヤー画面の下部に「診断」リンク、診断画面に「プレイヤー」リンクがある。CPU負荷は、各コアのアイドルフックの実行回数から求める目安値（観測した最大回数を暇な状態とみなすため、起動直後は低めに出る。精度は±5%程度）。
+
+`/diag.html` もFATFSに格納し、無いときだけ初期内容（`DiagHtml.h`）で作成する。SFTPで編集でき、初期内容に戻すときは削除して再起動する。
 
 操作のAPIは、Web画面が付ける `X-Player: 1` ヘッダーが必要。Host は本体のIPアドレスのときだけ受け付ける。
 
