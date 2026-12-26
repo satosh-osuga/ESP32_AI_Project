@@ -28,6 +28,7 @@
 #include "TransferState.h"
 #include "NotoSansBold15.h"
 #include "NotoSansBold36.h"
+#include "NotoSansMonoSCB20.h"
 #include "NotoSansMonoSCB27.h"
 
 // 操作が無い時間がこれを超えたら、スクリーンセーバーを表示する（ミリ秒。0 なら自動では表示しない）。
@@ -383,6 +384,7 @@ const int SPECTRUM_ROWS = 172;
 static const VlwFont statusFont(NotoSansBold15);    // 最下段の状態
 static const VlwFont popupFont(NotoSansBold36);     // スリープ前のポップアップ
 static const VlwFont diagFont(NotoSansMonoSCB27, 15);  // 診断画面（等幅。1文字の幅は15px）
+static const VlwFont diagSmallFont(NotoSansMonoSCB20, 11);  // 診断画面の小さい行（等幅。1文字の幅は11px）
 
 // 文字で表示する内容。前回と違うときだけ全画面を描き直す
 struct ScreenData {
@@ -1683,49 +1685,46 @@ static void drawDiag(const ScreenData& d) {
   const int left = 8 + d.shiftX, right = DISPLAY_WIDTH - 12 + d.shiftX, top = 6 + d.shiftY;
   const int half = left + 272;
   const uint16_t label = RGB565_SKYBLUE;
-  // 見出しと値を1組描く
+  // 見出しと値を1組描く（小さい文字）
   auto item = [&](int x, int y, const char* name, const String& value, uint16_t color) {
-    diagFont.draw(canvas, name, x, y, label);
-    diagFont.draw(canvas, value, x + 84, y, color);
+    diagSmallFont.draw(canvas, name, x, y, label);
+    diagSmallFont.draw(canvas, value, x + 62, y, color);
   };
 
   diagFont.draw(canvas, "DIAG", left, top, RGB565_WHITE);
   diagFont.draw(canvas, v.datetime, right - diagFont.width(v.datetime), top, RGB565_WHITE);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
-  // CPUの負荷（左が本体、右が子機）。数値はコア0/コア1、棒は上がコア0で下がコア1。不明（-1）なら「--」と枠だけ
-  auto cpuItem = [&](int x, const char* name, const int* load) {
-    const int y = top + 38;
-    auto text = [](int percent) { return percent < 0 ? String("--") : String(percent); };
+  // CPUの負荷（数値と棒）。不明（-1）なら「--%」と枠だけ
+  auto loadItem = [&](int x, int y, const char* name, int load) {
     diagFont.draw(canvas, name, x, y, label);
-    diagFont.draw(canvas, text(load[0]) + "/" + text(load[1]) + "%", x + 52, y, RGB565_WHITE);
-    const int barX = x + 178, barW = 66;  // 「100/100%」の右から、日付と時刻の右端まで
-    for (int core = 0; core < 2; core++) {
-      const int barY = y + 3 + core * 11;
-      canvas->drawRect(barX, barY, barW, 9, RGB565_DARKGREY);
-      canvas->fillRect(barX + 2, barY + 2, (barW - 4) * max(load[core], 0) / 100, 5, load[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
-    }
+    diagFont.draw(canvas, (load < 0 ? String("--") : String(load)) + "%", x + 84, y, RGB565_WHITE);
+    const int barX = x + 154, barW = 90;
+    canvas->drawRect(barX, y + 5, barW, 16, RGB565_DARKGREY);
+    canvas->fillRect(barX + 2, y + 7, (barW - 4) * max(load, 0) / 100, 12, load >= 80 ? RGB565_ORANGE : RGB565_GREEN);
   };
-  cpuItem(left, "CPU", v.cpu);
-  cpuItem(half, "BT", v.btCpu);
+  loadItem(left, top + 38, "CPU0", v.cpu[0]);
+  loadItem(half, top + 38, "CPU1", v.cpu[1]);
+  loadItem(left, top + 68, "BT0", v.btCpu[0]);  // 子機（Bluetooth 受信係）
+  loadItem(half, top + 68, "BT1", v.btCpu[1]);
 
   const int percent = batteryPercent(v.batteryMv);
   const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED
                             : percent <= BATTERY_WARN_PERCENT ? RGB565_ORANGE
                                                               : RGB565_WHITE;
-  item(left, top + 70, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
-  item(half, top + 70, "BOOT", bootReasonName(), RGB565_WHITE);  // 起動の理由
+  item(left, top + 97, "BAT", String(v.batteryMv / 1000.0f, 2) + "V " + String(percent) + "%", batColor);
+  item(half, top + 97, "BOOT", bootReasonName(), RGB565_WHITE);  // 起動の理由
 
-  item(left, top + 102, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
-  item(half, top + 102, "Bit", (d.kbps ? String(d.kbps) : String("--")) + "kbps", RGB565_WHITE);
+  item(left, top + 120, "WiFi", v.rssi ? String(v.rssi) + "dBm" : String("--"), RGB565_WHITE);
+  item(half, top + 120, "Bit", (d.kbps ? String(d.kbps) : String("--")) + "kbps", RGB565_WHITE);
 
   // FATFS の使用量 / 全容量（MB。小数第2位以下は切り捨て）
   auto mb = [](uint32_t kb) {
     const uint32_t tenths = kb * 10 / 1024;
     return String(tenths / 10) + "." + String(tenths % 10);
   };
-  item(left, top + 134, "FATFS", mb(v.totalKb - v.freeKb) + "/" + mb(v.totalKb) + "MB", RGB565_WHITE);
-  item(half, top + 134, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz",
+  item(left, top + 143, "FATFS", mb(v.totalKb - v.freeKb) + "/" + mb(v.totalKb) + "MB", RGB565_WHITE);
+  item(half, top + 143, "Freq", (d.rate ? String(d.rate / 1000.0f, d.rate % 100 ? 2 : 1) : String("--")) + "kHz",
        RGB565_WHITE);
 
   drawDiagMeters(d);
