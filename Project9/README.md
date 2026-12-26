@@ -84,7 +84,13 @@ NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [
 
 値は [Project10.ino](../Project10/Project10.ino) の `BOOT_RECONNECT_TRIES`、`BOOT_RECONNECT_FIRST_MS`、`BOOT_RECONNECT_QUICK_RETRIES`、`BOOT_RECONNECT_QUICK_MS`、`BOOT_RECONNECT_INTERVAL_MS` で変更する。再生の再開は、操作の準備ができてから0.5秒後に指示し、始まらなければ1.5秒間隔で最大5回指示する。使用中に通信が途切れた場合の再接続は、ライブラリ（ESP32-A2DP）の処理に従う（最大1000回）。
 
-## スイッチと LED の補足
+## スイッチと LED
+
+![基板のスイッチの位置と機能](../_Doc/Project9_Switches.svg)
+
+番号（SW1〜SW7）は左から順で、[配線図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_Wiring.html)と同じ。
+
+長押しは約0.7秒（音量は約0.5秒で連続になる）。本体の GPIO21 のボタンでも、再生と一時停止を切り替えられる（長押しの機能は無い）。
 
 配線: GPIO → スイッチ → GND（内蔵プルアップを使用、押下でLOW）。本体の緑色LED（GPIO38）は起動時から点灯し、WiFiに接続できると消える。接続が切れると、つながり直すまで再び点灯する。本体の BOOT ボタン（GPIO0）には機能を割り当てていない（書き込みモードに入るときだけ使う）。
 

@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1345" viewBox="0 0 1220 1345" role="img" aria-label="基板のスイッチの位置と機能">
+<style>
+text { font-size: 19px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, system-ui, sans-serif; }
+.title { font-size: 26px; font-weight: bold; }
+.part { font-size: 19px; fill: #c3cbd6; text-anchor: middle; }
+.name { font-size: 24px; font-weight: bold; }
+.gpio { font-size: 17px; fill: #9aa5b4; text-anchor: end; }
+.key { fill: #9aa5b4; }
+.num { font-size: 28px; font-weight: bold; fill: #000; text-anchor: middle; }
+.card { fill: #14181e; stroke-width: 2; }
+</style>
+<rect width="100%" height="100%" fill="#000"/>
+<defs>
+<pattern id="hole" x="8" y="10" width="21.6" height="21.6" patternUnits="userSpaceOnUse"><circle cx="10.8" cy="10.8" r="4.6" fill="#0a1512" stroke="#4d6b60" stroke-width="2.4"/></pattern>
+</defs>
+<text class="title" x="40" y="42">スイッチの位置と機能（Project9 の基板）</text>
+<rect x="33.1" y="170.9" width="69.0" height="82.8" rx="6" fill="#3a3f47" stroke="#69717d" stroke-width="1.5" />
+<rect x="1144.0" y="460.7" width="79.3" height="103.5" rx="6" fill="#17191d" stroke="#59616d" stroke-width="1.5" />
+<rect x="40.0" y="64.0" width="1110.9" height="710.7" rx="10" fill="#0f3329" stroke="#2f6b58" stroke-width="1.5" />
+<rect x="53.8" y="77.8" width="1083.3" height="683.1" rx="0" fill="url(#hole)" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="360.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="382.8" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="404.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="426.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="449.0" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="471.1" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="493.2" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="515.3" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="537.3" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="559.4" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="581.5" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="603.6" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="625.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="647.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="669.8" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="691.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="714.0" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="46.9" y="736.1" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="360.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="382.8" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="404.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="426.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="449.0" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="471.1" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="493.2" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="515.3" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="537.3" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="559.4" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="581.5" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="603.6" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="625.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="647.7" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="669.8" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="691.9" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="714.0" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<rect x="1088.8" y="736.1" width="44.8" height="12.4" rx="4" fill="#6f7a78" stroke="none" stroke-width="1.5" />
+<circle cx="60.7" cy="81.2" r="13.8" fill="#8a7440" stroke="#c2a766" stroke-width="2"/>
+<circle cx="1130.2" cy="81.2" r="13.8" fill="#8a7440" stroke="#c2a766" stroke-width="2"/>
+<circle cx="60.7" cy="755.4" r="13.8" fill="#8a7440" stroke="#c2a766" stroke-width="2"/>
+<circle cx="1130.2" cy="755.4" r="13.8" fill="#8a7440" stroke="#c2a766" stroke-width="2"/>
+<rect x="95.2" y="90.2" width="545.1" height="239.4" rx="8" fill="#1b1f26" stroke="#8b95a3" stroke-width="1.5" />
+<rect x="96.6" y="93.0" width="89.7" height="233.9" rx="6" fill="#5f5714" stroke="#8f8432" stroke-width="1.5" />
+<rect x="193.2" y="106.8" width="427.8" height="193.2" rx="4" fill="#000" stroke="#59616d" stroke-width="1.5" />
+<text class="part" x="407.1" y="188.2">本体（T-Display-S3 AMOLED）</text>
+<text class="part" x="407.1" y="229.6">画面</text>
+<rect x="678.2" y="76.4" width="529.9" height="248.4" rx="8" fill="#1b1f26" stroke="#8b95a3" stroke-width="1.5" />
+<rect x="745.2" y="115.8" width="172.5" height="147.0" rx="4" fill="#8d9198" stroke="#b9bec6" stroke-width="1.5" />
+<rect x="1154.3" y="153.7" width="57.3" height="65.5" rx="3" fill="#8d9198" stroke="#b9bec6" stroke-width="1.5" />
+<text class="part" x="1047.4" y="195.1">BT受信係</text>
+<text class="part" x="1047.4" y="219.2">（ESP32-WROOM-32）</text>
+<rect x="117.3" y="587.0" width="307.7" height="180.8" rx="6" fill="#3a1530" stroke="#7d4a6d" stroke-width="1.5" />
+<rect x="342.2" y="609.1" width="56.6" height="155.2" rx="4" fill="#15171b" stroke="#59616d" stroke-width="1.5" />
+<text class="part" x="227.7" y="672.6">PCM5102A</text>
+<text class="part" x="227.7" y="698.8">（DAC）</text>
+<circle cx="441.6" cy="375.9" r="37.3" fill="#77715f" stroke="#a08c5a" stroke-width="2"/>
+<circle cx="564.4" cy="386.9" r="30.4" fill="#2f5c86" stroke="#6c9cc8" stroke-width="2"/>
+<circle cx="124.9" cy="479.4" r="37.3" fill="#5e636a" stroke="#8f959e" stroke-width="2"/>
+<circle cx="208.4" cy="481.4" r="34.5" fill="#5e636a" stroke="#8f959e" stroke-width="2"/>
+<circle cx="519.5" cy="674.6" r="24.8" fill="#77715f" stroke="#a08c5a" stroke-width="2"/>
+<circle cx="516.1" cy="727.8" r="24.8" fill="#77715f" stroke="#a08c5a" stroke-width="2"/>
+<circle cx="654.1" cy="702.2" r="40.0" fill="#6d7278" stroke="#9da3ab" stroke-width="2"/>
+<circle cx="730.0" cy="653.9" r="37.9" fill="#6d7278" stroke="#9da3ab" stroke-width="2"/>
+<circle cx="1106.0" cy="591.8" r="39.3" fill="#77715f" stroke="#a08c5a" stroke-width="2"/>
+<rect x="710.7" y="540.1" width="53.8" height="62.1" rx="8" fill="#6a5a1c" stroke="#9a8738" stroke-width="1.5" />
+<rect x="595.4" y="602.2" width="26.2" height="46.9" rx="8" fill="#24507a" stroke="#5b8fc0" stroke-width="1.5" />
+<rect x="781.7" y="402.1" width="104.9" height="103.5" rx="3" fill="#1c4166" stroke="#4d7ba8" stroke-width="1.5" />
+<rect x="816.2" y="414.5" width="35.9" height="53.1" rx="2" fill="#101317" stroke="#4a525e" stroke-width="1.5" />
+<text class="part" x="834.2" y="493.9">LME49721</text>
+<rect x="928.7" y="402.1" width="104.9" height="103.5" rx="3" fill="#1c4166" stroke="#4d7ba8" stroke-width="1.5" />
+<rect x="963.2" y="414.5" width="35.9" height="53.1" rx="2" fill="#101317" stroke="#4a525e" stroke-width="1.5" />
+<text class="part" x="981.2" y="493.9">BUF602</text>
+<rect x="785.2" y="574.6" width="104.9" height="103.5" rx="3" fill="#1c4166" stroke="#4d7ba8" stroke-width="1.5" />
+<rect x="819.7" y="587.0" width="35.9" height="53.1" rx="2" fill="#101317" stroke="#4a525e" stroke-width="1.5" />
+<text class="part" x="837.6" y="666.4">LME49721</text>
+<rect x="934.2" y="574.6" width="104.9" height="103.5" rx="3" fill="#1c4166" stroke="#4d7ba8" stroke-width="1.5" />
+<rect x="968.7" y="587.0" width="35.9" height="53.1" rx="2" fill="#101317" stroke="#4a525e" stroke-width="1.5" />
+<text class="part" x="986.7" y="666.4">BUF602</text>
+<rect x="781.7" y="353.8" width="71.8" height="45.5" rx="10" fill="#6a5a1c" stroke="#9a8738" stroke-width="1.5" />
+<rect x="943.9" y="353.8" width="71.8" height="45.5" rx="10" fill="#6a5a1c" stroke="#9a8738" stroke-width="1.5" />
+<rect x="785.2" y="515.3" width="71.8" height="45.5" rx="10" fill="#6a5a1c" stroke="#9a8738" stroke-width="1.5" />
+<rect x="957.7" y="519.4" width="71.8" height="45.5" rx="10" fill="#6a5a1c" stroke="#9a8738" stroke-width="1.5" />
+<rect x="667.9" y="384.2" width="26.2" height="13.8" rx="2" fill="#3f8cff" stroke="#9cc4ff" stroke-width="1.5" />
+<rect x="667.9" y="406.2" width="26.2" height="13.8" rx="2" fill="#3f8cff" stroke="#9cc4ff" stroke-width="1.5" />
+<text class="part" x="625.1" y="407.6">LED</text>
+<rect x="293.2" y="438.0" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="301.5" cy="446.3" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="301.5" cy="489.0" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="344.3" cy="446.3" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="344.3" cy="489.0" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="322.9" cy="467.6" r="22.8" fill="#5ee08a" stroke="#000" stroke-width="2"/>
+<text class="num" x="322.9" y="477.6">1</text>
+<rect x="465.7" y="444.9" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="474.0" cy="453.2" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="474.0" cy="495.9" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="516.8" cy="453.2" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="516.8" cy="495.9" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="495.4" cy="474.5" r="22.8" fill="#5cc8ff" stroke="#000" stroke-width="2"/>
+<text class="num" x="495.4" y="484.5">3</text>
+<rect x="386.4" y="508.4" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="394.7" cy="516.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="394.7" cy="559.4" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="437.4" cy="516.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="437.4" cy="559.4" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="416.0" cy="538.0" r="22.8" fill="#ffb454" stroke="#000" stroke-width="2"/>
+<text class="num" x="416.0" y="548.0">2</text>
+<rect x="548.5" y="508.4" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="556.8" cy="516.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="556.8" cy="559.4" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="599.6" cy="516.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="599.6" cy="559.4" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="578.2" cy="538.0" r="22.8" fill="#ffb454" stroke="#000" stroke-width="2"/>
+<text class="num" x="578.2" y="548.0">5</text>
+<rect x="469.2" y="563.6" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="477.5" cy="571.8" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="477.5" cy="614.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="520.2" cy="571.8" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="520.2" cy="614.6" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="498.8" cy="593.2" r="22.8" fill="#5cc8ff" stroke="#000" stroke-width="2"/>
+<text class="num" x="498.8" y="603.2">4</text>
+<rect x="640.3" y="435.9" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="648.6" cy="444.2" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="648.6" cy="487.0" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="691.4" cy="444.2" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="691.4" cy="487.0" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="670.0" cy="465.6" r="22.8" fill="#c79bff" stroke="#000" stroke-width="2"/>
+<text class="num" x="670.0" y="475.6">6</text>
+<rect x="642.4" y="551.8" width="59.3" height="59.3" rx="5" fill="#c9ced6" stroke="#f0f3f7" stroke-width="1.5" />
+<circle cx="650.6" cy="560.1" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="650.6" cy="602.9" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="693.4" cy="560.1" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="693.4" cy="602.9" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="672.0" cy="581.5" r="22.8" fill="#c79bff" stroke="#000" stroke-width="2"/>
+<text class="num" x="672.0" y="591.5">7</text>
+<rect class="card" x="40" y="796" width="560" height="122" rx="8" stroke="#5ee08a"/>
+<circle cx="76" cy="832" r="21" fill="#5ee08a"/><text class="num" x="76" y="842">1</text>
+<text class="name" x="112" y="841">再生 / 一時停止</text><text class="gpio" x="582" y="838">SW1 / GPIO42</text>
+<text class="key" x="62" y="876">短押し</text><text x="162" y="876">再生と一時停止の切り替え</text>
+<text class="key" x="62" y="904">長押し</text><text x="162" y="904">Bluetooth 入力と通常の再生の切り替え</text>
+<rect class="card" x="620" y="796" width="560" height="122" rx="8" stroke="#ffb454"/>
+<circle cx="656" cy="832" r="21" fill="#ffb454"/><text class="num" x="656" y="842">2</text>
+<text class="name" x="692" y="841">前のフォルダー</text><text class="gpio" x="1162" y="838">SW2 / GPIO39</text>
+<text class="key" x="642" y="876">通常</text><text x="742" y="876">前のフォルダーの先頭の曲へ</text>
+<text class="key" x="642" y="904">Bluetooth</text><text x="742" y="904">前の曲へ</text>
+<rect class="card" x="40" y="932" width="560" height="122" rx="8" stroke="#5cc8ff"/>
+<circle cx="76" cy="968" r="21" fill="#5cc8ff"/><text class="num" x="76" y="978">3</text>
+<text class="name" x="112" y="977">音量上げ</text><text class="gpio" x="582" y="974">SW3 / GPIO41</text>
+<text class="key" x="62" y="1012">短押し</text><text x="162" y="1012">音量を 5 上げる</text>
+<text class="key" x="62" y="1040">長押し</text><text x="162" y="1040">続けて上げる</text>
+<rect class="card" x="620" y="932" width="560" height="122" rx="8" stroke="#5cc8ff"/>
+<circle cx="656" cy="968" r="21" fill="#5cc8ff"/><text class="num" x="656" y="978">4</text>
+<text class="name" x="692" y="977">音量下げ</text><text class="gpio" x="1162" y="974">SW4 / GPIO40</text>
+<text class="key" x="642" y="1012">短押し</text><text x="742" y="1012">音量を 5 下げる</text>
+<text class="key" x="642" y="1040">長押し</text><text x="742" y="1040">続けて下げる</text>
+<rect class="card" x="40" y="1068" width="560" height="122" rx="8" stroke="#ffb454"/>
+<circle cx="76" cy="1104" r="21" fill="#ffb454"/><text class="num" x="76" y="1114">5</text>
+<text class="name" x="112" y="1113">次のフォルダー</text><text class="gpio" x="582" y="1110">SW5 / GPIO1</text>
+<text class="key" x="62" y="1148">通常</text><text x="162" y="1148">次のフォルダーの先頭の曲へ</text>
+<text class="key" x="62" y="1176">Bluetooth</text><text x="162" y="1176">次の曲へ</text>
+<rect class="card" x="620" y="1068" width="560" height="122" rx="8" stroke="#c79bff"/>
+<circle cx="656" cy="1104" r="21" fill="#c79bff"/><text class="num" x="656" y="1114">6</text>
+<text class="name" x="692" y="1113">画面の明るさ</text><text class="gpio" x="1162" y="1110">SW6 / GPIO14</text>
+<text class="key" x="642" y="1148">短押し</text><text x="742" y="1148">明るさの切り替え（6段階）</text>
+<rect class="card" x="40" y="1204" width="560" height="122" rx="8" stroke="#c79bff"/>
+<circle cx="76" cy="1240" r="21" fill="#c79bff"/><text class="num" x="76" y="1250">7</text>
+<text class="name" x="112" y="1249">画面モード</text><text class="gpio" x="582" y="1246">SW7 / GPIO13</text>
+<text class="key" x="62" y="1284">短押し</text><text x="162" y="1284">表示の切り替え、スリープからの復帰</text>
+<text class="key" x="62" y="1312">長押し</text><text x="162" y="1312">スリープ</text>
+<rect class="card" x="620" y="1204" width="560" height="122" rx="8" stroke="#c79bff"/>
+<circle cx="656" cy="1240" r="21" fill="#c79bff"/><text class="num" x="656" y="1250">6</text><text class="name" x="684" y="1249">+</text>
+<circle cx="726" cy="1240" r="21" fill="#c79bff"/><text class="num" x="726" y="1250">7</text><text class="name" x="762" y="1249">診断画面</text>
+<text class="key" x="642" y="1284">同時押し</text><text x="742" y="1284">診断画面 → バッテリー診断画面 → 元の表示</text>
+</svg>
