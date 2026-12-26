@@ -1,0 +1,82 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>ESP32 の内蔵 ADC で波形を測って、<br>
+小さな画面に表示するオシロスコープを作りました。<br>
+2チャンネルを同時に表示できます。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-27%2001.10.48.jpg" alt="2チャンネルの表示" style="width:320px;max-width:100%;"><br>
+緑が CH1（1kHz）、黄が CH2（2kHz）</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">できること</h2>
+<ul>
+<li>2チャンネルの同時表示と、片方だけの表示</li>
+<li>時間軸の切り替え（25us 〜 50ms /div の11段階）</li>
+<li>電圧軸の切り替え（1V、0.5V、0.2V、0.1V /div）</li>
+<li>周波数、最大、最小、振幅の表示</li>
+<li>波形を止めて見る（HOLD）</li>
+</ul>
+<p>目安として、10kHz 程度までの波形を観察できます。<br>
+測る速さから計算した目安で、10kHz の信号ではまだ試していません。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">構成</h2>
+<p>2枚の ESP32 を UART でつなぎ、測定と表示を分担しています。</p>
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">ボード</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">担当</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">T-Display-S3 AMOLED（ESP32-S3）</td><td style="border:1px solid #888;padding:4px 8px;">画面、スイッチ、周波数と電圧の計算</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">ESP32-WROOM-32</td><td style="border:1px solid #888;padding:4px 8px;">測定、トリガー、テスト信号</td></tr>
+</table>
+<p>スケッチは1つです。<br>
+同じものを両方のボードに書き込みます。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">画面</h2>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-27%2001.11.11.jpg" alt="CH2 だけの表示" style="width:260px;max-width:100%;"><br>
+CH2 だけの表示</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-27%2001.11.33.jpg" alt="HOLD で停止した画面" style="width:260px;max-width:100%;"><br>
+HOLD で止めた画面（100us/div）</p>
+<p>白い三角は、トリガーの位置です。<br>
+波形の立ち上がりが、いつもこの位置に来るようにそろえています。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">配線</h2>
+<p>ボードの間は、次の3本です。</p>
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">ESP32-WROOM-32</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">T-Display-S3 AMOLED</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">備考</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO17（TX）</td><td style="border:1px solid #888;padding:4px 8px;">GPIO3（RX）</td><td style="border:1px solid #888;padding:4px 8px;">直列に 1kΩ</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO16（RX）</td><td style="border:1px solid #888;padding:4px 8px;">GPIO43（TX）</td><td style="border:1px solid #888;padding:4px 8px;">直列に 1kΩ</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GND</td><td style="border:1px solid #888;padding:4px 8px;">GND</td><td style="border:1px solid #888;padding:4px 8px;">共通</td></tr>
+</table>
+<p>入力とテスト信号は、ESP32-WROOM-32 のピンです。</p>
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">ピン</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">用途</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO34</td><td style="border:1px solid #888;padding:4px 8px;">CH1 の入力</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO35</td><td style="border:1px solid #888;padding:4px 8px;">CH2 の入力</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO27</td><td style="border:1px solid #888;padding:4px 8px;">テスト信号 1kHz（デューティ 50%）</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">GPIO13</td><td style="border:1px solid #888;padding:4px 8px;">テスト信号 2kHz（デューティ 25%）</td></tr>
+</table>
+<p><b>入力ピンに直接つなげる電圧は、0〜3.3V です。</b><br>
+5V やマイナスの電圧をつなぐと、ESP32 が壊れるおそれがあります。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">作って分かったこと</h2>
+<p><b>ADC の速さは、合計で毎秒25万回まででした。</b><br>
+それより速く設定しても、同じ値が繰り返し返ってくるだけでした。<br>
+毎秒50万回の設定では2個ずつ、100万回では4個ずつ、同じ値が並びます。</p>
+<p><b>遅すぎる設定では、測定が始まらないことがありました。</b><br>
+データシートの下限の毎秒2万回では、379回のうち97回、データが届きませんでした。<br>
+毎秒5万回以上で測って、余った分を間引くようにしたら、止まらなくなりました。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">使うときの注意</h2>
+<p><b>速い信号を遅い時間軸で見ると、違う周波数が表示されます。</b><br>
+2kHz の信号が、20ms/div では 500Hz と表示されました。<br>
+測る間隔が粗くなるためです。時間軸を速くすると、正しく表示されます。</p>
+<p><b>何もつないでいない入力には、隣の信号やノイズが現れます。</b><br>
+次の写真は、CH2 の線を外したときの画面です。</p>
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-27%2001.11.44.jpg" alt="CH2 の線を外したときの画面" style="width:260px;max-width:100%;"><br>
+CH2（黄）は、何もつないでいない</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">これから</h2>
+<p>5V までの信号を測るための入力回路は、まだ計算だけの段階です。<br>
+回路の案は、GitHub の説明に載せています。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">ソースコード</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project15/README.md">Project15 の説明とソースコード（GitHub）</a></li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/">ESP32_AI_Project（GitHub Pages）</a></li>
+</ul>
+</div>
