@@ -349,7 +349,6 @@ static void press(const Key& key) {
   }
   screenOff = false;
   dirty = true;
-  panel->displayOn();
   panel->setBrightness(BRIGHTNESS_NORMAL);
 }
 
@@ -421,8 +420,10 @@ static void roleLoop() {
   if (!screenOff && millis() - activityMs >= OFF_MS) {
     screenOff = true;
     restartRequest();
+    // パネルのスリープ（displayOff）は、displayOn で戻しても画面がつかないことがあるので使わない
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->flush();
     panel->setBrightness(0);
-    panel->displayOff();
     Serial.println("Screen off");
   }
   if (dirty && !screenOff) {
