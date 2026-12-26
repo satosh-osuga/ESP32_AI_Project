@@ -7,6 +7,7 @@
 // 音声の出力タスクは spectrumFeed() で波形をコピーするだけで、FFTは描画タスクが spectrumCompute() で行う。
 
 #include <Arduino.h>
+#include <esp_timer.h>
 #include <math.h>
 
 const int SPECTRUM_FFT_SIZE = 1024;
@@ -121,6 +122,16 @@ static void spectrumAnalyze(const int16_t* wave, uint32_t rate, float* levels, i
   }
 }
 
+// 計算にかかった時間と回数。診断用に Diag.h が1秒ごとに集計して 0 に戻す（描画タスクだけが使う）。
+// 計算の途中で、割り込みやほかのタスクに中断された時間も入る
+static uint32_t spectrumBusyUs = 0;
+static uint32_t spectrumRuns = 0;
+
+static void spectrumAddTime(int64_t startUs) {
+  spectrumBusyUs += (uint32_t)(esp_timer_get_time() - startUs);
+  spectrumRuns++;
+}
+
 static int16_t spectrumCopy[SPECTRUM_CHANNELS][SPECTRUM_FFT_SIZE];  // 解析する波形（描画タスクだけが使う）
 
 // 直近の波形を spectrumCopy に写す。前回の呼び出しから新しい波形が無ければ false
@@ -144,9 +155,11 @@ static bool spectrumTakeWave(uint32_t& rate) {
 bool spectrumCompute(float* levels) {
   uint32_t rate;
   if (!spectrumTakeWave(rate)) return false;
+  const int64_t startUs = esp_timer_get_time();
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     spectrumAnalyze(spectrumCopy[ch], rate, levels + ch * SPECTRUM_BANDS, SPECTRUM_BANDS);
   }
+  spectrumAddTime(startUs);
   return true;
 }
 
@@ -155,8 +168,10 @@ bool spectrumCompute(float* levels) {
 bool spectrumComputeArcs(float* levels) {
   uint32_t rate;
   if (!spectrumTakeWave(rate)) return false;
+  const int64_t startUs = esp_timer_get_time();
   for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) spectrumCopy[0][i] = (spectrumCopy[0][i] + spectrumCopy[1][i]) / 2;
   spectrumAnalyze(spectrumCopy[0], rate, levels, SPECTRUM_ARC_BANDS);
+  spectrumAddTime(startUs);
   return true;
 }
 
@@ -175,6 +190,7 @@ bool spectrumLevels(float* levels) {
   portEXIT_CRITICAL(&spectrumMux);
   if (!fresh) return false;
 
+  const int64_t startUs = esp_timer_get_time();
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
     float sum = 0.0f;
     for (int i = 0; i < SPECTRUM_FFT_SIZE; i++) sum += (float)wave[ch][i] * wave[ch][i];
@@ -182,6 +198,7 @@ bool spectrumLevels(float* levels) {
     float db = 20.0f * log10f(rms + 1e-9f);
     levels[ch] = constrain((db + 40.0f) / 40.0f, 0.0f, 1.0f);
   }
+  spectrumAddTime(startUs);
   return true;
 }
 

@@ -199,6 +199,30 @@ void handleStatus() {
   sendStatus();
 }
 
+// "/api/diag" : 診断画面と同じ内容をJSONで返す（CPUの負荷と計算時間は、画面のタスクが測った値を読むだけ）
+void handleDiag() {
+  char datetime[24];
+  diagDatetime(datetime, sizeof(datetime));
+  const int mv = batteryCachedMv();  // 0 は未測定
+  const uint32_t totalKb = FFat.totalBytes() / 1024;
+  String json = "{\"cpu\":[" + String((int)diagCpu[0]) + "," + String((int)diagCpu[1]) + "]";
+  json += ",\"battery_mv\":" + String(mv);
+  json += ",\"battery_pct\":" + String(mv > 0 ? batteryPercent(mv) : -1);
+  json += ",\"battery_low\":" + String(BATTERY_LOW_PERCENT);
+  json += ",\"battery_warn\":" + String(BATTERY_WARN_PERCENT);
+  json += ",\"boot\":\"" + String(bootReasonName()) + "\"";
+  json += ",\"rssi\":" + String(WiFi.RSSI());
+  json += ",\"kbps\":" + String((unsigned long)playerBitrate);
+  json += ",\"rate\":" + String((unsigned long)playerRate);
+  json += ",\"fatfs_used_kb\":" + String((unsigned long)(totalKb - FFat.freeBytes() / 1024));
+  json += ",\"fatfs_total_kb\":" + String((unsigned long)totalKb);
+  json += ",\"datetime\":\"" + String(datetime) + "\"";
+  json += ",\"free_heap\":" + String(ESP.getFreeHeap());  // 内部RAMの空き
+  json += ",\"spectrum_us\":" + String((unsigned long)diagSpectrumUs);
+  json += ",\"spectrum_load\":" + String(diagSpectrumLoad / 10.0f, 1) + "}";
+  server.send(200, "application/json", json);
+}
+
 // "/api/next" "/api/prev" "/api/pause" "/api/rescan" "/api/volume?v=0-100" : 操作して状態を返す
 void handleRescan() { displayUserActivity(); playerRescan(); sendStatus(); }
 // Bluetooth 入力モード中の次の曲/前の曲は、スマートフォンの曲送り（未接続なら何もしない）
@@ -293,6 +317,7 @@ void startWebServer() {
   onRead("/", handleRoot);
   onRead("/index.html", handleRoot);
   onRead("/api/status", handleStatus);
+  onRead("/api/diag", handleDiag);
   onRead("/api/folders", handleFolders);
   onRead("/api/tracks", handleTracks);
   onControl("/api/next", handleNext);

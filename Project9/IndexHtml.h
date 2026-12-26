@@ -51,7 +51,7 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
 button:hover{filter:brightness(1.35)}
 button:active{transform:scale(.92)}
-button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:3px}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--b);outline-offset:3px}
 button svg{width:24px;height:24px;fill:currentColor}
 .side{width:54px;height:54px;border:1px solid var(--line)}
 .mset{display:flex;flex-direction:column;gap:8px}
@@ -88,8 +88,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 #tlist small{color:var(--dim);flex:none;min-width:2ch;font-variant-numeric:tabular-nums}
 #tlist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
 .rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
-footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
-footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+footer,.dgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
+.dgrid{margin-top:12px;padding-top:0;border-top:0}
+.dgrid.cpu{grid-template-columns:repeat(2,1fr)}
+#diag{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+#diag summary{font-size:12px;color:var(--dim);cursor:pointer}
+.bar{height:6px;margin-top:5px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.12)}
+.bar i{display:block;height:100%;width:0;background:var(--ok)}
+.bar i.high{background:#fb923c}
+footer b,.dgrid b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 /* Bluetooth 入力中は、使えない表示と操作を隠して、案内を出す */
 #btnote{display:none;margin-top:20px;padding:14px 12px;border:1px solid var(--line);border-radius:16px;font-size:12px;line-height:1.6;color:var(--dim);text-align:center}
 .bt #btnote{display:block}
@@ -191,6 +198,25 @@ footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(-
     <div>空きヒープ<b id="heap">-</b></div>
     <div>バッテリ<span id="batv"></span><b id="bat">-</b></div>
   </footer>
+
+  <details id="diag">
+    <summary>診断</summary>
+    <div class="dgrid cpu">
+      <div>CPU0<b id="dcpu0">-</b><div class="bar" aria-hidden="true"><i id="dbar0"></i></div></div>
+      <div>CPU1<b id="dcpu1">-</b><div class="bar" aria-hidden="true"><i id="dbar1"></i></div></div>
+    </div>
+    <div class="dgrid">
+      <div>バッテリ<b id="dbat">-</b></div>
+      <div>起動の理由<b id="dboot">-</b></div>
+      <div>電波強度<b id="drssi">-</b></div>
+      <div>平均ビットレート<b id="dkbps">-</b></div>
+      <div>サンプリング<b id="drate">-</b></div>
+      <div>FATFS<b id="dfat">-</b></div>
+      <div>日付と時刻<b id="dtime">-</b></div>
+      <div>内部RAMの空き<b id="dheap">-</b></div>
+      <div>波形の計算<b id="dspec">-</b></div>
+    </div>
+  </details>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -365,12 +391,14 @@ async function loadTracks(folder, ver) {
   }
 }
 
+const batteryColor = d => d.battery_pct <= d.battery_low ? 'var(--ng)' : d.battery_pct <= d.battery_warn ? '#fb923c' : '';
+
 function showBattery(d) {
   if (!(d.battery_mv > 0)) { $('batv').textContent = ''; $('bat').textContent = '-'; return; }
   const n = d.battery_blocks;
   $('batv').textContent = ' (' + (d.battery_mv / 1000).toFixed(2) + 'V)';
   $('bat').textContent = d.battery_pct + '% ' + '□'.repeat(4 - n) + '■'.repeat(n);
-  $('bat').style.color = d.battery_pct <= d.battery_low ? 'var(--ng)' : d.battery_pct <= d.battery_warn ? '#fb923c' : '';
+  $('bat').style.color = batteryColor(d);
 }
 
 // フォルダー一覧と曲名の一覧を、状態に合わせる
@@ -446,6 +474,46 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 poll();
+
+// 診断：開いている間だけ、前の応答を待ってから2秒ごとに取得する。d が null（取得に失敗）なら全部「-」にする
+function showDiag(d) {
+  const mb = kb => (Math.floor(kb * 10 / 1024) / 10).toFixed(1);
+  const v = !d ? {} : {
+    dcpu0: d.cpu[0] + '%',
+    dcpu1: d.cpu[1] + '%',
+    dbat: d.battery_mv > 0 && (d.battery_mv / 1000).toFixed(2) + 'V ' + d.battery_pct + '%',
+    dboot: d.boot,
+    drssi: d.rssi + ' dBm',
+    dkbps: d.kbps && d.kbps + ' kbps',
+    drate: d.rate && d.rate / 1000 + ' kHz',
+    dfat: mb(d.fatfs_used_kb) + ' / ' + mb(d.fatfs_total_kb) + ' MB',
+    dtime: d.datetime,
+    dheap: Math.round(d.free_heap / 1024) + ' KB',
+    dspec: d.spectrum_us + ' µs (' + d.spectrum_load.toFixed(1) + '%)'
+  };
+  for (const b of $('diag').querySelectorAll('b')) b.textContent = v[b.id] || '-';
+  $('dbat').style.color = v.dbat ? batteryColor(d) : '';
+  for (const core of [0, 1]) {
+    const load = d ? d.cpu[core] : 0;
+    $('dbar' + core).style.width = load + '%';
+    $('dbar' + core).className = load >= 80 ? 'high' : '';
+  }
+}
+
+let diagTimer, diagBusy = false;
+async function pollDiag() {
+  clearTimeout(diagTimer);
+  if (diagBusy || !$('diag').open) return;
+  diagBusy = true;
+  let d = null;
+  try {
+    d = await (await fetch('/api/diag', {signal: AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined})).json();
+  } catch (e) {}
+  diagBusy = false;
+  showDiag(d);
+  diagTimer = setTimeout(pollDiag, 2000);
+}
+$('diag').addEventListener('toggle', pollDiag);
 </script>
 </body>
 </html>

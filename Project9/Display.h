@@ -529,6 +529,7 @@ static void collectScreenData(ScreenData& d) {
     }
   }
   d.mode = diagPage == 1 ? MODE_DIAG : diagPage == 2 ? MODE_BATTERY : (int)displayMode;
+  diagSample();  // Web の診断でも使うので、どの表示モードでも測る
   d.diag = DiagData();
   if (d.mode == MODE_DIAG) diagCollect(d.diag);
   d.batteryCv = (batteryMilliVolts() + 5) / 10;
