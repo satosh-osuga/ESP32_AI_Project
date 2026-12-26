@@ -2,6 +2,10 @@
 
 [トップへ](../README.md)（概要、配線、セットアップ）
 
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.48.59.jpg" alt="本体と受信係を載せた基板" width="600">
+
+左上が本体（T-Display-S3 AMOLED）、右上が Bluetooth 受信係（ESP32-WROOM-32）、左下が PCM5102A、中央がスイッチ（7個）。画面は DLNA の曲を再生中の VUメーター。
+
 | 資料 | 内容 |
 |---|---|
 | [システム構成図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/Project9_System.html) | 本体、受信係、DAC、アンプ、つながる機器と信号の流れ |
@@ -45,7 +49,7 @@ NAS・プレイリスト・SFTP・Web画面・Web API の基本の使い方は [
 
 スマートフォンの音を、追加した初代 ESP32（受信係、[Project10](../Project10/Project10.ino)）で受けて、本体で再生する。
 
-<img src="../_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" width="480">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.51.51.jpg" alt="Bluetooth 入力中の本体画面（VUメーター）" width="480">
 
 | 項目 | 内容 |
 |---|---|

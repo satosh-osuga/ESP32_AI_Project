@@ -31,11 +31,15 @@
 - 焼き付き対策として、操作（スイッチ、Web）や状態の変化が無いまま30秒（`DISPLAY_DIM_MS`）たつと、明るさを `DISPLAY_DIM_LEVEL`（初期値は4段階目）まで下げる。選んだ段階が4以下のときは減光しない（スペクトラム・メーターは動き続ける）。60秒ごとに表示位置を少し動かす
 - 画面の上下が逆になる場合は、`config.h` の `DISPLAY_ROTATION` を 1 にする（初期値は 3）
 
+時刻（モード3）とスクリーンセーバー（モード4）の表示例。
+
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.49.46.jpg" alt="時刻表示" width="480">
+
 <img src="../_Doc/ESP32_WROOM32/sampleImage/screensaver_stars.jpg" alt="星空のスクリーンセーバー" width="480">
 
 ## Bluetooth 入力中の表示
 
-<img src="../_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" width="480">
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.51.51.jpg" alt="Bluetooth 入力中の本体画面（VUメーター）" width="480">
 
 Bluetooth 入力モードでも4つの表示モードを使える。通常の再生と違うのは次の部分。
 
@@ -98,6 +102,10 @@ Bluetooth 入力モードでも4つの表示モードを使える。通常の再
 
 画面モード切替スイッチ（GPIO13）と画面輝度切替スイッチ（GPIO14）を同時に押すたびに、通常の表示 → 診断画面 → バッテリー診断画面 → 通常の表示 の順に切り替わる。画面モード切替スイッチを短く押すと、元の表示に戻る。表示モードの順番には入らず、設定にも保存しない。この2つのスイッチは、同時押しと区別するため、離したときに動作する。文字は等幅フォント（Noto Sans Mono）で表示する。
 
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.47.26.jpg" alt="診断画面" width="480">
+
+DLNA の曲を再生中の例。Bluetooth 入力を使っていないので、BT0 / BT1 は `--%` になっている。
+
 | 表示 | 内容 |
 |---|---|
 | 1行目 | 日付と時刻（秒まで） |
@@ -112,6 +120,8 @@ Bluetooth 入力モードでも4つの表示モードを使える。通常の再
 ### バッテリー診断画面
 
 1行目の左上は `DIAG BAT`、右上は起動してからの経過時間（hh:mm:ss）、最終行は通常の表示と同じで、中央に次を表示する。この画面を開いたとき再生中なら一時停止し、閉じると再開する（表示中に手動で再開した場合はそのまま）。
+
+<img src="../_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.47.51.jpg" alt="バッテリー診断画面" width="480">
 
 | 表示 | 内容 |
 |---|---|

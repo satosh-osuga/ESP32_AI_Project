@@ -79,7 +79,7 @@ PCM5102Aモジュールの VIN は VSYS ピンに接続する（5V 入力に対�
 
 ## Project9 / Project10 - Bluetooth 入力に対応したプレーヤー
 
-<img src="_Doc/ESP32_WROOM32/sampleImage/bluetooth_screen.jpg" alt="Bluetooth 入力中の本体画面" width="400">
+<img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.48.59.jpg" alt="Project9 と Project10 の基板" width="400"> <img src="_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.51.51.jpg" alt="Bluetooth 入力中の本体画面（VUメーター）" width="400">
 
 Project9 は、Project7 の機能に次を追加したプレーヤーです。再生できる形式、PCM5102A とスイッチの配線は Project7 と同じです。
 
