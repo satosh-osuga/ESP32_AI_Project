@@ -98,7 +98,7 @@ Project9 は、Project7 の機能に次を追加したプレーヤーです。�
 | 本体（LilyGo T-Display-S3 AMOLED、ESP32-S3） | 曲の受信とデコード、画面表示、Web 画面、SFTP、スリープ。Bluetooth 入力モードでは、受信係の音声を再生する |
 | 受信係（ESP32-WROOM-32） | スマートフォンの音声を Bluetooth（A2DP）で受け、I2S で本体へ送る。ESP32-S3 は A2DP に対応していないため、別のマイコンで受ける |
 | PCM5102A | I2S のデジタル音声をアナログに変換する（DAC） |
-| ヘッドホンアンプ（LME49721 + BUF602） | ヘッドホンを鳴らす（[回路図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/HeadphoneAmp_LME49721_BUF602.html)。設計値で、実機は未確認）。スピーカー系につなぐ場合は使わない |
+| ヘッドホンアンプ（LME49721 + BUF602） | ヘッドホンを鳴らす（[回路図](https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/HeadphoneAmp_LME49721_BUF602.html)。実機で動作を確認済み）。スピーカー系につなぐ場合は使わない |
 | スイッチ（7個）と本体のボタン | 音量、再生/一時停止、フォルダー移動、表示モード、明るさ。長押しで Bluetooth 入力とスリープ |
 | LiPo 電池 | 本体の電源（任意）。USB 接続中は充電する。電圧は画面に表示し、下がるとスリープする |
 
