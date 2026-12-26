@@ -18,6 +18,7 @@ static unsigned long pongMs = 0;
 // ---------- 状態 ----------
 struct Measure {
   float hz;                // 0 なら求められない
+  bool kilo;               // 周波数を kHz で表示する
   float high, low;         // 入力の電圧（V）
 };
 
@@ -43,26 +44,30 @@ static float inputVolts(int ch, float mv) {
 // ---------- 画面 ----------
 static const int SCREEN_WIDTH = 536;
 static const int SCREEN_HEIGHT = 240;
-static const int PLOT_WIDTH = POINTS;  // 波形の領域は、画面の左端から、高さいっぱい
-static const int INFO_X = PLOT_WIDTH + 4;
 static const int LINE_HEIGHT = 18;
-static const int DIV_HEIGHT = 46;
-static const int VOLT_DIVS = 5;
-static const int ZERO_Y = 234;         // 0V の位置
-static const int CENTER_Y = 119;       // 拡大したときに、波形の中間を置く位置
+static const int PLOT_X = 28;          // 左の余白には、電圧の目盛りを書く
+static const int PLOT_Y = LINE_HEIGHT; // 上の1行分は空ける
+static const int PLOT_RIGHT = PLOT_X + POINTS;
+static const int DIV_HEIGHT = 40;
+static const int ZERO_Y = PLOT_Y + 5 * DIV_HEIGHT;     // 0V の位置。波形の領域の下端
+static const int CENTER_Y = (PLOT_Y + ZERO_Y) / 2;     // 拡大したときに、波形の中間を置く位置
+static const int INFO_X = PLOT_RIGHT + 4;
 
 struct VoltRange {
   const char* name;
   float volts;    // 1マスの電圧
+  int labelDivs;  // 電圧の文字を書く線（0V から何マス目か）。余白に収まるように、2文字になる線を選ぶ
   bool centered;  // 0V を下端に置くと波形が画面から出るので、波形の中間を画面の中央に置く
 };
 
-static const VoltRange VOLT_RANGES[] = { { "1V", 1, false }, { "0.5V", 0.5, false }, { "0.2V", 0.2, true }, { "0.1V", 0.1, true } };
+static const VoltRange VOLT_RANGES[] = { { "1V", 1, 5, false }, { "0.5V", 0.5, 4, false }, { "0.2V", 0.2, 0, true }, { "0.1V", 0.1, 0, true } };
 static const int VOLT_RANGE_COUNT = sizeof(VOLT_RANGES) / sizeof(VOLT_RANGES[0]);
 static float centers[CHANNELS];        // 画面の中央の電圧
 static const uint16_t CHANNEL_COLORS[CHANNELS] = { RGB565(0x30, 0xFF, 0x60), RGB565(0xFF, 0xE0, 0x20) };
 static const uint16_t GRID_COLOR = RGB565(0x30, 0x38, 0x48);
 static const uint16_t ZERO_COLOR = RGB565(0x90, 0x98, 0xA8);
+static const uint16_t STATUS_BACK_COLOR = RGB565(0x40, 0x40, 0x40);
+static const uint16_t NO_LINK_COLOR = RGB565(0xFF, 0x70, 0x70);  // 灰色の上で読めるように、明るい赤にする
 
 static Arduino_DataBus* bus = nullptr;
 static Arduino_RM67162* panel = nullptr;
@@ -88,15 +93,10 @@ static void drawText(int x, int y, uint16_t color, const char* text) {
 static void drawGrid() {
   const VoltRange& range = VOLT_RANGES[voltRange];
   const int baseY = range.centered ? CENTER_Y : ZERO_Y;
-  for (int x = 0; x <= PLOT_WIDTH; x += POINTS_PER_DIV) canvas->drawFastVLine(x, 0, SCREEN_HEIGHT, GRID_COLOR);
-  for (int y = baseY % DIV_HEIGHT; y < SCREEN_HEIGHT; y += DIV_HEIGHT) {
-    canvas->drawFastHLine(0, y, PLOT_WIDTH, y == baseY ? ZERO_COLOR : GRID_COLOR);
+  for (int x = PLOT_X; x <= PLOT_RIGHT; x += POINTS_PER_DIV) canvas->drawFastVLine(x, PLOT_Y, ZERO_Y - PLOT_Y + 1, GRID_COLOR);
+  for (int y = PLOT_Y + (baseY - PLOT_Y) % DIV_HEIGHT; y <= ZERO_Y; y += DIV_HEIGHT) {
+    canvas->drawFastHLine(PLOT_X, y, POINTS + 1, y == baseY ? ZERO_COLOR : GRID_COLOR);
   }
-  if (range.centered) return;
-  char text[16];
-  snprintf(text, sizeof(text), "%gV", VOLT_DIVS * range.volts);
-  drawText(4, ZERO_Y - VOLT_DIVS * DIV_HEIGHT + 4, ZERO_COLOR, text);
-  drawText(4, ZERO_Y - 18, ZERO_COLOR, "0V");
 }
 
 // 半マス単位に丸める。境目の電圧でふらつかないように、中間が大きくずれたときだけ変える
@@ -117,10 +117,10 @@ static void drawWave(int ch) {
   if (ch != firstChannel(frame.channels)) shift += 1.0f / (CHANNELS * decimationOf(t, frame.channels));  // ADC の1変換分の遅れ
   int lastX = 0, lastY = 0;
   for (int i = 0; i < POINTS; i++) {
-    const int x = lroundf(TRIGGER_POINT + (i + shift) * step);
+    const int x = PLOT_X + lroundf(TRIGGER_POINT + (i + shift) * step);
     const int y = baseY - lroundf((inputVolts(ch, frame.mv[ch][i]) - baseVolts) / range.volts * DIV_HEIGHT);
-    // 端をまたぐ線は、画面の外は canvas が切り取り、右側は情報欄で上書きする
-    if (i > 0 && x >= 0 && lastX <= PLOT_WIDTH && max(y, lastY) >= -1 && min(y, lastY) < SCREEN_HEIGHT) {
+    // 端をまたぐ線は、はみ出した分を drawScreen で塗りつぶす
+    if (i > 0 && x >= PLOT_X && lastX <= PLOT_RIGHT && max(y, lastY) >= PLOT_Y - 1 && min(y, lastY) <= ZERO_Y) {
       canvas->drawLine(lastX, lastY, x, y, CHANNEL_COLORS[ch]);
       canvas->drawLine(lastX, lastY + 1, x, y + 1, CHANNEL_COLORS[ch]);  // 見やすいように太くする
     }
@@ -129,13 +129,14 @@ static void drawWave(int ch) {
   }
 }
 
-static void formatFrequency(char* text, size_t size, float hz) {
-  if (hz <= 0) {
+// 8文字以内。丸めて桁が増える手前で、書き方を変える
+static void formatFrequency(char* text, size_t size, const Measure& m) {
+  if (m.hz <= 0) {
     snprintf(text, size, "---");
-  } else if (hz < 1000) {
-    snprintf(text, size, "%.1fHz", hz);
+  } else if (!m.kilo) {
+    snprintf(text, size, "%.1fHz", m.hz);
   } else {
-    snprintf(text, size, hz < 100000 ? "%.2fkHz" : "%.1fkHz", hz / 1000);
+    snprintf(text, size, m.hz < 99995 ? "%.2fkHz" : "%.1fkHz", m.hz / 1000);
   }
 }
 
@@ -143,7 +144,18 @@ static const char* triggerName() {
   return !connected ? "NO LINK" : frame.channels > 0 && frame.triggered ? "TRIG" : "AUTO";
 }
 
-// 情報欄の1行。横は 11 文字まで
+// 波形の右上に、灰色の帯で書く
+static void drawStatus() {
+  const char* run = hold ? "HOLD " : "RUN ";
+  const char* trigger = triggerName();
+  const int runWidth = strlen(run) * 12;
+  const int x = PLOT_RIGHT - runWidth - strlen(trigger) * 12 - 2;
+  canvas->fillRect(x - 4, PLOT_Y, PLOT_RIGHT - x + 5, LINE_HEIGHT + 2, STATUS_BACK_COLOR);
+  drawText(x, PLOT_Y + 3, hold ? RGB565_ORANGE : RGB565_WHITE, run);
+  drawText(x + runWidth, PLOT_Y + 3, connected ? RGB565_WHITE : NO_LINK_COLOR, trigger);
+}
+
+// 情報欄の1行。横は8文字まで
 static void drawInfo(int& y, uint16_t color, const char* text) {
   drawText(INFO_X, y, color, text);
   y += LINE_HEIGHT;
@@ -151,7 +163,7 @@ static void drawInfo(int& y, uint16_t color, const char* text) {
 
 static void drawScreen() {
   const VoltRange& range = VOLT_RANGES[voltRange];
-  char text[16];
+  char text[24];
   canvas->fillScreen(RGB565_BLACK);
   drawGrid();
   for (int ch = CHANNELS - 1; ch >= 0; ch--) {
@@ -160,37 +172,45 @@ static void drawScreen() {
     drawWave(ch);
     if (!range.centered) continue;
     snprintf(text, sizeof(text), "CENTER%6.2fV", centers[ch]);
-    drawText(4 + ch * PLOT_WIDTH / 2, SCREEN_HEIGHT - LINE_HEIGHT, CHANNEL_COLORS[ch], text);
+    drawText(PLOT_X + 4 + ch * POINTS / 2, ZERO_Y - LINE_HEIGHT, CHANNEL_COLORS[ch], text);
   }
   if (frame.channels > 0 && frame.triggered) {
-    canvas->fillTriangle(TRIGGER_POINT - 6, 0, TRIGGER_POINT + 6, 0, TRIGGER_POINT, 9, RGB565_WHITE);
+    const int x = PLOT_X + TRIGGER_POINT;
+    canvas->fillTriangle(x - 6, PLOT_Y, x + 6, PLOT_Y, x, PLOT_Y + 9, RGB565_WHITE);
   }
+  drawStatus();
 
-  canvas->fillRect(PLOT_WIDTH + 1, 0, SCREEN_WIDTH - PLOT_WIDTH - 1, SCREEN_HEIGHT, RGB565_BLACK);
-  int y = 2;
-  snprintf(text, sizeof(text), "%s/div", TIMEBASES[timebase].name);
-  drawInfo(y, RGB565_WHITE, text);
-  snprintf(text, sizeof(text), "%s/div", range.name);
-  drawInfo(y, RGB565_WHITE, text);
-  drawInfo(y, hold ? RGB565_ORANGE : RGB565_WHITE, hold ? "HOLD" : "RUN");
-  drawInfo(y, connected ? RGB565_WHITE : RGB565_RED, triggerName());
+  // 波形の領域の外へはみ出した線を消す
+  canvas->fillRect(0, 0, SCREEN_WIDTH, PLOT_Y, RGB565_BLACK);
+  canvas->fillRect(0, ZERO_Y + 1, SCREEN_WIDTH, SCREEN_HEIGHT - ZERO_Y - 1, RGB565_BLACK);
+  canvas->fillRect(0, 0, PLOT_X, SCREEN_HEIGHT, RGB565_BLACK);
+  canvas->fillRect(PLOT_RIGHT + 1, 0, SCREEN_WIDTH - PLOT_RIGHT - 1, SCREEN_HEIGHT, RGB565_BLACK);
 
+  if (!range.centered) {
+    snprintf(text, sizeof(text), "%dV", (int)lroundf(range.labelDivs * range.volts));
+    drawText(2, ZERO_Y - range.labelDivs * DIV_HEIGHT - 7, ZERO_COLOR, text);
+    drawText(2, ZERO_Y - 7, ZERO_COLOR, "0V");
+  }
+  snprintf(text, sizeof(text), "%s/div  %s/div", TIMEBASES[timebase].name, range.name);
+  drawText(PLOT_X, ZERO_Y + 5, RGB565_WHITE, text);
+
+  int y = PLOT_Y;
   for (int ch = 0; ch < CHANNELS; ch++) {
     if (!hasChannel(channels, ch)) continue;
-    y += 6;
     if (!hasChannel(frame.channels, ch)) {
       drawInfo(y, CHANNEL_COLORS[ch], "---");  // まだ測っていない
-      continue;
+    } else {
+      const Measure& m = measures[ch];
+      formatFrequency(text, sizeof(text), m);
+      drawInfo(y, CHANNEL_COLORS[ch], text);
+      snprintf(text, sizeof(text), "MAX%5.2f", m.high);
+      drawInfo(y, CHANNEL_COLORS[ch], text);
+      snprintf(text, sizeof(text), "MIN%5.2f", m.low);
+      drawInfo(y, CHANNEL_COLORS[ch], text);
+      snprintf(text, sizeof(text), "P-P%5.2f", m.high - m.low);
+      drawInfo(y, CHANNEL_COLORS[ch], text);
     }
-    const Measure& m = measures[ch];
-    formatFrequency(text, sizeof(text), m.hz);
-    drawInfo(y, CHANNEL_COLORS[ch], text);
-    snprintf(text, sizeof(text), "MAX%6.2fV", m.high);
-    drawInfo(y, CHANNEL_COLORS[ch], text);
-    snprintf(text, sizeof(text), "MIN%6.2fV", m.low);
-    drawInfo(y, CHANNEL_COLORS[ch], text);
-    snprintf(text, sizeof(text), "P-P%6.2fV", m.high - m.low);
-    drawInfo(y, CHANNEL_COLORS[ch], text);
+    y += 12;
   }
   canvas->flush();
 }
@@ -230,6 +250,8 @@ static void onFrame(const uint8_t* body) {
     if (!hasChannel(frame.channels, ch)) continue;
     const Range r = waveRange(frame.mv[ch], POINTS);
     measures[ch].hz = waveFrequency(frame.mv[ch], POINTS, frame.intervalNs, MIN_SWING_MV * INPUT_GAIN[ch]);
+    // 1kHz 付近で単位が交互に変わらないように、戻す境目を低くする。999.95 以上は、丸めると 1000.0Hz になる
+    if (measures[ch].hz > 0) measures[ch].kilo = measures[ch].hz >= (measures[ch].kilo ? 950 : 999.95f);
     measures[ch].high = inputVolts(ch, r.high);
     measures[ch].low = inputVolts(ch, r.low);
   }
@@ -348,7 +370,7 @@ static void report() {
   for (int ch = 0; ch < CHANNELS; ch++) {
     if (!hasChannel(frame.channels, ch)) continue;
     char hz[12];
-    formatFrequency(hz, sizeof(hz), measures[ch].hz);
+    formatFrequency(hz, sizeof(hz), measures[ch]);
     Serial.printf(" | CH%d f=%s max=%.2fV min=%.2fV", ch + 1, hz, measures[ch].high, measures[ch].low);
   }
   Serial.printf(" | interval=%uns fps=%.1f crcErr=%u resend=%u%s\n", (unsigned)(frame.channels > 0 ? frame.intervalNs : 0),
