@@ -11,6 +11,7 @@
 // 音量を実際にかけるのは本体だけ（受信係は、本体が "BT" を送っている間は音声を減衰しない）。
 // 1行1件のテキストで、形式の合わない行は無視する（GPIO43 には、起動時に ROM のメッセージが出る）。
 //   受信係 → 本体  "LINK c v"  1秒ごとと変化時。c: スマートフォン接続中なら 1、v: スマートフォンの音量（0-127、不明は -1）
+//                  "CPU a b"   約1秒ごと（起きている間）。受信係の CPU0 と CPU1 の負荷（0-100%）。診断に表示する（Diag.h）
 //                  "REG"       スマートフォンが、音量の通知を受け付けるようになった
 //                  "VOL v"     スマートフォンで音量が変えられた
 //                  "META 曲名<TAB>アーティスト名"
@@ -190,6 +191,11 @@ static void btVolLine(const char* line) {
   } else if (end = -1, sscanf(line, "VOL %d%n", &v, &end) == 1 && end >= 0 && !line[end] && v >= 0 && v <= 127) {
     btVolPhoneValue = v;
     btVolFromPhone(v);
+  } else if (end = -1, sscanf(line, "CPU %d %d%n", &c, &v, &end) == 2 && end >= 0 && !line[end] && c >= 0 && c <= 100 && v >= 0 && v <= 100) {
+    diagBtCpu[0] = c;
+    diagBtCpu[1] = v;
+    diagBtCpuMs = millis();
+    return;  // 届いたことにはしない（"LINK" より先に "BT" を送ると、音量を合わせる前に受信係が減衰をやめる）
   } else if (!strcmp(line, "REG")) {
     btVolSettleMs = millis();  // このあと、スマートフォンが接続時の音量を送ってくる
   } else {

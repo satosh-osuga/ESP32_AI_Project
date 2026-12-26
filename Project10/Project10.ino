@@ -23,6 +23,7 @@
 // 起きている間に、本体からのコマンドが PLAYER_SILENCE_MS（3分）届かなければ、待機する（本体の電源が急に切れた場合など。
 // 起動してから一度も届かない場合も同じ）。本体は、動いていれば約1秒ごとに何か送る（Bluetooth 入力モード中は
 // "WAKE"、モード外では、こちらが送る "LINK" への返事の "IDLE"）。形式の合わない行は数えない。
+// 起きている間は、各コアの CPU の負荷を約1秒ごとに本体へ送る（"CPU"。本体が診断に表示する）。
 // 本体からの存在確認（"PING"）には、起きているときも待機中も "PONG" を返す（待機中は、返事をして待機を続ける）。
 // このプログラムは、本体から UART で更新できる（FwUpdate.h）。更新するプログラムを変えたら、FW_VERSION を上げる。
 // 更新した直後の最初の起動（確定前）は、待機の起動でも、通常どおり I2S と Bluetooth を起動して自己診断し、
@@ -49,7 +50,7 @@
 #endif
 
 // ファームのバージョン。3桁の整数で、100 が 1.00。本体に置くファイルの名前は esp32fw_<この番号>.bin
-#define FW_VERSION 108
+#define FW_VERSION 109
 
 const char* BT_NAME = "StellaOne-Player";  // スマートフォンに表示される名前
 
@@ -73,6 +74,7 @@ const float LED_GAMMA = 2.2f;                // 目には明るさが一定の�
 const uint32_t PLAYER_TIMEOUT_MS = 3500;  // この時間 "BT" が来なければ、本体は音量をかけていない
 const uint32_t PLAYER_SILENCE_MS = 3 * 60 * 1000;  // この時間、本体からコマンドが届かなければ、待機する
 const uint32_t STATUS_INTERVAL_MS = 1000; // 状態を本体に送る間隔
+const uint32_t CPU_INTERVAL_MS = 1000;    // CPU の負荷を測って、本体に送る間隔
 
 const size_t META_TITLE_MAX = 120;      // 本体に送る曲名の最大バイト数（本体の BT_TITLE_MAX と合わせる）
 const size_t META_ARTIST_MAX = 80;      // 同じく、アーティスト名（本体の BT_ARTIST_MAX）
@@ -620,6 +622,27 @@ void handlePlayerLine(const char* line, unsigned long& playerMs, bool& playerHea
   }
 }
 
+// 各コアの負荷（%）を測って、本体に送る（待たない）。測り方は、本体の diagSample（Project9/Diag.h）と同じで、
+// アイドルタスクが動いた時間（FreeRTOS の実行時間の統計。単位はマイクロ秒）から求める
+void pollCpuLoad() {
+  static uint32_t lastIdle[2];
+  static uint32_t lastUs = 0;
+  const uint32_t nowUs = (uint32_t)esp_timer_get_time();
+  const uint32_t elapsed = nowUs - lastUs;
+  if (lastUs != 0 && elapsed < CPU_INTERVAL_MS * 1000) return;
+  int load[2];
+  for (int core = 0; core < 2; core++) {
+    TaskStatus_t status;
+    vTaskGetInfo(xTaskGetIdleTaskHandleForCore(core), &status, pdFALSE, eReady);
+    const uint32_t idle = (uint32_t)status.ulRunTimeCounter;
+    const int idlePercent = (int)((uint64_t)(idle - lastIdle[core]) * 100 / elapsed);
+    load[core] = 100 - constrain(idlePercent, 0, 100);
+    lastIdle[core] = idle;
+  }
+  if (lastUs != 0) Serial2.printf("CPU %d %d\n", load[0], load[1]);  // 最初の1回は、基準を取るだけにする
+  lastUs = nowUs;
+}
+
 // 本体との通信（待たない）
 void pollPlayer() {
   static char line[FW_LINE_SIZE];
@@ -671,6 +694,7 @@ void pollPlayer() {
   }
   const int resend = resendVolume;
   if (resend >= 0 && notifyReady) sendVolumeToPhone(resend);
+  pollCpuLoad();
 }
 
 // 起動時の再接続（待たない）。接続中や、スマートフォンから接続してきている間は要求しない

@@ -206,6 +206,7 @@ void handleDiag() {
   const int mv = batteryCachedMv();  // 0 は未測定
   const uint32_t totalKb = FFat.totalBytes() / 1024;
   String json = "{\"cpu\":[" + String((int)diagCpu[0]) + "," + String((int)diagCpu[1]) + "]";
+  json += ",\"bt_cpu\":[" + String(diagBtCpuLoad(0)) + "," + String(diagBtCpuLoad(1)) + "]";  // 子機。不明は -1
   json += ",\"battery_mv\":" + String(mv);
   json += ",\"battery_pct\":" + String(mv > 0 ? batteryPercent(mv) : -1);
   json += ",\"battery_low\":" + String(BATTERY_LOW_PERCENT);

@@ -202,8 +202,10 @@ footer b,.dgrid b{display:block;margin-top:2px;font-size:12px;font-weight:600;co
   <details id="diag">
     <summary>診断</summary>
     <div class="dgrid cpu">
-      <div>CPU0<b id="dcpu0">-</b><div class="bar" aria-hidden="true"><i id="dbar0"></i></div></div>
-      <div>CPU1<b id="dcpu1">-</b><div class="bar" aria-hidden="true"><i id="dbar1"></i></div></div>
+      <div>本体 CPU0<b id="dcpu0">-</b><div class="bar" aria-hidden="true"><i id="dbar0"></i></div></div>
+      <div>本体 CPU1<b id="dcpu1">-</b><div class="bar" aria-hidden="true"><i id="dbar1"></i></div></div>
+      <div>子機 CPU0<b id="dcpu2">-</b><div class="bar" aria-hidden="true"><i id="dbar2"></i></div></div>
+      <div>子機 CPU1<b id="dcpu3">-</b><div class="bar" aria-hidden="true"><i id="dbar3"></i></div></div>
     </div>
     <div class="dgrid">
       <div>バッテリ<b id="dbat">-</b></div>
@@ -478,9 +480,12 @@ poll();
 // 診断：開いている間だけ、前の応答を待ってから2秒ごとに取得する。d が null（取得に失敗）なら全部「-」にする
 function showDiag(d) {
   const mb = kb => (Math.floor(kb * 10 / 1024) / 10).toFixed(1);
+  const cpu = d ? [...d.cpu, ...(d.bt_cpu || [-1, -1])] : [];  // 本体の CPU0、CPU1、子機の CPU0、CPU1（子機の不明は -1）
   const v = !d ? {} : {
-    dcpu0: d.cpu[0] + '%',
-    dcpu1: d.cpu[1] + '%',
+    dcpu0: cpu[0] + '%',
+    dcpu1: cpu[1] + '%',
+    dcpu2: cpu[2] >= 0 && cpu[2] + '%',
+    dcpu3: cpu[3] >= 0 && cpu[3] + '%',
     dbat: d.battery_mv > 0 && (d.battery_mv / 1000).toFixed(2) + 'V ' + d.battery_pct + '%',
     dboot: d.boot,
     drssi: d.rssi + ' dBm',
@@ -493,8 +498,8 @@ function showDiag(d) {
   };
   for (const b of $('diag').querySelectorAll('b')) b.textContent = v[b.id] || '-';
   $('dbat').style.color = v.dbat ? batteryColor(d) : '';
-  for (const core of [0, 1]) {
-    const load = d ? d.cpu[core] : 0;
+  for (const core of [0, 1, 2, 3]) {
+    const load = cpu[core] > 0 ? cpu[core] : 0;
     $('dbar' + core).style.width = load + '%';
     $('dbar' + core).className = load >= 80 ? 'high' : '';
   }

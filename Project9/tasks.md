@@ -44,7 +44,7 @@
 | player → audio | デコードした音声を、PSRAM のリングバッファで渡す |
 | audio → I2S → DAC | 音量を適用して出力する |
 | 受信係 → I2S → player | Bluetooth 入力モードのとき、届いた音声を同じリングバッファに入れる。音量、フェード、画面表示は通常の再生と同じ処理になる |
-| 受信係 ⇔ loopTask | UART で、接続状態、音量、曲名、曲送り、待機の指示、ファームウェアをやり取りする（[接続仕様](bluetooth.md)） |
+| 受信係 ⇔ loopTask | UART で、接続状態、音量、曲名、曲送り、待機の指示、受信係の CPU 負荷、ファームウェアをやり取りする（[接続仕様](bluetooth.md)） |
 | audio / buttons / loopTask → loopTask | 音が出た時刻と操作した時刻を記録し（`activityNote()`）、3分間更新が無ければ `loop()` がスリープを実行する |
 | audio → display | 音量を適用する前の波形をコピーする（`spectrumFeed()`）。FFT と実効値の計算は display が行う |
 | buttons / loopTask → player | 次の曲、フォルダー移動、一時停止、音量、シークなどの要求を変数に書き、player が反映する |

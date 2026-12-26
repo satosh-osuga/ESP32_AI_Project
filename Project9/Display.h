@@ -1693,15 +1693,21 @@ static void drawDiag(const ScreenData& d) {
   diagFont.draw(canvas, v.datetime, right - diagFont.width(v.datetime), top, RGB565_WHITE);
   canvas->drawFastHLine(left, top + 30, right - left, RGB565_DARKGREY);
 
-  // CPUの負荷（数値と棒）
-  for (int core = 0; core < 2; core++) {
-    const int x = core == 0 ? left : half;
+  // CPUの負荷（左が本体、右が子機）。数値はコア0/コア1、棒は上がコア0で下がコア1。不明（-1）なら「--」と枠だけ
+  auto cpuItem = [&](int x, const char* name, const int* load) {
     const int y = top + 38;
-    item(x, y, core == 0 ? "CPU0" : "CPU1", String(v.cpu[core]) + "%", RGB565_WHITE);
-    const int barX = x + 154, barW = 90;
-    canvas->drawRect(barX, y + 5, barW, 16, RGB565_DARKGREY);
-    canvas->fillRect(barX + 2, y + 7, (barW - 4) * v.cpu[core] / 100, 12, v.cpu[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
-  }
+    auto text = [](int percent) { return percent < 0 ? String("--") : String(percent); };
+    diagFont.draw(canvas, name, x, y, label);
+    diagFont.draw(canvas, text(load[0]) + "/" + text(load[1]) + "%", x + 52, y, RGB565_WHITE);
+    const int barX = x + 178, barW = 66;  // 「100/100%」の右から、日付と時刻の右端まで
+    for (int core = 0; core < 2; core++) {
+      const int barY = y + 3 + core * 11;
+      canvas->drawRect(barX, barY, barW, 9, RGB565_DARKGREY);
+      canvas->fillRect(barX + 2, barY + 2, (barW - 4) * max(load[core], 0) / 100, 5, load[core] >= 80 ? RGB565_ORANGE : RGB565_GREEN);
+    }
+  };
+  cpuItem(left, "CPU", v.cpu);
+  cpuItem(half, "BT", v.btCpu);
 
   const int percent = batteryPercent(v.batteryMv);
   const uint16_t batColor = percent <= BATTERY_LOW_PERCENT    ? RGB565_RED

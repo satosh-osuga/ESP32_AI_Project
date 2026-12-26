@@ -31,7 +31,8 @@ Bluetooth 入力モードの間は、右上のバッジが `Bluetooth` になる
 
 | 表示 | 内容 |
 |---|---|
-| CPU0 / CPU1 | 各コアの負荷。80% 以上は、棒をオレンジで表示する |
+| 本体 CPU0 / CPU1 | 本体の各コアの負荷。80% 以上は、棒をオレンジで表示する |
+| 子機 CPU0 / CPU1 | 受信係（子機）の各コアの負荷。受信係が無いとき、待機中、ファームが 1.08 以前のときは「-」になる |
 | バッテリ、起動の理由、電波強度、平均ビットレート、サンプリング、FATFS、日付と時刻 | 本体の診断画面と同じ |
 | 内部RAMの空き | 空きヒープと同じ値 |
 | 波形の計算 | スペクトラムなどの計算1回の時間と、CPU0 に占める割合。スペクトラムでは FFT を2回、スクリーンセーバーでは1回行う。VUメーターは音量の計算だけで、時刻の表示中と停止中は 0 になる |
@@ -58,7 +59,7 @@ L / R の音量メーターは、本体の画面だけに表示する。Bluetoot
 | `/api/mode` | 再生モードを次へ切り替える。`/api/mode?v=0-3` で指定（0: 通常、1: フォルダーリピート、2: フォルダーランダム、3: 1曲リピート） |
 | `/api/display` | AMOLED 画面の表示モードを次へ切り替える。`/api/display?v=1-4` で指定（1: スペクトラム、2: VUメーター、3: 時刻、4: スクリーンセーバー） |
 | `/api/status` | `pos_ms`（再生位置）、`dur_ms`（曲の長さ。0 は不明）、`seekable`（移動できれば1）、`track_id`、`display_mode`（表示モード）、`mode`（再生モード）、`battery_mv`（電圧 mV）、`battery_pct`（残量 %）、`battery_blocks`（ブロック数 0〜4）、`bt`（Bluetooth 入力中は1）、`bt_title`・`bt_artist`（Bluetooth 入力中の曲名とアーティスト名）を追加 |
-| `/api/diag` | 診断の値。`cpu`（各コアの負荷 %）、`boot`（起動の理由）、`kbps`、`rate`、`fatfs_used_kb`、`fatfs_total_kb`、`datetime`、`free_heap`、`spectrum_us`（波形の計算1回の時間 µs）、`spectrum_load`（CPU0 に占める割合 %）など |
+| `/api/diag` | 診断の値。`cpu`（各コアの負荷 %）、`bt_cpu`（受信係の各コアの負荷 %。不明は -1）、`boot`（起動の理由）、`kbps`、`rate`、`fatfs_used_kb`、`fatfs_total_kb`、`datetime`、`free_heap`、`spectrum_us`（波形の計算1回の時間 µs）、`spectrum_load`（CPU0 に占める割合 %）など |
 | `/api/next` `/api/prev` | Bluetooth 入力中は、スマートフォンの次の曲 / 前の曲 |
 
 ## アクセスの制限
