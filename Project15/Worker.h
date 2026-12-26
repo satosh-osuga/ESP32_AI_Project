@@ -10,7 +10,7 @@
 #include "Settings.h"
 #include "Link.h"
 
-static const int DMA_SAMPLES = 512;       // DMA の1回分。250kHz で 2ms、20kHz で 26ms
+static const int DMA_SAMPLES = 512;       // DMA の1回分。250kHz で 2ms、50kHz で 10ms
 static const int POOL_BYTES = 16384;      // 250kHz で 33ms 分。1画面分の計算をしている間、溜めておける大きさ
 static const int WARMUP_SAMPLES = 256;    // 測り始めの不安定な分として捨てる数。偶数にする
 static const uint32_t RATE_US = 20000;    // サンプル周波数の実測に使う時間。割り込みの遅れ（数十us）が 1% より十分小さくなる長さ

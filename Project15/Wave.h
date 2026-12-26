@@ -16,7 +16,7 @@ const int POINTS_PER_DIV = 50;
 const int TRIGGER_POINT = 100;         // トリガー点を置く位置（左から2マス目）
 const int CAPTURE_POINTS = 2 * POINTS; // トリガーを探すために測る最大の点数
 
-const uint32_t ADC_MIN_HZ = 20000;     // 連続変換の下限（soc_caps.h）
+const uint32_t ADC_MIN_HZ = 50000;     // 連続変換の下限。資料の下限の 20kHz では、開始しても DMA が一度も完了しないことがある（実機で確認）
 const uint32_t ADC_MAX_HZ = 250000;    // 全チャンネルの合計。初代 ESP32 は、これより速く設定しても、同じ値を重複して返すだけ（実機で確認）
 
 struct Timebase {
@@ -222,7 +222,7 @@ static bool waveTest() {
     }
   }
   return adcHz(TIMEBASES[0], CHANNELS_BOTH) == ADC_MAX_HZ && adcHz(TIMEBASES[4], CHANNELS_BOTH) == 200000
-         && adcHz(TIMEBASES[10], 2) == ADC_MIN_HZ && decimationOf(TIMEBASES[10], 2) == 20;
+         && adcHz(TIMEBASES[10], 2) == ADC_MIN_HZ && decimationOf(TIMEBASES[10], 2) == 50;
 }
 
 #endif  // WAVE_H
