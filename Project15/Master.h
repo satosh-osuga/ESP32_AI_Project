@@ -24,6 +24,8 @@ struct Measure {
 static Frame frame;        // 直近の1画面。channels が 0 なら、まだ無い
 static Measure measures[CHANNELS];
 static int timebase = TIMEBASE_DEFAULT;
+static uint8_t channels = CHANNELS_BOTH;  // 測るチャンネル
+static int voltRange = 0;                 // VOLT_RANGES の番号
 static bool hold = false;
 static bool screenOff = false;
 static bool dirty = true;             // 画面を描き直す
@@ -34,8 +36,6 @@ static bool waiting = false;          // seq の返事を待っている
 static unsigned long requestMs = 0;
 static uint32_t drawnFrames = 0, resends = 0;
 
-static Button playButton = { PLAY_PINS, sizeof(PLAY_PINS), false, false, 0 };
-
 static float inputVolts(int ch, float mv) {
   return (mv - INPUT_OFFSET_MV[ch]) / INPUT_GAIN[ch] / 1000;
 }
@@ -43,13 +43,23 @@ static float inputVolts(int ch, float mv) {
 // ---------- 画面 ----------
 static const int SCREEN_WIDTH = 536;
 static const int SCREEN_HEIGHT = 240;
-static const int PLOT_X = 32;
-static const int PLOT_Y = 20;
-static const int PLOT_WIDTH = POINTS;
-static const int PLOT_HEIGHT = 181;
-static const int VOLT_HEIGHT = 33;                             // 1V の高さ
-static const int VOLT_MAX = 5;
-static const int ZERO_Y = PLOT_Y + 8 + VOLT_MAX * VOLT_HEIGHT; // 0V の位置。上下に少し余白を付ける
+static const int PLOT_WIDTH = POINTS;  // 波形の領域は、画面の左端から、高さいっぱい
+static const int INFO_X = PLOT_WIDTH + 4;
+static const int LINE_HEIGHT = 18;
+static const int DIV_HEIGHT = 46;
+static const int VOLT_DIVS = 5;
+static const int ZERO_Y = 234;         // 0V の位置
+static const int CENTER_Y = 119;       // 拡大したときに、波形の中間を置く位置
+
+struct VoltRange {
+  const char* name;
+  float volts;    // 1マスの電圧
+  bool centered;  // 0V を下端に置くと波形が画面から出るので、波形の中間を画面の中央に置く
+};
+
+static const VoltRange VOLT_RANGES[] = { { "1V", 1, false }, { "0.5V", 0.5, false }, { "0.2V", 0.2, true }, { "0.1V", 0.1, true } };
+static const int VOLT_RANGE_COUNT = sizeof(VOLT_RANGES) / sizeof(VOLT_RANGES[0]);
+static float centers[CHANNELS];        // 画面の中央の電圧
 static const uint16_t CHANNEL_COLORS[CHANNELS] = { RGB565(0x30, 0xFF, 0x60), RGB565(0xFF, 0xE0, 0x20) };
 static const uint16_t GRID_COLOR = RGB565(0x30, 0x38, 0x48);
 static const uint16_t ZERO_COLOR = RGB565(0x90, 0x98, 0xA8);
@@ -76,22 +86,41 @@ static void drawText(int x, int y, uint16_t color, const char* text) {
 }
 
 static void drawGrid() {
-  for (int x = 0; x <= PLOT_WIDTH; x += POINTS_PER_DIV) canvas->drawFastVLine(PLOT_X + x, PLOT_Y, PLOT_HEIGHT, GRID_COLOR);
-  for (int v = 1; v <= VOLT_MAX; v++) canvas->drawFastHLine(PLOT_X, ZERO_Y - v * VOLT_HEIGHT, PLOT_WIDTH, GRID_COLOR);
-  canvas->drawFastHLine(PLOT_X, ZERO_Y, PLOT_WIDTH, ZERO_COLOR);
-  drawText(4, ZERO_Y - 7, ZERO_COLOR, "0V");
-  drawText(4, ZERO_Y - VOLT_MAX * VOLT_HEIGHT - 7, ZERO_COLOR, "5V");
+  const VoltRange& range = VOLT_RANGES[voltRange];
+  const int baseY = range.centered ? CENTER_Y : ZERO_Y;
+  for (int x = 0; x <= PLOT_WIDTH; x += POINTS_PER_DIV) canvas->drawFastVLine(x, 0, SCREEN_HEIGHT, GRID_COLOR);
+  for (int y = baseY % DIV_HEIGHT; y < SCREEN_HEIGHT; y += DIV_HEIGHT) {
+    canvas->drawFastHLine(0, y, PLOT_WIDTH, y == baseY ? ZERO_COLOR : GRID_COLOR);
+  }
+  if (range.centered) return;
+  char text[16];
+  snprintf(text, sizeof(text), "%gV", VOLT_DIVS * range.volts);
+  drawText(4, ZERO_Y - VOLT_DIVS * DIV_HEIGHT + 4, ZERO_COLOR, text);
+  drawText(4, ZERO_Y - 18, ZERO_COLOR, "0V");
 }
 
-// 実測のサンプル間隔が設定値と違っても、目盛りの時間と合うように、トリガー点を基準に横の位置を決める
+// 半マス単位に丸める。境目の電圧でふらつかないように、中間が大きくずれたときだけ変える
+static void updateCenter(int ch) {
+  const float middle = (measures[ch].high + measures[ch].low) / 2;
+  const float half = VOLT_RANGES[voltRange].volts / 2;
+  if (fabsf(middle - centers[ch]) > half * 0.8f) centers[ch] = roundf(middle / half) * half;
+}
+
+// 実測のサンプル間隔が設定値と違っても、目盛りの時間と合うように、トリガーのレベルを横切った位置を基準に横の位置を決める
 static void drawWave(int ch) {
-  const float step = (float)frame.intervalNs / TIMEBASES[frame.timebase].pointNs;
+  const VoltRange& range = VOLT_RANGES[voltRange];
+  const int baseY = range.centered ? CENTER_Y : ZERO_Y;
+  const float baseVolts = range.centered ? centers[ch] : 0;
+  const Timebase& t = TIMEBASES[frame.timebase];
+  const float step = (float)frame.intervalNs / t.pointNs;
+  float shift = frame.triggerFraction / 256.0f - TRIGGER_POINT;
+  if (ch != firstChannel(frame.channels)) shift += 1.0f / (CHANNELS * decimationOf(t, frame.channels));  // ADC の1変換分の遅れ
   int lastX = 0, lastY = 0;
   for (int i = 0; i < POINTS; i++) {
-    const int x = PLOT_X + lroundf(TRIGGER_POINT + (i - TRIGGER_POINT) * step);
-    const int volts = ZERO_Y - lroundf(inputVolts(ch, frame.mv[ch][i]) * VOLT_HEIGHT);
-    const int y = constrain(volts, PLOT_Y, PLOT_Y + PLOT_HEIGHT - 2);
-    if (i > 0 && lastX >= PLOT_X && x < PLOT_X + PLOT_WIDTH) {
+    const int x = lroundf(TRIGGER_POINT + (i + shift) * step);
+    const int y = baseY - lroundf((inputVolts(ch, frame.mv[ch][i]) - baseVolts) / range.volts * DIV_HEIGHT);
+    // 端をまたぐ線は、画面の外は canvas が切り取り、右側は情報欄で上書きする
+    if (i > 0 && x >= 0 && lastX <= PLOT_WIDTH && max(y, lastY) >= -1 && min(y, lastY) < SCREEN_HEIGHT) {
       canvas->drawLine(lastX, lastY, x, y, CHANNEL_COLORS[ch]);
       canvas->drawLine(lastX, lastY + 1, x, y + 1, CHANNEL_COLORS[ch]);  // 見やすいように太くする
     }
@@ -114,35 +143,61 @@ static const char* triggerName() {
   return !connected ? "NO LINK" : frame.channels > 0 && frame.triggered ? "TRIG" : "AUTO";
 }
 
+// 情報欄の1行。横は 11 文字まで
+static void drawInfo(int& y, uint16_t color, const char* text) {
+  drawText(INFO_X, y, color, text);
+  y += LINE_HEIGHT;
+}
+
 static void drawScreen() {
-  char text[SCREEN_WIDTH / 12 + 1];  // 大きさ2で画面に入る文字数まで。長すぎる分は切る
+  const VoltRange& range = VOLT_RANGES[voltRange];
+  char text[16];
   canvas->fillScreen(RGB565_BLACK);
   drawGrid();
-  for (int ch = frame.channels - 1; ch >= 0; ch--) drawWave(ch);
+  for (int ch = CHANNELS - 1; ch >= 0; ch--) {
+    if (!hasChannel(frame.channels, ch)) continue;
+    updateCenter(ch);
+    drawWave(ch);
+    if (!range.centered) continue;
+    snprintf(text, sizeof(text), "CENTER%6.2fV", centers[ch]);
+    drawText(4 + ch * PLOT_WIDTH / 2, SCREEN_HEIGHT - LINE_HEIGHT, CHANNEL_COLORS[ch], text);
+  }
   if (frame.channels > 0 && frame.triggered) {
-    const int x = PLOT_X + TRIGGER_POINT;
-    canvas->fillTriangle(x - 6, PLOT_Y, x + 6, PLOT_Y, x, PLOT_Y + 9, RGB565_WHITE);
+    canvas->fillTriangle(TRIGGER_POINT - 6, 0, TRIGGER_POINT + 6, 0, TRIGGER_POINT, 9, RGB565_WHITE);
   }
 
+  canvas->fillRect(PLOT_WIDTH + 1, 0, SCREEN_WIDTH - PLOT_WIDTH - 1, SCREEN_HEIGHT, RGB565_BLACK);
+  int y = 2;
   snprintf(text, sizeof(text), "%s/div", TIMEBASES[timebase].name);
-  drawText(PLOT_X, 1, RGB565_WHITE, text);
-  drawText(176, 1, hold ? RGB565_ORANGE : RGB565_WHITE, hold ? "HOLD" : "RUN");
-  drawText(248, 1, connected ? RGB565_WHITE : RGB565_RED, triggerName());
-  if (channelsOf(TIMEBASES[timebase]) == 1) drawText(356, 1, RGB565_WHITE, "CH1 ONLY");
+  drawInfo(y, RGB565_WHITE, text);
+  snprintf(text, sizeof(text), "%s/div", range.name);
+  drawInfo(y, RGB565_WHITE, text);
+  drawInfo(y, hold ? RGB565_ORANGE : RGB565_WHITE, hold ? "HOLD" : "RUN");
+  drawInfo(y, connected ? RGB565_WHITE : RGB565_RED, triggerName());
 
-  for (int ch = 0; ch < frame.channels; ch++) {
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    if (!hasChannel(channels, ch)) continue;
+    y += 6;
+    if (!hasChannel(frame.channels, ch)) {
+      drawInfo(y, CHANNEL_COLORS[ch], "---");  // まだ測っていない
+      continue;
+    }
     const Measure& m = measures[ch];
-    char hz[12];
-    formatFrequency(hz, sizeof(hz), m.hz);
-    snprintf(text, sizeof(text), "CH%d %-9s MAX%5.2f MIN%5.2f P-P%5.2fV", ch + 1, hz, m.high, m.low, m.high - m.low);
-    drawText(4, 205 + ch * 18, CHANNEL_COLORS[ch], text);
+    formatFrequency(text, sizeof(text), m.hz);
+    drawInfo(y, CHANNEL_COLORS[ch], text);
+    snprintf(text, sizeof(text), "MAX%6.2fV", m.high);
+    drawInfo(y, CHANNEL_COLORS[ch], text);
+    snprintf(text, sizeof(text), "MIN%6.2fV", m.low);
+    drawInfo(y, CHANNEL_COLORS[ch], text);
+    snprintf(text, sizeof(text), "P-P%6.2fV", m.high - m.low);
+    drawInfo(y, CHANNEL_COLORS[ch], text);
   }
   canvas->flush();
 }
 
 // ---------- 測定の要求と返事 ----------
 static void sendRequest() {
-  const Request request = { seq, (uint32_t)timebase };
+  const Request request = { seq, (uint32_t)timebase, channels };
   linkSend(childUart, LINK_REQUEST, &request);
   waiting = true;
   requestMs = millis();
@@ -150,7 +205,9 @@ static void sendRequest() {
 
 // 測定に掛かる時間の2倍（実際のサンプル周波数が低い場合の分）に、余裕を足す
 static unsigned long requestTimeout() {
-  return 2 * (uint64_t)TIMEBASES[timebase].pointNs * CAPTURE_POINTS / 1000000 + REQUEST_MARGIN_MS;
+  const Timebase& t = TIMEBASES[timebase];
+  const uint32_t samples = CAPTURE_POINTS * channelCount(channels) * decimationOf(t, channels);
+  return 2 * 1000 * samples / adcHz(t, channels) + REQUEST_MARGIN_MS;
 }
 
 // 待っている返事を捨てて、次に新しく要求する
@@ -165,11 +222,12 @@ static void onFrame(const uint8_t* body) {
   if (!waiting || replySeq != seq) return;
   restartRequest();
   memcpy(&frame, body, sizeof(frame));
-  if (frame.timebase >= TIMEBASE_COUNT || frame.channels > CHANNELS || frame.intervalNs == 0) {
+  if (frame.timebase >= TIMEBASE_COUNT || frame.channels > CHANNELS_BOTH || frame.intervalNs == 0) {
     frame.channels = 0;
     return;
   }
-  for (int ch = 0; ch < frame.channels; ch++) {
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    if (!hasChannel(frame.channels, ch)) continue;
     const Range r = waveRange(frame.mv[ch], POINTS);
     measures[ch].hz = waveFrequency(frame.mv[ch], POINTS, frame.intervalNs, MIN_SWING_MV * INPUT_GAIN[ch]);
     measures[ch].high = inputVolts(ch, r.high);
@@ -213,34 +271,69 @@ static void linkUpdate() {
   }
 }
 
-// 短押し（離したとき）は次の時間軸、長押しは HOLD と RUN。消灯中は、点灯するだけ
-static void buttonPoll() {
-  static unsigned long pressMs = 0;
-  static bool handled = true;  // 今の押下は処理済み（起動時に押されていた分を含む）
-  if (buttonChanged(playButton)) {
-    activityMs = millis();
-    if (playButton.pressed) {
-      pressMs = millis();
-      handled = screenOff;
-      if (screenOff) {
-        screenOff = false;
-        dirty = true;
-        panel->displayOn();
-        panel->setBrightness(BRIGHTNESS_NORMAL);
-      }
-    } else if (!handled) {
-      timebase = (timebase + 1) % TIMEBASE_COUNT;
-      hold = false;
-      frame.channels = 0;  // 前の時間軸の波形は消す
-      restartRequest();
-      dirty = true;
-    }
+// ---------- 操作 ----------
+// 設定を変えたので、前の設定の波形を消して測り直す
+static void remeasure() {
+  hold = false;
+  frame.channels = 0;
+  restartRequest();
+  dirty = true;
+}
+
+static void stepTimebase(int delta) {
+  const int next = constrain(timebase + delta, 0, TIMEBASE_COUNT - 1);
+  if (next == timebase) return;
+  timebase = next;
+  remeasure();
+}
+
+static void stepVoltRange(int delta) {
+  voltRange = constrain(voltRange + delta, 0, VOLT_RANGE_COUNT - 1);
+  dirty = true;
+}
+
+static void nextMode() {
+  channels = channels % CHANNELS_BOTH + 1;  // 両方 → CH1 → CH2
+  remeasure();
+}
+
+static void toggleHold() {
+  hold = !hold;
+  restartRequest();
+  dirty = true;
+}
+
+struct Key {
+  Button button;
+  char command;  // 同じ操作をする、シリアルの文字
+  void (*action)();
+};
+
+static Key keys[] = {
+  { { LEFT_PINS, sizeof(LEFT_PINS), false, false, 0 }, 'l', [] { stepTimebase(-1); } },
+  { { RIGHT_PINS, sizeof(RIGHT_PINS), false, false, 0 }, 'r', [] { stepTimebase(1); } },
+  { { UP_PINS, sizeof(UP_PINS), false, false, 0 }, 'u', [] { stepVoltRange(1); } },
+  { { DOWN_PINS, sizeof(DOWN_PINS), false, false, 0 }, 'd', [] { stepVoltRange(-1); } },
+  { { MODE_PINS, sizeof(MODE_PINS), false, false, 0 }, 'm', nextMode },
+  { { HOLD_PINS, sizeof(HOLD_PINS), false, false, 0 }, 'h', toggleHold },
+};
+
+// 消灯中は、点灯するだけ
+static void press(const Key& key) {
+  activityMs = millis();
+  if (!screenOff) {
+    key.action();
+    return;
   }
-  if (playButton.pressed && !handled && millis() - pressMs >= LONG_PRESS_MS) {
-    handled = true;
-    hold = !hold;
-    restartRequest();
-    dirty = true;
+  screenOff = false;
+  dirty = true;
+  panel->displayOn();
+  panel->setBrightness(BRIGHTNESS_NORMAL);
+}
+
+static void buttonPoll() {
+  for (Key& key : keys) {
+    if (buttonChanged(key.button) && key.button.pressed) press(key);
   }
 }
 
@@ -250,8 +343,10 @@ static void report() {
   const unsigned long elapsed = millis() - reportMs;
   if (elapsed < REPORT_INTERVAL_MS) return;
   reportMs = millis();
-  Serial.printf("%s/div %s %s", TIMEBASES[timebase].name, hold ? "HOLD" : "RUN", triggerName());
-  for (int ch = 0; ch < frame.channels; ch++) {
+  Serial.printf("%s/div %s/div %s %s %s", TIMEBASES[timebase].name, VOLT_RANGES[voltRange].name, CHANNEL_NAMES[channels],
+                hold ? "HOLD" : "RUN", triggerName());
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    if (!hasChannel(frame.channels, ch)) continue;
     char hz[12];
     formatFrequency(hz, sizeof(hz), measures[ch].hz);
     Serial.printf(" | CH%d f=%s max=%.2fV min=%.2fV", ch + 1, hz, measures[ch].high, measures[ch].low);
@@ -262,21 +357,30 @@ static void report() {
   drawnFrames = 0;
 }
 
-// w で、直近の1画面を出す（ADC の入力の mV）
+// 直近の1画面を出す（ADC の入力の mV）
 static void dumpWave() {
-  if (Serial.read() != 'w') return;
   if (frame.channels == 0) Serial.println("no data");
-  for (int ch = 0; ch < frame.channels; ch++) {
+  for (int ch = 0; ch < CHANNELS; ch++) {
+    if (!hasChannel(frame.channels, ch)) continue;
     Serial.printf("CH%d", ch + 1);
     for (int i = 0; i < POINTS; i++) Serial.printf(",%u", frame.mv[ch][i]);
     Serial.println();
   }
 }
 
+// w は波形の出力。ほかは、keys の文字でボタンと同じ操作をする
+static void serialPoll() {
+  const int c = Serial.read();
+  if (c == 'w') dumpWave();
+  for (const Key& key : keys) {
+    if (c == key.command) press(key);
+  }
+}
+
 static void roleSetup() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
-  buttonInit(playButton);
+  for (Key& key : keys) buttonInit(key.button);
   if (!displayInit()) {
     Serial.println("Display or memory init failed");
     while (true) delay(1000);
@@ -290,7 +394,7 @@ static void roleLoop() {
   buttonPoll();
   linkUpdate();
   report();
-  dumpWave();
+  serialPoll();
 
   if (!screenOff && millis() - activityMs >= OFF_MS) {
     screenOff = true;

@@ -15,14 +15,15 @@ enum LinkType : uint8_t { LINK_PING = 1, LINK_PONG = 2, LINK_REQUEST = 7, LINK_F
 struct Request {
   uint32_t seq;
   uint32_t timebase;    // TIMEBASES の番号
+  uint32_t channels;    // 測るチャンネル（CHANNEL_NAMES の番号）
 };
 
 struct Frame {
   uint32_t seq;
   uint8_t timebase;
-  uint8_t channels;     // 1 なら CH1 だけ
+  uint8_t channels;     // 測ったチャンネル。測っていない方の mv は 0
   uint8_t triggered;    // トリガー点は、mv[0] の TRIGGER_POINT
-  uint8_t reserved;
+  uint8_t triggerFraction;  // レベルを横切ったのが、トリガー点よりどれだけ前か（1点の 1/256 単位）
   uint32_t intervalNs;  // 1チャンネル当たりの、実測したサンプル間隔
   uint16_t mv[CHANNELS][POINTS];  // ADC の入力の電圧
 };

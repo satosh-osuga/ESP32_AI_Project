@@ -41,7 +41,7 @@ static bool linkTest() {
   LinkParser& p = parsers[0];
   Frame& f = frames[0];
   f.seq = 0x12345678;
-  f.channels = CHANNELS;
+  f.channels = CHANNELS_BOTH;
   for (int i = 0; i < POINTS; i++) {
     f.mv[0][i] = i;
     f.mv[1][i] = 3000 - i;
@@ -52,7 +52,7 @@ static bool linkTest() {
   if (!feedAll(p, buf.data(), len) || memcmp(p.buf + LINK_HEADER, &f, sizeof(f)) != 0) return false;
   buf[LINK_HEADER] ^= 1;
   if (feedAll(p, buf.data(), len) || p.crcErrors != 1) return false;
-  const Request request = { 5, TIMEBASE_DEFAULT };
+  const Request request = { 5, TIMEBASE_DEFAULT, CHANNELS_BOTH };
   const size_t requestLen = linkBuild(buf.data(), LINK_REQUEST, &request);
   return feedAll(p, buf.data(), requestLen) && memcmp(p.buf + LINK_HEADER, &request, sizeof(request)) == 0;  // 壊れたフレームの次は、また受け取れる
 }

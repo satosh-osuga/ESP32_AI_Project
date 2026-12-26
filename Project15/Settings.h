@@ -21,9 +21,13 @@ const float MIN_SWING_MV = 100;                     // 振幅（入力の電圧�
 #if CONFIG_IDF_TARGET_ESP32S3
 
 // ========== 操作ボタン（内蔵プルアップ、押下でLOW。配線: GPIO → SW → GND） ==========
-const uint8_t PLAY_PINS[] = { 21, 42 };             // 時間軸の切り替え、長押しで HOLD と RUN：本体のボタン、外付けスイッチ
+const uint8_t LEFT_PINS[] = { 39 };                 // 時間軸を短く
+const uint8_t RIGHT_PINS[] = { 1 };                 // 時間軸を長く
+const uint8_t UP_PINS[] = { 41 };                   // 縦を拡大
+const uint8_t DOWN_PINS[] = { 40 };                 // 縦を縮小
+const uint8_t MODE_PINS[] = { 13 };                 // 両方、CH1、CH2 の切り替え
+const uint8_t HOLD_PINS[] = { 21, 42 };             // RUN と HOLD：本体のボタン、外付けスイッチ
 const unsigned long DEBOUNCE_MS = 30;               // チャタリング除去時間
-const unsigned long LONG_PRESS_MS = 1000;           // これ以上押したら長押し
 
 // ========== 画面（T-Display-S3 AMOLED V1.0 / 1.91インチ / RM67162 QSPI） ==========
 const int TFT_CS_PIN = 6;

@@ -10,8 +10,8 @@
 #include "Settings.h"
 #include "Link.h"
 
-static const int DMA_SAMPLES = 512;       // DMA の1回分。2MHz で 0.26ms、20kHz で 26ms
-static const int POOL_BYTES = 16384;      // 2MHz で 4ms 分。1画面分の計算をしている間、溜めておける大きさ
+static const int DMA_SAMPLES = 512;       // DMA の1回分。250kHz で 2ms、20kHz で 26ms
+static const int POOL_BYTES = 16384;      // 250kHz で 33ms 分。1画面分の計算をしている間、溜めておける大きさ
 static const int WARMUP_SAMPLES = 256;    // 測り始めの不安定な分として捨てる数。偶数にする
 static const uint32_t RATE_US = 20000;    // サンプル周波数の実測に使う時間。割り込みの遅れ（数十us）が 1% より十分小さくなる長さ
 static const int CAPTURE_TRIES = 3;
@@ -24,6 +24,7 @@ static Capture captured;
 static Frame frame;
 
 static int timebase = -1;                 // 今の設定。-1 なら未設定
+static uint8_t channels = 0;              // 測るチャンネル
 static uint32_t setHz = 0, realHz = 0;    // 全チャンネルの合計
 static uint32_t intervalNs = 0;
 static uint32_t captures = 0, retries = 0;
@@ -98,28 +99,29 @@ static bool measureRate() {
   const Timebase& t = TIMEBASES[timebase];
   const uint64_t ns = (uint64_t)(lastUs - firstUs) * 1000;
   realHz = 1000000000ULL * dmaSamples / ns;
-  intervalNs = (ns * channelsOf(t) * decimationOf(t) + dmaSamples / 2) / dmaSamples;
+  intervalNs = (ns * channelCount(channels) * decimationOf(t, channels) + dmaSamples / 2) / dmaSamples;
   return intervalNs > 0;
 }
 
-static bool setTimebase(int index) {
-  if (index == timebase) return true;
-  const Timebase& t = TIMEBASES[index];
+static bool setTimebase(int index, uint8_t newChannels) {
+  if (index == timebase && newChannels == channels) return true;
   adc_digi_pattern_config_t pattern[CHANNELS] = {};
-  for (int c = 0; c < channelsOf(t); c++) {
-    pattern[c].atten = ADC_ATTEN_DB_12;
-    pattern[c].channel = channelIds[c];
-    pattern[c].unit = ADC_UNIT_1;
-    pattern[c].bit_width = 12;
-  }
-  setHz = 1000000000 / t.pointNs * channelsOf(t) * decimationOf(t);
   adc_continuous_config_t config = {};
-  config.pattern_num = channelsOf(t);
+  for (int c = 0; c < CHANNELS; c++) {
+    if (!hasChannel(newChannels, c)) continue;
+    adc_digi_pattern_config_t& p = pattern[config.pattern_num++];
+    p.atten = ADC_ATTEN_DB_12;
+    p.channel = channelIds[c];
+    p.unit = ADC_UNIT_1;
+    p.bit_width = 12;
+  }
+  setHz = adcHz(TIMEBASES[index], newChannels);
   config.adc_pattern = pattern;
   config.sample_freq_hz = setHz;
   config.conv_mode = ADC_CONV_SINGLE_UNIT_1;
 
   timebase = index;
+  channels = newChannels;
   if (adc_continuous_config(adc, &config) == ESP_OK && measureRate()) return true;
   timebase = -1;  // 次の要求で、設定からやり直す
   return false;
@@ -128,8 +130,8 @@ static bool setTimebase(int index) {
 // トリガーが見つかるか、CAPTURE_POINTS に達するまで測って、frame に入れる
 static bool collect() {
   static uint16_t raw[DMA_SAMPLES];
-  const Timebase& t = TIMEBASES[timebase];
-  const int channels = channelsOf(t);
+  const int decimation = decimationOf(TIMEBASES[timebase], channels);
+  const int first = firstChannel(channels);
   const unsigned long limitMs = (uint64_t)intervalNs * CAPTURE_POINTS / 1000000 * 3 / 2 + 200;
   const unsigned long startMs = millis();
   int discard = WARMUP_SAMPLES;
@@ -142,17 +144,18 @@ static bool collect() {
     const int n = bytes / sizeof(uint16_t);
     const int skip = min(discard, n);
     discard -= skip;
-    waveDemux(captured, raw + skip, n - skip, channelIds, channels, decimationOf(t), millivolts);
+    waveDemux(captured, raw + skip, n - skip, channelIds, channels, decimation, millivolts);
 
-    const int count = channels == 1 ? captured.count[0] : min(captured.count[0], captured.count[1]);
+    const int count = channels == CHANNELS_BOTH ? min(captured.count[0], captured.count[1]) : captured.count[first];
     if (count < POINTS) continue;
-    const int start = waveTriggerStart(captured.mv[0], count, MIN_SWING_MV * INPUT_GAIN[0]);
-    if (start < 0 && count < CAPTURE_POINTS) continue;
+    const int trigger = waveTrigger(captured.mv[first], count, MIN_SWING_MV * INPUT_GAIN[first], frame.triggerFraction);
+    if (trigger < 0 && count < CAPTURE_POINTS) continue;
 
-    frame.triggered = start >= 0;
+    frame.triggered = trigger >= 0;
+    const int start = frame.triggered ? trigger - TRIGGER_POINT : 0;
     for (int c = 0; c < CHANNELS; c++) {
-      if (c < channels) {
-        memcpy(frame.mv[c], captured.mv[c] + max(start, 0), sizeof(frame.mv[c]));
+      if (hasChannel(channels, c)) {
+        memcpy(frame.mv[c], captured.mv[c] + start, sizeof(frame.mv[c]));
       } else {
         memset(frame.mv[c], 0, sizeof(frame.mv[c]));
       }
@@ -163,7 +166,8 @@ static bool collect() {
 }
 
 static void answer(const Request& request) {
-  if (request.timebase >= TIMEBASE_COUNT || !setTimebase(request.timebase)) return;
+  if (request.timebase >= TIMEBASE_COUNT || request.channels == 0 || request.channels > CHANNELS_BOTH) return;
+  if (!setTimebase(request.timebase, request.channels)) return;
   for (int i = 0; i < CAPTURE_TRIES; i++) {
     if (!adcStart()) return;
     const bool ok = collect();
@@ -172,7 +176,7 @@ static void answer(const Request& request) {
       captures++;
       frame.seq = request.seq;
       frame.timebase = timebase;
-      frame.channels = channelsOf(TIMEBASES[timebase]);
+      frame.channels = channels;
       frame.intervalNs = intervalNs;
       linkSend(Serial2, LINK_FRAME, &frame);
       return;
@@ -211,8 +215,8 @@ static void roleLoop() {
   static unsigned long reportMs = 0;
   if (millis() - reportMs >= REPORT_INTERVAL_MS) {
     reportMs = millis();
-    Serial.printf("captures=%u %s/div set=%uHz real=%uHz redo=%u crcErr=%u%s\n", (unsigned)captures,
-                  timebase < 0 ? "---" : TIMEBASES[timebase].name, (unsigned)setHz, (unsigned)realHz, (unsigned)retries,
+    Serial.printf("captures=%u %s/div %s set=%uHz real=%uHz redo=%u crcErr=%u%s\n", (unsigned)captures,
+                  timebase < 0 ? "---" : TIMEBASES[timebase].name, CHANNEL_NAMES[channels], (unsigned)setHz, (unsigned)realHz, (unsigned)retries,
                   (unsigned)parser.crcErrors, selfTestOk ? "" : " SELF TEST FAILED");
     captures = 0;
   }
