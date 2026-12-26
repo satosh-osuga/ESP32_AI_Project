@@ -12,7 +12,7 @@ ESP32-S3 の Arduino IDE スケッチ集。
 | [`Project10/`](Project10/README.md) | Project9 の Bluetooth 受信係（ESP32-WROOM-32 用） |
 | [`Project11/`](Project11/README.md) | 時計・天気・地震情報と Wi-Fi 電波強度測定器（T-Display-S3 AMOLED版） |
 | [`Project12/`](Project12/README.md) | LM92 温度測定（ESP32-WROOM-32 用） |
-| [`Project13/`](Project13/README.md) | マンデルブロ集合の分散計算（T-Display-S3 AMOLED と ESP32-WROOM-32 の2枚用） |
+| [`Project13/`](Project13/README.md) | マンデルブロ集合の分散計算（T-Display-S3 AMOLED と ESP32-WROOM-32 1〜3枚用） |
 | [`Project14/`](Project14/README.md) | 迷路の自動対戦（T-Display-S3 AMOLED と ESP32-WROOM-32 の2枚用） |
 | [`Test/`](Test/README.md) | Project1～Project6（ESP32-S3 DevKit 用） |
 | `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10） |

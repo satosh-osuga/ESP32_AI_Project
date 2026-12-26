@@ -13,20 +13,19 @@
 
 // ---------- 子 ----------
 struct Child {
-  HardwareSerial* uart;
-  int rxPin, txPin;
   const char* name;
   uint32_t tint;  // 担当したタイルの色（0xRRGGBB）
   bool connected;
   unsigned long pongMs;
-  LinkParser parser;
 };
 
-// 子を足すときは、ここに1行足す（例 { &Serial2, RX, TX, "ESP32B", 0x40A0FF }）
-static Child children[] = {
-  { &Serial1, 3, 43, "ESP32", 0xFF9020 },  // 子の GPIO17 → GPIO3、GPIO43 → 子の GPIO16
+// 親に近い順。UART は1枚目の子とだけつなぎ、その先は子が中継する
+static Child children[CHILD_COUNT] = {
+  { "E1", 0xFF9020 },
+  { "E2", 0x40A0FF },
+  { "E3", 0xD58CFF },
 };
-const int CHILD_COUNT = sizeof(children) / sizeof(children[0]);
+static LinkParser parser;
 
 // 計算役の番号は、0 が S3 自身、1 から先が children の順
 const int WORKER_COUNT = 1 + CHILD_COUNT;
@@ -56,8 +55,8 @@ static const Place PLACES[] = {
 const int PLACE_COUNT = sizeof(PLACES) / sizeof(PLACES[0]);
 
 // ---------- 状態 ----------
-enum Mode { MODE_S3, MODE_ESP32, MODE_BOTH };
-static const char* const MODE_NAMES[] = { "S3 only", "ESP32 only", "BOTH" };
+enum Mode { MODE_S3, MODE_ESP32, MODE_ALL };  // MODE_ESP32 は、1枚どうしの比較のため E1 だけを使う
+static const char* const MODE_NAMES[] = { "S3 only", "ESP32 only", "ALL" };
 enum Phase { PHASE_COMPUTE, PHASE_TINT, PHASE_SHOW, PHASE_OFF };
 enum TileState : uint8_t { TILE_TODO, TILE_SENT, TILE_DONE };
 
@@ -78,7 +77,7 @@ static unsigned long phaseMs = 0;     // 今の phase になった時刻（計�
 static unsigned long elapsedMs = 0;   // 完成までの時間
 // 場所とモードごとの、直近の計算時間（未計測は 0）。シリアルから s を受け取ると一覧を出す。
 // PC がポートを開いている間は USB の割り込みがコア1の時間の約半分を奪うので、閉じて動かした時間を後から読む
-static unsigned long recentMs[PLACE_COUNT][MODE_BOTH + 1];
+static unsigned long recentMs[PLACE_COUNT][MODE_ALL + 1];
 static unsigned long s3OnlyMs = 0;    // この場所を S3 だけで計算した時間
 static unsigned long activityMs = 0;  // 最後に操作した時刻
 static unsigned long flushMs = 0;
@@ -134,15 +133,15 @@ static void flushScreen() {
   const unsigned long ms = phase == PHASE_COMPUTE ? millis() - phaseMs : elapsedMs;
   char text[80];
   int n = snprintf(text, sizeof(text), "%s %.2fs S3:%d", MODE_NAMES[mode], ms / 1000.0, workerTiles[0]);
+  bool shown = false;
   for (int i = 0; i < CHILD_COUNT; i++) {
     const Child& c = children[i];
-    if (c.connected || workerTiles[1 + i] > 0) {
-      n += snprintf(text + n, sizeof(text) - n, " %s:%d", c.name, workerTiles[1 + i]);
-    } else {
-      n += snprintf(text + n, sizeof(text) - n, " %s: no link", c.name);
-    }
+    if (!c.connected && workerTiles[1 + i] == 0) continue;
+    n += snprintf(text + n, sizeof(text) - n, " %s:%d", c.name, workerTiles[1 + i]);
+    shown = true;
   }
-  if (mode == MODE_BOTH && phase != PHASE_COMPUTE) {
+  if (!shown) n += snprintf(text + n, sizeof(text) - n, " no link");
+  if (mode == MODE_ALL && phase != PHASE_COMPUTE) {
     snprintf(text + n, sizeof(text) - n, " x%.2f", (double)s3OnlyMs / elapsedMs);
   }
   canvas->fillRect(0, IMAGE_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT - IMAGE_HEIGHT, RGB565_BLACK);
@@ -157,8 +156,8 @@ static void flushScreen() {
 // ---------- 割り振り ----------
 // モードの対象の計算役か。使える子がいなくなったら、どのモードでも S3 が引き受けて完成させる
 static bool participates(int worker) {
-  if (worker == 0) return mode != MODE_ESP32 || !anyChild();
-  return mode != MODE_S3 && children[worker - 1].connected;
+  if (worker == 0) return mode != MODE_ESP32 || !children[0].connected;
+  return (mode == MODE_ALL || (mode == MODE_ESP32 && worker == 1)) && children[worker - 1].connected;
 }
 
 static bool sendJob(int worker, int tile) {
@@ -171,7 +170,7 @@ static bool sendJob(int worker, int tile) {
   job.x0 = lround(p.x * (1 << 28)) - job.step * (IMAGE_WIDTH / 2);
   job.y0 = lround(p.y * (1 << 28)) + job.step * (IMAGE_HEIGHT / 2 - tile * TILE_ROWS);
   if (worker == 0) return xQueueSend(jobQueue, &job, 0) == pdTRUE;
-  linkSend(*children[worker - 1].uart, LINK_JOB, &job);
+  linkSend(Serial1, LINK_JOB, worker - 1, &job);
   return true;
 }
 
@@ -193,7 +192,7 @@ static void startFrame() {
   currentFrame = currentFrame + 1;  // 前のフレームの計算と結果は、番号の違いで捨てられる
   for (Tile& t : tiles) t.state = TILE_TODO;
   for (int& n : workerTiles) n = 0;
-  for (Child& c : children) c.parser.crcErrors = 0;
+  parser.crcErrors = 0;
   doneCount = 0;
   resends = 0;
   phase = PHASE_COMPUTE;
@@ -212,11 +211,9 @@ static void finishFrame() {
   if (mode == MODE_S3) s3OnlyMs = elapsedMs;
   flushScreen();
 
-  uint32_t crcErrors = 0;
-  for (const Child& c : children) crcErrors += c.parser.crcErrors;
   Serial.printf("%s | %s | %lu ms | S3=%d", PLACES[place].name, MODE_NAMES[mode], elapsedMs, workerTiles[0]);
   for (int i = 0; i < CHILD_COUNT; i++) Serial.printf(" %s=%d", children[i].name, workerTiles[1 + i]);
-  Serial.printf(" | crcErr=%u resend=%u | image=%08x%s\n", (unsigned)crcErrors, (unsigned)resends,
+  Serial.printf(" | crcErr=%u resend=%u | image=%08x%s\n", (unsigned)parser.crcErrors, (unsigned)resends,
                 (unsigned)esp_rom_crc32_le(0, image, IMAGE_WIDTH * IMAGE_HEIGHT), selfTestOk ? "" : " SELF TEST FAILED");
 }
 
@@ -247,18 +244,22 @@ static void childrenPoll() {
   const bool ping = millis() - pingMs >= PING_INTERVAL_MS;
   if (ping) pingMs = millis();
 
+  while (linkPoll(Serial1, parser)) {
+    const uint8_t hop = parser.buf[3];
+    if (hop >= CHILD_COUNT) continue;
+    if (parser.buf[2] == LINK_RESULT) {
+      onResult(1 + hop, *(const Result*)(parser.buf + LINK_HEADER));
+    } else if (parser.buf[2] == LINK_PONG) {
+      Child& c = children[hop];
+      c.pongMs = millis();
+      if (!c.connected) Serial.printf("%s connected\n", c.name);
+      c.connected = true;
+    }
+  }
+
   for (int w = 1; w < WORKER_COUNT; w++) {
     Child& c = children[w - 1];
-    while (linkPoll(*c.uart, c.parser)) {
-      if (c.parser.buf[2] == LINK_RESULT) {
-        onResult(w, *(const Result*)(c.parser.buf + LINK_HEADER));
-      } else if (c.parser.buf[2] == LINK_PONG) {
-        c.pongMs = millis();
-        if (!c.connected) Serial.printf("%s connected\n", c.name);
-        c.connected = true;
-      }
-    }
-    if (ping) linkSend(*c.uart, LINK_PING);
+    if (ping) linkSend(Serial1, LINK_PING, w - 1);
 
     if (c.connected && millis() - c.pongMs >= PONG_TIMEOUT_MS) disconnect(w, "no reply");
     if (!c.connected || phase != PHASE_COMPUTE) continue;
@@ -279,7 +280,7 @@ static void startPlace(int next) {
 }
 
 static void nextFrame() {
-  if (mode == MODE_BOTH || !anyChild()) {
+  if (mode == MODE_ALL || !anyChild()) {
     startPlace(place + 1);
   } else {
     mode = (Mode)(mode + 1);
@@ -290,7 +291,7 @@ static void nextFrame() {
 static void printRecent() {
   for (int i = 0; i < PLACE_COUNT; i++) {
     const unsigned long* ms = recentMs[i];
-    Serial.printf("%s | S3=%lu ESP32=%lu BOTH=%lu ms\n", PLACES[i].name, ms[MODE_S3], ms[MODE_ESP32], ms[MODE_BOTH]);
+    Serial.printf("%s | S3=%lu E1=%lu ALL=%lu ms\n", PLACES[i].name, ms[MODE_S3], ms[MODE_ESP32], ms[MODE_ALL]);
   }
 }
 
@@ -306,7 +307,7 @@ static void roleSetup() {
     while (true) delay(1000);
   }
   paletteInit();
-  for (Child& c : children) linkBegin(*c.uart, c.rxPin, c.txPin);
+  linkBegin(Serial1, LINK_RX_PIN, LINK_TX_PIN);
   currentFrame = esp_random();  // 親だけが再起動したとき、子に残っている前回の結果と番号が重ならないようにする
   computeBegin();
   activityMs = millis();

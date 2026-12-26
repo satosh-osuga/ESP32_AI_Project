@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Satoshi.Osuga
 // SPDX-License-Identifier: MIT
 //
-// Project13 : マンデルブロ集合の分散計算（T-Display-S3 AMOLED ＋ ESP32-WROOM-32）
+// Project13 : マンデルブロ集合の分散計算（T-Display-S3 AMOLED ＋ ESP32-WROOM-32 を最大3枚）
 //
-// 画像を54枚のタイルに分け、UART でつないだボードで手分けして計算する。同じスケッチを両方のボードに書き込む。
+// 画像を54枚のタイルに分け、UART でつないだボードで手分けして計算する。同じスケッチを全部のボードに書き込む。
 // ESP32-S3 用にコンパイルすると親（画面、割り振り、計算）、ESP32 用なら子（計算だけ）になる。
 // 配線は Project9（親）と Project10（子）の UART をそのまま使う。I2S の線と DAC は使わない。
+// 2枚目からの子は、前の子の GPIO18 / 19 に数珠つなぎにする。
 //
 //   Settings.h   ピンと調整値
 //   Mandel.h     計算（親と子で共通）
@@ -53,14 +54,26 @@ static bool selfTest() {
   LinkParser p = {};
   uint8_t frame[LINK_MAX_FRAME];
   const Job job = { 0x12345678, 53, 2000, -(1 << 28), 1 << 28, 16 };
-  const size_t len = linkBuild(frame, LINK_JOB, &job);
-  const uint8_t noise[] = { 0x00, LINK_SYNC0, LINK_SYNC1, LINK_JOB, 0xFF, 0xFF, LINK_SYNC0 };  // 長さが不正なフレームと、余分な同期
+  const size_t len = linkBuild(frame, LINK_JOB, 2, &job);
+  const uint8_t noise[] = { 0x00, LINK_SYNC0, LINK_SYNC1, LINK_JOB, 0, 0xFF, 0xFF, LINK_SYNC0 };  // 長さが不正なフレームと、余分な同期
   if (feedAll(p, noise, sizeof(noise))) return false;
   if (!feedAll(p, frame, len) || memcmp(p.buf + LINK_HEADER, &job, sizeof(job)) != 0) return false;
   frame[LINK_HEADER] ^= 1;
   if (feedAll(p, frame, len) || p.crcErrors != 1) return false;
   frame[LINK_HEADER] ^= 1;
-  return feedAll(p, frame, len);  // 壊れたフレームの次は、また受け取れる
+  if (!feedAll(p, frame, len)) return false;  // 壊れたフレームの次は、また受け取れる
+
+  // 中継：下りは hop が 2 → 1 → 0 と減り、0 なら自分宛て。上りは 0 → 1 → 2 と増える。向きと種類が合わなければ中継しない
+  for (int hop = 1; hop >= 0; hop--) {
+    if (!feedAll(p, frame, linkRelay(frame, true)) || p.buf[3] != hop) return false;
+  }
+  if (memcmp(p.buf + LINK_HEADER, &job, sizeof(job)) != 0) return false;
+  if (linkRelay(frame, true) != 0 || linkRelay(frame, false) != 0) return false;
+  linkBuild(frame, LINK_PONG, 0, nullptr);
+  for (int hop = 1; hop <= 2; hop++) {
+    if (!feedAll(p, frame, linkRelay(frame, false)) || p.buf[3] != hop) return false;
+  }
+  return linkRelay(frame, true) == 0;
 }
 
 void setup() {

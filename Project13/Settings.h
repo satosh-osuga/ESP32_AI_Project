@@ -30,7 +30,9 @@ const unsigned long TINT_MS = 2000;                 // 完成後、担当の色�
 const unsigned long SHOW_MS = 4000;                 // 通常の配色で見せる時間
 const unsigned long OFF_MS = 600000;                // 操作が無い時間がこれを超えたら、画面を消して計算を止める
 
-// ========== 子との通信 ==========
+// ========== 子との通信（つなぐのは1枚目の子だけ） ==========
+const int LINK_RX_PIN = 3;                          // ← 子の GPIO17
+const int LINK_TX_PIN = 43;                         // → 子の GPIO16
 const unsigned long PING_INTERVAL_MS = 1000;
 const unsigned long PONG_TIMEOUT_MS = 3000;         // 返事がこれだけ無ければ切断とみなす
 const unsigned long JOB_TIMEOUT_MS = 8000;          // 最も重いタイルを先渡しの分だけ待っても、余裕のある時間
@@ -40,9 +42,13 @@ const int LED_PIN = 38;                             // 本体の緑色LED（使�
 
 #else
 
-// ========== 親との通信（Project10 と同じ配線） ==========
-const int LINK_RX_PIN = 16;                         // ← 親の GPIO43
-const int LINK_TX_PIN = 17;                         // → 親の GPIO3
+// ========== 上流との通信（1枚目は親につなぐ。Project10 と同じ配線） ==========
+const int LINK_RX_PIN = 16;                         // ← 親の GPIO43、または前の子の GPIO19
+const int LINK_TX_PIN = 17;                         // → 親の GPIO3、または前の子の GPIO18
+
+// ========== 下流との通信（次の子。無ければ未接続でよい。RX のプルアップは begin が有効にする） ==========
+const int DOWN_RX_PIN = 18;                         // ← 次の子の GPIO17
+const int DOWN_TX_PIN = 19;                         // → 次の子の GPIO16
 const unsigned long REPORT_INTERVAL_MS = 5000;      // 処理したタイル数をシリアルに出す間隔
 
 #endif

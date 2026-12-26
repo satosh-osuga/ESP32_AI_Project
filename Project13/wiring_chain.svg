@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="960" viewBox="0 0 1160 960" role="img" aria-label="ESP32 を3枚つなぐ場合の回路構成図">
+<style>
+text{fill:#e6e9ee;font-family:"Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:20px;text-anchor:middle}
+.title{font-size:28px;font-weight:bold}
+.name{font-size:23px;font-weight:bold}
+.pin{font-size:20px;font-weight:bold}
+.ohm{font-family:Arial,sans-serif;font-size:19px;font-weight:bold}
+.small{font-size:18px;fill:#b8c1cd}
+.l{text-anchor:start}
+.r{text-anchor:end}
+</style>
+<rect width="1160" height="960" fill="#000"/>
+<text class="title" x="580" y="36">ESP32 を3枚つなぐ場合の回路構成</text>
+<rect x="40" y="90" width="330" height="270" rx="12" fill="#14181e" stroke="#30ff60" stroke-width="3"/>
+<text class="name" x="205" y="122" style="fill:#30ff60">親：T-Display-S3</text>
+<rect x="58" y="148" width="186" height="120" rx="6" fill="#05070a" stroke="#9aa5b4" stroke-width="2"/>
+<rect x="64" y="154.0" width="174" height="5.7" rx="0" fill="#30ff60" stroke="none" stroke-width="2"/>
+<rect x="64" y="161.7" width="174" height="5.7" rx="0" fill="#ff9020" stroke="none" stroke-width="2"/>
+<rect x="64" y="169.4" width="174" height="5.7" rx="0" fill="#40a0ff" stroke="none" stroke-width="2"/>
+<rect x="64" y="177.1" width="174" height="5.7" rx="0" fill="#d58cff" stroke="none" stroke-width="2"/>
+<rect x="64" y="184.8" width="174" height="5.7" rx="0" fill="#30ff60" stroke="none" stroke-width="2"/>
+<rect x="64" y="192.5" width="174" height="5.7" rx="0" fill="#ff9020" stroke="none" stroke-width="2"/>
+<rect x="64" y="200.2" width="174" height="5.7" rx="0" fill="#40a0ff" stroke="none" stroke-width="2"/>
+<rect x="64" y="207.9" width="174" height="5.7" rx="0" fill="#d58cff" stroke="none" stroke-width="2"/>
+<rect x="64" y="215.6" width="174" height="5.7" rx="0" fill="#30ff60" stroke="none" stroke-width="2"/>
+<rect x="64" y="223.3" width="174" height="5.7" rx="0" fill="#ff9020" stroke="none" stroke-width="2"/>
+<rect x="64" y="231.0" width="174" height="5.7" rx="0" fill="#40a0ff" stroke="none" stroke-width="2"/>
+<rect x="64" y="238.7" width="174" height="5.7" rx="0" fill="#d58cff" stroke="none" stroke-width="2"/>
+<rect x="64" y="246.4" width="174" height="5.7" rx="0" fill="#30ff60" stroke="none" stroke-width="2"/>
+<rect x="64" y="254.10000000000002" width="174" height="5.7" rx="0" fill="#ff9020" stroke="none" stroke-width="2"/>
+<text class="small" x="151" y="298">画面、割り振り、</text>
+<text class="small" x="151" y="322">計算</text>
+<rect x="790" y="90" width="330" height="270" rx="12" fill="#14181e" stroke="#ff9020" stroke-width="3"/>
+<text class="name" x="955" y="122" style="fill:#ff9020">子 1枚目</text>
+<rect x="965" y="144" width="130" height="96" rx="4" fill="#aab2bd" stroke="#dfe4ea" stroke-width="2"/>
+<path d="M979 168v-14h17v14h17v-14h17v14h17v-14h17v14h17v-14" fill="none" stroke="#333b46" stroke-width="3"/>
+<text x="1030" y="198" style="fill:#14181e;font-weight:bold;font-size:18px">ESP32-</text><text x="1030" y="221" style="fill:#14181e;font-weight:bold;font-size:18px">WROOM-32</text>
+<text class="small" x="1030" y="266">計算、中継</text>
+<rect x="790" y="600" width="330" height="270" rx="12" fill="#14181e" stroke="#40a0ff" stroke-width="3"/>
+<text class="name" x="955" y="632" style="fill:#40a0ff">子 2枚目</text>
+<rect x="965" y="712" width="130" height="96" rx="4" fill="#aab2bd" stroke="#dfe4ea" stroke-width="2"/>
+<path d="M979 736v-14h17v14h17v-14h17v14h17v-14h17v14h17v-14" fill="none" stroke="#333b46" stroke-width="3"/>
+<text x="1030" y="766" style="fill:#14181e;font-weight:bold;font-size:18px">ESP32-</text><text x="1030" y="789" style="fill:#14181e;font-weight:bold;font-size:18px">WROOM-32</text>
+<text class="small" x="1030" y="835">計算、中継</text>
+<rect x="40" y="600" width="330" height="270" rx="12" fill="#14181e" stroke="#d58cff" stroke-width="3"/>
+<text class="name" x="205" y="632" style="fill:#d58cff">子 3枚目</text>
+<rect x="65" y="666" width="130" height="96" rx="4" fill="#aab2bd" stroke="#dfe4ea" stroke-width="2"/>
+<path d="M79 690v-14h17v14h17v-14h17v14h17v-14h17v14h17v-14" fill="none" stroke="#333b46" stroke-width="3"/>
+<text x="130" y="720" style="fill:#14181e;font-weight:bold;font-size:18px">ESP32-</text><text x="130" y="743" style="fill:#14181e;font-weight:bold;font-size:18px">WROOM-32</text>
+<text class="small" x="130" y="790">計算</text>
+<rect x="126" y="68" width="48" height="20" rx="5" fill="#dfe4ea" stroke="#9aa5b4" stroke-width="2"/>
+<text class="small l" x="188" y="82">USB（電源）</text>
+<rect x="876" y="68" width="48" height="20" rx="5" fill="#dfe4ea" stroke="#9aa5b4" stroke-width="2"/>
+<text class="small l" x="938" y="82">USB（電源）</text>
+<rect x="126" y="872" width="48" height="20" rx="5" fill="#dfe4ea" stroke="#9aa5b4" stroke-width="2"/>
+<text class="small l" x="188" y="892">USB（電源）</text>
+<rect x="876" y="872" width="48" height="20" rx="5" fill="#dfe4ea" stroke="#9aa5b4" stroke-width="2"/>
+<text class="small l" x="938" y="892">USB（電源）</text>
+<text class="pin r" x="358" y="187">3 (RX)</text>
+<text class="pin r" x="358" y="243">43 (TX)</text>
+<text class="pin r" x="358" y="299">GND</text>
+<text class="pin l" x="802" y="187">17 (TX)</text>
+<text class="pin l" x="802" y="243">16 (RX)</text>
+<text class="pin l" x="802" y="299">GND</text>
+<line x1="370" y1="180" x2="790" y2="180" stroke="#ffd24a" stroke-width="4"/>
+<circle cx="370" cy="180" r="6" fill="#ffd24a"/>
+<circle cx="790" cy="180" r="6" fill="#ffd24a"/>
+<rect x="548" y="166" width="64" height="28" rx="4" fill="#000" stroke="#ffd24a" stroke-width="2.5"/>
+<text class="ohm" x="580" y="187">1k&#937;</text>
+<path d="M382 180l16 -9v18z" fill="#ffd24a"/>
+<line x1="370" y1="236" x2="790" y2="236" stroke="#5ad1ff" stroke-width="4"/>
+<circle cx="370" cy="236" r="6" fill="#5ad1ff"/>
+<circle cx="790" cy="236" r="6" fill="#5ad1ff"/>
+<rect x="548" y="222" width="64" height="28" rx="4" fill="#000" stroke="#5ad1ff" stroke-width="2.5"/>
+<text class="ohm" x="580" y="243">1k&#937;</text>
+<path d="M778 236l-16 -9v18z" fill="#5ad1ff"/>
+<line x1="370" y1="292" x2="790" y2="292" stroke="#9aa5b4" stroke-width="4"/>
+<circle cx="370" cy="292" r="6" fill="#9aa5b4"/>
+<circle cx="790" cy="292" r="6" fill="#9aa5b4"/>
+<text class="name" x="580" y="148">今の配線のまま</text>
+<text class="pin" x="850" y="344">18 (RX)</text>
+<text class="pin" x="850" y="670">17 (TX)</text>
+<text class="pin" x="955" y="344">19 (TX)</text>
+<text class="pin" x="955" y="670">16 (RX)</text>
+<text class="pin" x="1060" y="344">GND</text>
+<text class="pin" x="1060" y="670">GND</text>
+<line x1="850" y1="360" x2="850" y2="600" stroke="#ffd24a" stroke-width="4"/>
+<circle cx="850" cy="360" r="6" fill="#ffd24a"/>
+<circle cx="850" cy="600" r="6" fill="#ffd24a"/>
+<rect x="818" y="466" width="64" height="28" rx="4" fill="#000" stroke="#ffd24a" stroke-width="2.5"/>
+<text class="ohm" x="850" y="487">1k&#937;</text>
+<path d="M850 372l-9 16h18z" fill="#ffd24a"/>
+<line x1="955" y1="360" x2="955" y2="600" stroke="#5ad1ff" stroke-width="4"/>
+<circle cx="955" cy="360" r="6" fill="#5ad1ff"/>
+<circle cx="955" cy="600" r="6" fill="#5ad1ff"/>
+<rect x="923" y="466" width="64" height="28" rx="4" fill="#000" stroke="#5ad1ff" stroke-width="2.5"/>
+<text class="ohm" x="955" y="487">1k&#937;</text>
+<path d="M955 588l-9 -16h18z" fill="#5ad1ff"/>
+<line x1="1060" y1="360" x2="1060" y2="600" stroke="#9aa5b4" stroke-width="4"/>
+<circle cx="1060" cy="360" r="6" fill="#9aa5b4"/>
+<circle cx="1060" cy="600" r="6" fill="#9aa5b4"/>
+<text class="name r" x="795" y="487">追加</text>
+<text class="pin r" x="358" y="717">17 (TX)</text>
+<text class="pin r" x="358" y="773">16 (RX)</text>
+<text class="pin r" x="358" y="829">GND</text>
+<text class="pin l" x="802" y="717">18 (RX)</text>
+<text class="pin l" x="802" y="773">19 (TX)</text>
+<text class="pin l" x="802" y="829">GND</text>
+<line x1="370" y1="710" x2="790" y2="710" stroke="#ffd24a" stroke-width="4"/>
+<circle cx="370" cy="710" r="6" fill="#ffd24a"/>
+<circle cx="790" cy="710" r="6" fill="#ffd24a"/>
+<rect x="548" y="696" width="64" height="28" rx="4" fill="#000" stroke="#ffd24a" stroke-width="2.5"/>
+<text class="ohm" x="580" y="717">1k&#937;</text>
+<path d="M778 710l-16 -9v18z" fill="#ffd24a"/>
+<line x1="370" y1="766" x2="790" y2="766" stroke="#5ad1ff" stroke-width="4"/>
+<circle cx="370" cy="766" r="6" fill="#5ad1ff"/>
+<circle cx="790" cy="766" r="6" fill="#5ad1ff"/>
+<rect x="548" y="752" width="64" height="28" rx="4" fill="#000" stroke="#5ad1ff" stroke-width="2.5"/>
+<text class="ohm" x="580" y="773">1k&#937;</text>
+<path d="M382 766l16 -9v18z" fill="#5ad1ff"/>
+<line x1="370" y1="822" x2="790" y2="822" stroke="#9aa5b4" stroke-width="4"/>
+<circle cx="370" cy="822" r="6" fill="#9aa5b4"/>
+<circle cx="790" cy="822" r="6" fill="#9aa5b4"/>
+<text class="name" x="580" y="678">追加</text>
+<rect x="40" y="400" width="620" height="160" rx="10" fill="#0a0c10" stroke="#4a525e" stroke-width="1.5"/>
+<line x1="60" y1="432" x2="110" y2="432" stroke="#ffd24a" stroke-width="5"/>
+<text class="l" x="126" y="439">計算の結果（S3 へ向かう）</text>
+<line x1="60" y1="468" x2="110" y2="468" stroke="#5ad1ff" stroke-width="5"/>
+<text class="l" x="126" y="475">計算の指示（S3 から出る）</text>
+<line x1="60" y1="504" x2="110" y2="504" stroke="#9aa5b4" stroke-width="5"/>
+<text class="l" x="126" y="511">GND（全部のボードで共通にする）</text>
+<text class="small l" x="60" y="543">数字は GPIO 番号。電源線どうしは接続しない。</text>
+<text class="small" x="580" y="938">ピンの位置は、実物の並び順とは異なる。子2枚以上での動作は、実機では未確認。</text>
+</svg>
