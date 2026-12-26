@@ -340,6 +340,28 @@ static TFT_eSPI displayTft;
 static TFT_eSprite displaySprite(&displayTft);
 static TFT_eSprite* canvas = &displaySprite;
 static uint16_t* canvasPixels() { return (uint16_t*)displaySprite.getPointer(); }
+
+// 画面の一部（x1 と y1 は含まない）だけを転送する。RM67162 に合わせて、範囲は偶数に広げる。
+// PSRAM の画素をそのまま渡すと、SPI ドライバが 2KB ごとに内部RAMを確保して写すので、ここの内部RAMのバッファに詰めて渡す
+static void flushRect(int x0, int y0, int x1, int y1) {
+  DMA_ATTR static uint16_t chunk[1024];
+  x0 = max(x0, 0) & ~1;
+  y0 = max(y0, 0) & ~1;
+  x1 = min((x1 + 1) & ~1, DISPLAY_WIDTH);
+  y1 = min((y1 + 1) & ~1, DISPLAY_HEIGHT);
+  const int w = x1 - x0;
+  if (w <= 0 || y1 <= y0) return;
+  const int chunkRows = (int)(sizeof(chunk) / sizeof(chunk[0])) / w;
+  displayPanel->startWrite();
+  displayPanel->writeAddrWindow(x0, y0, w, y1 - y0);
+  for (int y = y0; y < y1; y += chunkRows) {
+    const int rows = min(chunkRows, y1 - y);
+    for (int i = 0; i < rows; i++) memcpy(chunk + i * w, canvasPixels() + (y + i) * DISPLAY_WIDTH + x0, w * sizeof(uint16_t));
+    displayBus->writeBytes((uint8_t*)chunk, rows * w * sizeof(uint16_t));
+  }
+  displayPanel->endWrite();
+}
+
 const unsigned long DISPLAY_FRAME_MS = 40;  // スペクトラムの更新間隔
 const bool DISPLAY_DEBUG_LOG = false;       // 全画面の描き直しや、描画の遅れをシリアルに出す（ちらつきの調査用）
 
@@ -577,6 +599,10 @@ static uint8_t barHeights[SPECTRUM_BARS];   // 表示中のバーの高さ（画
 static uint8_t peakHeights[SPECTRUM_BARS];  // 最高点の高さ（画素）
 static unsigned long peakMs[SPECTRUM_BARS];
 
+const int SPECTRUM_BLOCKS = SPECTRUM_HEIGHT / BLOCK_PITCH;          // バー1本の段数（領域からはみ出さない）
+static uint16_t spectrumDrawn[SPECTRUM_BARS][SPECTRUM_BLOCKS];      // 画面に描いてある各ブロックの色（下から順。消灯は黒）
+const int SPECTRUM_MERGE_PIXELS = 400;  // 転送を1回増やす手間を、画素数に換算した目安（これより無駄が少なければ、まとめて送る）
+
 // 新しい波形に合わせてバーと最高点を更新する。変化があれば true
 static bool updateBars() {
   static float levels[SPECTRUM_BARS];
@@ -612,34 +638,61 @@ static bool updateBars() {
 // バーは下から積んだブロック（高さ5px、間隔3px）で描き、最高点は SpecTop の色（初期値は白）のブロックで描く。
 // ブロックの色は段の位置で決める：上から SPEC_TOP_ROWS 段が SpecTop、次の SPEC_HIGH_ROWS 段が SpecHigh、
 // 次の SPEC_MID_ROWS 段が SpecMid、残りが SpecLow の色
-static void drawSpectrum(const ScreenData& d) {
+// 描いてある色（spectrumDrawn）と違うブロックだけを描く。flush なら、描いた範囲を転送する
+static void drawSpectrumBlocks(const ScreenData& d, bool flush) {
   const int pitch = 21, width = 17, centerGap = 12;
   const int total = SPECTRUM_BARS * pitch - (pitch - width) + centerGap;
   const int left = (DISPLAY_WIDTH - total) / 2 + d.shiftX;
   const int bottom = 6 + d.shiftY + SPECTRUM_Y + SPECTRUM_HEIGHT;
-  const int maxBlock = SPECTRUM_HEIGHT / BLOCK_PITCH - 1;  // 最上段のブロックの位置（領域からはみ出さない）
-  const int rows = maxBlock + 1;
-  const int topStart = rows - SPEC_TOP_ROWS;           // ここから上が TOP
-  const int highStart = topStart - SPEC_HIGH_ROWS;     // ここから上が上部
-  const int midStart = highStart - SPEC_MID_ROWS;      // ここから上が中部、これより下が下部
+  const int topStart = SPECTRUM_BLOCKS - SPEC_TOP_ROWS;  // ここから上が TOP
+  const int highStart = topStart - SPEC_HIGH_ROWS;       // ここから上が上部
+  const int midStart = highStart - SPEC_MID_ROWS;        // ここから上が中部、これより下が下部
   const uint16_t colorLow = rgb24To565(specColorLow);
   const uint16_t colorMid = rgb24To565(specColorMid);
   const uint16_t colorHigh = rgb24To565(specColorHigh);
   const uint16_t colorTop = rgb24To565(specColorTop);
 
-  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  struct Rect {
+    int x0, y0, x1, y1;
+    int area() const { return (x1 - x0) * (y1 - y0); }
+  };
+  Rect pending = { 0, 0, 0, 0 };  // まだ転送していない範囲
   for (int i = 0; i < SPECTRUM_BARS; i++) {
-    int x = left + i * pitch + (i >= SPECTRUM_BANDS ? centerGap : 0);
-    int blocks = min(barHeights[i] / BLOCK_PITCH, rows);
-    for (int k = 0; k < blocks; k++) {
-      uint16_t color = k >= topStart ? colorTop : k >= highStart ? colorHigh : k >= midStart ? colorMid : colorLow;
+    const int x = left + i * pitch + (i >= SPECTRUM_BANDS ? centerGap : 0);
+    const int blocks = barHeights[i] / BLOCK_PITCH;
+    const int peak = peakHeights[i] > 0 ? min(peakHeights[i] / BLOCK_PITCH, SPECTRUM_BLOCKS - 1) : -1;
+    int first = -1, last = -1;  // 描いたブロックの範囲
+    for (int k = 0; k < SPECTRUM_BLOCKS; k++) {
+      const uint16_t lit = k >= topStart ? colorTop : k >= highStart ? colorHigh : k >= midStart ? colorMid : colorLow;
+      const uint16_t color = k == peak ? colorTop : k < blocks ? lit : RGB565_BLACK;
+      if (color == spectrumDrawn[i][k]) continue;
+      spectrumDrawn[i][k] = color;
       canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, color);
+      if (first < 0) first = k;
+      last = k;
     }
-    if (peakHeights[i] > 0) {
-      int k = min(peakHeights[i] / BLOCK_PITCH, maxBlock);
-      canvas->fillRect(x, bottom - k * BLOCK_PITCH - BLOCK_HEIGHT, width, BLOCK_HEIGHT, colorTop);
+    if (!flush || first < 0) continue;
+
+    // 隣のバーとまとめて送っても画素があまり増えなければ、まとめる
+    const Rect r = { x, bottom - last * BLOCK_PITCH - BLOCK_HEIGHT, x + width, bottom - first * BLOCK_PITCH };
+    const Rect both = { pending.x0, min(pending.y0, r.y0), r.x1, max(pending.y1, r.y1) };
+    if (!pending.area()) {
+      pending = r;
+    } else if (both.area() <= pending.area() + r.area() + SPECTRUM_MERGE_PIXELS) {
+      pending = both;
+    } else {
+      flushRect(pending.x0, pending.y0, pending.x1, pending.y1);
+      pending = r;
     }
   }
+  flushRect(pending.x0, pending.y0, pending.x1, pending.y1);  // 空なら何もしない
+}
+
+// スペクトラムを全部描く
+static void drawSpectrum(const ScreenData& d) {
+  canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
+  memset(spectrumDrawn, 0, sizeof(spectrumDrawn));
+  drawSpectrumBlocks(d, false);
 }
 
 // ---------- 最終行の音量・明るさ・BT受信機の確認と更新・SFTP の転送の表示 ----------
@@ -1220,35 +1273,33 @@ static uint16_t meterFaceColor(int row) {
   return RGB565(r, g, b);
 }
 
-// 左右2つのメーター。左半分が左チャンネル、右半分が右チャンネル
-static void drawMeters(const ScreenData& d) {
+// メーターの配置
+static int meterCenterX(const ScreenData& d, int ch) { return DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX; }
+static int meterPanelTop(const ScreenData& d) { return 6 + d.shiftY + SPECTRUM_Y + 2; }
+static int meterPivotY(const ScreenData& d) { return meterPanelTop(d) + METER_PANEL_H * 33 / 100 + (int)METER_R; }  // 針の支点（画面の外）
+static int meterBaseTop(const ScreenData& d) { return meterPanelTop(d) + METER_PANEL_H - 2 - METER_BASE_H; }        // 台座の上端
+
+// 赤い面では、赤い目盛りが埋もれないように白を使い、針も白にする
+static bool meterRedFace() { return strcmp(METER_FACE_STYLES[meterFaceStyle].name, "Red") == 0; }
+
+// 左右2つのメーターの、針以外の部分。左半分が左チャンネル、右半分が右チャンネル
+static void drawMeterFaces(const ScreenData& d) {
   const char* names[SPECTRUM_CHANNELS] = { "L", "R" };
-  const int panelTop = 6 + d.shiftY + SPECTRUM_Y + 2;
+  const int panelTop = meterPanelTop(d);
   const int panelBottom = panelTop + METER_PANEL_H;
-  const int pivotY = panelTop + METER_PANEL_H * 33 / 100 + (int)METER_R;  // 針の支点（画面の外）
+  const int pivotY = meterPivotY(d);
   const float R = METER_R;
-
-  // 面の色は行ごとに同じなので、最初の1回だけ求める
-  static uint16_t face[METER_PANEL_H];
-  static bool faceReady = false;
-  if (!faceReady) {
-    for (int row = 0; row < METER_PANEL_H; row++) face[row] = meterFaceColor(row);
-    faceReady = true;
-  }
-
-  // 赤い面では、赤い目盛りが埋もれないように白を使い、針も白にする
-  const bool redFace = strcmp(METER_FACE_STYLES[meterFaceStyle].name, "Red") == 0;
-  const uint16_t zoneColor = redFace ? RGB565_WHITE : METER_RED;
+  const uint16_t zoneColor = meterRedFace() ? RGB565_WHITE : METER_RED;
 
   canvas->fillRect(0, SPECTRUM_ROW_FIRST, DISPLAY_WIDTH, SPECTRUM_ROWS, RGB565_BLACK);
   for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
-    const int cx = DISPLAY_WIDTH / 4 + ch * DISPLAY_WIDTH / 2 + d.shiftX;
+    const int cx = meterCenterX(d, ch);
     const int left = cx - METER_PANEL_W / 2;
 
     // 枠と面
     canvas->fillRect(left, panelTop, METER_PANEL_W, METER_PANEL_H, METER_FRAME);
     for (int row = 2; row < METER_PANEL_H - 2; row++) {
-      canvas->drawFastHLine(left + 2, panelTop + row, METER_PANEL_W - 4, face[row]);
+      canvas->drawFastHLine(left + 2, panelTop + row, METER_PANEL_W - 4, meterFaceColor(row));
     }
 
     // 目盛りの円弧は二重線。0 VU から右は、2本の間を塗りつぶした帯にする
@@ -1309,19 +1360,8 @@ static void drawMeters(const ScreenData& d) {
     titleFontBuiltin.draw(canvas, "VU", cx - titleFontBuiltin.width("VU") / 2, panelTop + 78, METER_INK);
     statusFont.draw(canvas, names[ch], left + 10, panelBottom - 24, METER_FRAME);
 
-    // 針（細く長く。根元は台座の下に隠れる）
-    float pos = meterPosFromLevel(needleShown[ch] / 250.0f);
-    int x1, y1, x2, y2;
-    meterPoint(cx, pivotY, pos, (float)(pivotY - (panelBottom - 14)), x1, y1);
-    meterPoint(cx, pivotY, pos, R + 14, x2, y2);
-    if (redFace) {
-      drawThickLine(x1, y1, x2, y2, 4.0f, RGB565_WHITE);
-    } else {
-      drawThickLine(x1, y1, x2, y2, 2.0f, METER_INK);
-    }
-
     // 台座（台形。針の根元を隠す。下辺が広く、上辺が狭い）。上の縁に細い線を引く
-    const int baseBottom = panelBottom - 2, baseTop = baseBottom - METER_BASE_H;
+    const int baseBottom = panelBottom - 2, baseTop = meterBaseTop(d);
     const int bottomHalf = METER_BASE_BOTTOM_W / 2, topHalf = METER_BASE_TOP_W / 2;
     canvas->fillTriangle(cx - bottomHalf, baseBottom, cx + bottomHalf, baseBottom, cx - topHalf, baseTop, METER_DOME);
     canvas->fillTriangle(cx + bottomHalf, baseBottom, cx + topHalf, baseTop, cx - topHalf, baseTop, METER_DOME);
@@ -1332,6 +1372,97 @@ static void drawMeters(const ScreenData& d) {
     else info = (d.kbps ? String(d.kbps) : String("--")) + "kbps";
     statusFont.drawOutlined(canvas, info, cx - statusFont.width(info) / 2,
                             baseTop + (METER_BASE_H - statusFont.height()) / 2 + 1, METER_LOGO_COLOR, METER_LOGO_EDGE);
+  }
+}
+
+// 針の両端の位置（根元、先端）
+struct MeterNeedle {
+  int x1, y1, x2, y2;
+  bool operator==(const MeterNeedle& o) const { return x1 == o.x1 && y1 == o.y1 && x2 == o.x2 && y2 == o.y2; }
+};
+static MeterNeedle meterNeedleDrawn[SPECTRUM_CHANNELS];  // 画面に描いてある針
+
+static MeterNeedle meterNeedleNow(const ScreenData& d, int ch) {
+  const int cx = meterCenterX(d, ch), pivotY = meterPivotY(d);
+  const float pos = meterPosFromLevel(needleShown[ch] / 250.0f);
+  MeterNeedle n;
+  meterPoint(cx, pivotY, pos, (float)(pivotY - (meterPanelTop(d) + METER_PANEL_H - 14)), n.x1, n.y1);
+  meterPoint(cx, pivotY, pos, METER_R + 14, n.x2, n.y2);
+  return n;
+}
+
+// 針を描く（細く長く）。根元は台座に隠れるので、台座の行には描かない。
+// 太い針（赤い面）を大きく振ると、根元の角が台座の下に1画素だけ出るので、台座より下の行にも描く
+static void drawMeterNeedle(const ScreenData& d, int ch, const MeterNeedle& n) {
+  const bool redFace = meterRedFace();
+  const int baseTop = meterBaseTop(d), below = baseTop + METER_BASE_H + 1;
+  for (int part = 0; part < 2; part++) {
+    if (part == 0) canvas->setViewport(0, 0, DISPLAY_WIDTH, baseTop, false);
+    else canvas->setViewport(0, below, DISPLAY_WIDTH, DISPLAY_HEIGHT - below, false);
+    drawThickLine(n.x1, n.y1, n.x2, n.y2, redFace ? 4.0f : 2.0f, redFace ? RGB565_WHITE : METER_INK);
+  }
+  canvas->resetViewport();
+  meterNeedleDrawn[ch] = n;
+}
+
+// 針以外の部分を描いた絵（SPECTRUM_ROW_FIRST から SPECTRUM_ROWS 行。PSRAM）。確保できなければ nullptr のまま、毎回全部を描く
+static uint16_t* meterCache = nullptr;
+
+// 左右2つのメーターを全部描く。針以外の部分は、絵に影響する値が同じなら、取っておいた絵を写す
+static void drawMeters(const ScreenData& d) {
+  const size_t bytes = DISPLAY_WIDTH * SPECTRUM_ROWS * sizeof(uint16_t);
+  uint16_t* const area = canvasPixels() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH;
+  static bool allocated = false, ready = false;
+  static int shiftX, shiftY, style;
+  static uint32_t rate, kbps;
+  if (!allocated) {
+    allocated = true;
+    meterCache = (uint16_t*)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    if (!meterCache) Serial.println("VU meter cache allocation failed");
+  }
+  if (ready && shiftX == d.shiftX && shiftY == d.shiftY && style == meterFaceStyle && rate == d.rate && kbps == d.kbps) {
+    memcpy(area, meterCache, bytes);
+  } else {
+    drawMeterFaces(d);
+    if (meterCache) {
+      memcpy(meterCache, area, bytes);
+      shiftX = d.shiftX;
+      shiftY = d.shiftY;
+      style = meterFaceStyle;
+      rate = d.rate;
+      kbps = d.kbps;
+      ready = true;
+    }
+  }
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) drawMeterNeedle(d, ch, meterNeedleNow(d, ch));
+}
+
+// スペクトラムとメーターの行を全部転送する（全画面より短い時間で済む）
+static void flushSpectrum() {
+  displayPanel->draw16bitBeRGBBitmap(0, SPECTRUM_ROW_FIRST, canvasPixels() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH,
+                                     DISPLAY_WIDTH, SPECTRUM_ROWS);
+}
+
+// 動いた針だけを描き直して転送する。d は、最後に drawMeters() で描いたときと同じ内容であること
+static void moveMeterNeedles(const ScreenData& d) {
+  if (!meterCache) {
+    drawMeters(d);
+    flushSpectrum();
+    return;
+  }
+  const int margin = 4;  // 針の太さの分
+  for (int ch = 0; ch < SPECTRUM_CHANNELS; ch++) {
+    const MeterNeedle now = meterNeedleNow(d, ch), before = meterNeedleDrawn[ch];
+    if (now == before) continue;
+    const int x0 = min(min(now.x1, now.x2), min(before.x1, before.x2)) - margin;
+    const int x1 = max(max(now.x1, now.x2), max(before.x1, before.x2)) + margin;
+    const int top = min(now.y2, before.y2) - margin, bottom = max(now.y1, before.y1) + margin;
+    for (int y = top; y < bottom; y++) {
+      memcpy(canvasPixels() + y * DISPLAY_WIDTH + x0, meterCache + (y - SPECTRUM_ROW_FIRST) * DISPLAY_WIDTH + x0,
+             (x1 - x0) * sizeof(uint16_t));
+    }
+    drawMeterNeedle(d, ch, now);
+    flushRect(x0, top, x1, bottom);
   }
 }
 
@@ -1684,12 +1815,6 @@ static void drawScreen(const ScreenData& d) {
   }
 }
 
-// スペクトラムの行だけを転送する（全画面より短い時間で済む）
-static void flushSpectrum() {
-  displayPanel->draw16bitBeRGBBitmap(0, SPECTRUM_ROW_FIRST, canvasPixels() + SPECTRUM_ROW_FIRST * DISPLAY_WIDTH,
-                                     DISPLAY_WIDTH, SPECTRUM_ROWS);
-}
-
 // 表示中の画面の中央に、「Sleep」のポップアップを重ねて描く
 static void drawSleepPopup() {
   const String text = displayLowBattery ? "Low Battery" : "Sleep";
@@ -1835,9 +1960,8 @@ static void displayTask(void*) {
         displayPanel->draw16bitBeRGBBitmap(0, top, canvasPixels() + top * DISPLAY_WIDTH, DISPLAY_WIDTH, DISPLAY_HEIGHT - top);
       }
     } else if (moved) {
-      if (shown.mode == MODE_VU) drawMeters(shown);
-      else drawSpectrum(shown);
-      flushSpectrum();
+      if (shown.mode == MODE_VU) moveMeterNeedles(shown);
+      else drawSpectrumBlocks(shown, true);
     }
 
     if (DISPLAY_DEBUG_LOG) {  // 1フレームが極端に長いとき（他の処理に止められたとき）を記録する
