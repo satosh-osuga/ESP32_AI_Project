@@ -29,7 +29,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; vertica
 <tr><td>本体（LilyGo T-Display-S3 AMOLED、ESP32-S3）</td><td>曲の受信とデコード、画面表示、Web 画面、SFTP、スリープ。Bluetooth 入力モードでは、受信係の音声を再生する</td><td><a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/README.md">Project9</a></td></tr>
 <tr><td>受信係（ESP32-WROOM-32）</td><td>スマートフォンの音声を Bluetooth（A2DP）で受け、I2S で本体へ送る。ESP32-S3 は A2DP に対応していないため、別のマイコンで受ける</td><td><a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project10/README.md">Project10</a></td></tr>
 <tr><td>PCM5102A</td><td>I2S のデジタル音声をアナログに変換する（DAC）</td><td><a href="Project9_Wiring.html">配線図</a></td></tr>
-<tr><td>ヘッドホンアンプ（LME49721 + BUF602）</td><td>ヘッドホンを鳴らす。スピーカー系につなぐ場合は使わない</td><td><a href="HeadphoneAmp_LME49721_BUF602.html">回路図</a>（設計値。実機は未確認）</td></tr>
+<tr><td>ヘッドホンアンプ（LME49721 + BUF602）</td><td>ヘッドホンを鳴らす。スピーカー系につなぐ場合は使わない</td><td><a href="HeadphoneAmp_LME49721_BUF602.html">回路図</a>（実機で動作を確認済み）</td></tr>
 <tr><td>スイッチ（7個）と本体のボタン</td><td>音量、再生/一時停止、フォルダー移動、表示モード、明るさ。長押しで Bluetooth 入力とスリープ</td><td><a href="Project9_Wiring.html">配線図</a></td></tr>
 <tr><td>LiPo 電池</td><td>本体の電源（任意）。USB 接続中は充電する。電圧は画面に表示し、下がるとスリープする</td><td><a href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/screens.md#バッテリー表示">バッテリー表示</a></td></tr>
 </table>
