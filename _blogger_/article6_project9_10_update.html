@@ -1,0 +1,77 @@
+<div style="background:#000;color:#eee;padding:16px;line-height:1.8;">
+<p>ESP32-S3 のネットワーク音楽プレーヤー（Project9）と、<br>
+Bluetooth 受信係の ESP32（Project10）のコードを直しました。<br>
+今日直した内容の概要です。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.47.26.jpg" alt="診断画面" style="width:320px;max-width:100%;"><br>
+音楽プレーヤー（本体）の診断画面</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">直したところ</h2>
+<ul>
+<li>画面の描き方を軽くした（CPU の負荷が大きく下がった）</li>
+<li>受信係の CPU 負荷を測って、本体に表示した</li>
+<li>Web 画面でも診断の値を見られるようにした</li>
+<li>本体の診断画面の配置を見直した</li>
+</ul>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">きっかけ</h2>
+<p>最初は「受信係がつながっているときに、<br>
+本体の処理を分担できないか」と考えました。</p>
+<p>そこで、先に CPU の負荷を測りました。<br>
+受信係に任せられそうなのは、スペクトラムの計算（FFT）くらいです。<br>
+その計算は、本体の CPU0 の約 7% だけでした。</p>
+<p>重かったのは計算ではなく、画面の描画と転送です。<br>
+分担はやめて、描き方を軽くすることにしました。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">画面の描き方を軽くする</h2>
+<p>これまでは、少し動いただけでも、広い範囲を描き直して送っていました。<br>
+これを、変わった部分だけ描いて送るようにしました。</p>
+<ul>
+<li>スペクトラム：色が変わったブロックだけ</li>
+<li>VU メーター：針が動いた範囲だけ（文字盤の絵はメモリに取っておく）</li>
+<li>スクリーンセーバー：明るさが変わった星と、流れ星のまわりだけ</li>
+</ul>
+
+<p>本体の CPU0 の負荷は、次のように変わりました。<br>
+（NAS の MP3、48 kHz / 192 kbps を再生中の平均）</p>
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">表示</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">前</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">後</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">スペクトラム</td><td style="border:1px solid #888;padding:4px 8px;">75%</td><td style="border:1px solid #888;padding:4px 8px;">21%</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">VU メーター</td><td style="border:1px solid #888;padding:4px 8px;">93%</td><td style="border:1px solid #888;padding:4px 8px;">15%</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">スクリーンセーバー</td><td style="border:1px solid #888;padding:4px 8px;">73%</td><td style="border:1px solid #888;padding:4px 8px;">25%</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">時刻（変更なし）</td><td style="border:1px solid #888;padding:4px 8px;">8%</td><td style="border:1px solid #888;padding:4px 8px;">8%</td></tr>
+</table>
+<p>見た目は変えていません。<br>
+パソコンで新旧の絵を1画素ずつ比べて、差が無いことを確かめました。<br>
+実機でも、消え残りやちらつきはありませんでした。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">受信係の CPU 負荷を表示する</h2>
+<p>受信係が自分の負荷を1秒ごとに測って、UART で本体に送ります。<br>
+本体は、診断画面の BT0 / BT1 に表示します。</p>
+<table style="color:#eee;border-collapse:collapse;border:1px solid #888;">
+<tr><th style="border:1px solid #888;padding:4px 8px;background:#222;">受信係</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">コア0</th><th style="border:1px solid #888;padding:4px 8px;background:#222;">コア1</th></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">曲が止まっているとき</td><td style="border:1px solid #888;padding:4px 8px;">1%</td><td style="border:1px solid #888;padding:4px 8px;">1%</td></tr>
+<tr><td style="border:1px solid #888;padding:4px 8px;">Bluetooth で再生中</td><td style="border:1px solid #888;padding:4px 8px;">22%</td><td style="border:1px solid #888;padding:4px 8px;">1%</td></tr>
+</table>
+<p>受信係にも、まだ余裕がありました。</p>
+
+<p><img src="https://satosh-osuga.github.io/ESP32_AI_Project/_Doc/T-DisplayS3-AMOLED/sampleImage/2026-12-26%2020.51.51.jpg" alt="Bluetooth で再生中の画面" style="width:300px;max-width:100%;"><br>
+Bluetooth で再生中の画面</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">診断画面</h2>
+<p>BT0 / BT1 の行を足して、文字を小さくし、数値の位置をそろえました。<br>
+最初の写真は Bluetooth を使っていないときなので、BT は「--%」です。</p>
+<p>同じ値は、ブラウザーの Web 画面の「診断」でも見られます。<br>
+開いている間だけ、2秒ごとに更新します。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">まとめ</h2>
+<p>「重いから分担する」と決める前に、測ってみてよかったです。<br>
+重い場所が分かったので、部品を増やさずに軽くできました。</p>
+
+<h2 style="color:#fff;border-bottom:1px solid #555;padding-bottom:4px;">ソースコード</h2>
+<ul>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project9/README.md">Project9（本体）</a></li>
+<li><a style="color:#7cc4ff;" href="https://github.com/satosh-osuga/ESP32_AI_Project/blob/main/Project10/README.md">Project10（Bluetooth 受信係）</a></li>
+<li><a style="color:#7cc4ff;" href="https://satosh-osuga.github.io/ESP32_AI_Project/">資料一覧（写真、配線図）</a></li>
+</ul>
+</div>
