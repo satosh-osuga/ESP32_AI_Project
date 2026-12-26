@@ -318,7 +318,6 @@ static void roleLoop() {
   if (buttonChanged(nextButton) && nextButton.pressed) {
     activityMs = millis();
     if (phase == PHASE_OFF) {
-      panel->displayOn();
       panel->setBrightness(BRIGHTNESS_NORMAL);
       startPlace(place);
     } else {
@@ -354,8 +353,10 @@ static void roleLoop() {
   if (phase != PHASE_OFF && millis() - activityMs >= OFF_MS) {
     phase = PHASE_OFF;
     currentFrame = currentFrame + 1;  // 計算中のタイルをやめさせる
+    // パネルのスリープ（displayOff）は、displayOn で戻しても画面がつかないことがあるので使わない
+    canvas->fillScreen(RGB565_BLACK);
+    canvas->flush();
     panel->setBrightness(0);
-    panel->displayOff();
     Serial.println("Screen off");
   }
   delay(1);
