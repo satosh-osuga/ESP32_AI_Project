@@ -1,4 +1,4 @@
-# Project1～Project6
+# Project1～Project6、UsbMemoryTest
 
 ESP32-S3 DevKit（Flash 16MB / PSRAM 8MB）用の Arduino IDE スケッチ。Project7（T-Display-S3 AMOLED版）の説明と、ライセンスは [リポジトリの README](../README.md) を参照。
 
@@ -401,5 +401,19 @@ PASSWORD=your_password
 ### ライブラリ
 
 SMBクライアントは [libsmb2](https://github.com/sahlberg/libsmb2)（LGPL-2.1）を `Test/Project6/src/libsmb2/` に同梱している（変更点は同フォルダの README を参照）。MP3デコーダは minimp3（CC0）。
+
+</details>
+
+<details>
+<summary><h2>UsbMemoryTest - USBメモリの読み込みテスト</h2></summary>
+
+ESP32-S3 の USB 端子（GPIO19 = D-、GPIO20 = D+）を USB ホストにして、USBメモリを読めるかを確認する。USBメモリを挿すと、メーカー名、容量、音楽ファイル（MP3、FLAC、AAC、M4A）の一覧、読み込みの速さを、シリアル（UART 側、115200）に出力する。
+
+- 対応する形式は FAT32 と FAT16。exFAT と NTFS は読めない
+- USBメモリへの書き込みとフォーマットは行わない
+- USBメモリには 5V が必要。DevKitC-1 の USB コネクターからは出力されないので、別に供給する
+- 書き込みとログには、基板の UART 側のコネクターを使う
+- WiFi と `config.h` は使わない。[共通の設定](#共通の-arduino-ide-設定)に加えて、Partition Scheme を Custom にする
+- ライブラリ `libraries/usb_host_msc` が必要（`arduino-cli` では `--libraries libraries` を指定する）
 
 </details>

@@ -16,7 +16,7 @@ ESP32-S3 の Arduino IDE スケッチ集。
 | [`Project14/`](Project14/README.md) | 迷路の自動対戦（T-Display-S3 AMOLED と ESP32-WROOM-32 の2枚用） |
 | [`Project15/`](Project15/README.md) | 簡易デジタルオシロスコープ（T-Display-S3 AMOLED と ESP32-WROOM-32 の2枚用） |
 | [`Test/`](Test/README.md) | Project1～Project6（ESP32-S3 DevKit 用） |
-| `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10） |
+| `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10、`usb_host_msc`: UsbMemoryTest） |
 | `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 

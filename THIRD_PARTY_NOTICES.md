@@ -16,6 +16,14 @@
 - ライセンス: CC0 1.0 Universal（パブリックドメインに準ずる）
 - 著作権: minimp3 の作者（ファイル先頭の表記を参照）
 
+## usb_host_msc（USBメモリの読み取り）
+
+- 場所: `libraries/usb_host_msc/`（バージョン 1.3.1。ソースの内容は変更なし。配置を Arduino 用に変更し、`library.properties` と `usb_host_msc.h` を追加）
+- 出典: https://github.com/espressif/esp-usb
+- 著作権: Espressif Systems (Shanghai) CO LTD
+- ライセンス: Apache License 2.0
+- 全文: `libraries/usb_host_msc/LICENSE`
+
 ## esp_audio_codec（FLAC・AAC・ALAC・M4A デコーダ）
 
 - 場所: `libraries/esp_audio_codec/`（バージョン 2.6.2。ESP32-S3 用のコンパイル済みライブラリとヘッダー。`library.properties` と配置は Arduino 用に追加・変更）
