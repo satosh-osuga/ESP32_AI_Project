@@ -136,6 +136,12 @@ TLSの処理は esp32コア4.x（mbedTLS 4）向けで、鍵生成・乱数・�
 
 Project3（WiFi・Webサーバー・SFTP・NTP・LED）から派生。再生の処理は Project9 に合わせてある（画面、Bluetooth、電池は除く）。NAS（SMB、DLNA）の曲、またはHTTP/HTTPSのURLを、PCM5102A DACでステレオ再生する。
 
+### システム構成図
+
+![Project4 システム構成図](../_Doc/Project4_System.svg)
+
+赤の線は音声（WiFi、I2S）、灰色の線は操作・設定・通信・電源を表す。
+
 ### 配線（PCM5102Aモジュール）
 
 | PCM5102A | ESP32-S3 |

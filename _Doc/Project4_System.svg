@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="720" viewBox="0 0 1220 720" role="img" aria-label="Project4 システム構成図">
+<style>
+text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, system-ui, sans-serif; }
+.head { font-size: 17px; font-weight: bold; }
+.name2 { font-size: 15px; font-weight: bold; }
+.small { font-size: 13px; fill: #9aa5b4; }
+.main { fill: none; stroke: #ff5a5f; stroke-width: 2.5; }
+.part { fill: #14181e; stroke: #9aa5b4; stroke-width: 1.5; }
+.ext { fill: #101a2b; stroke: #2f6feb; stroke-width: 1.5; }
+.data { stroke: #ff5a5f; stroke-width: 3.5; fill: none; }
+.ctrl { stroke: #9aa5b4; stroke-width: 2; fill: none; }
+</style>
+<rect x="0" y="0" width="1220" height="720" fill="#000"/>
+<defs>
+<marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff5a5f"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+<marker id="acs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9aa5b4"/></marker>
+</defs>
+<rect class="ext" x="20" y="30" width="250" height="120" rx="8"/>
+<text class="head" x="145" y="56" text-anchor="middle">音楽ファイルの取得元</text>
+<text x="145" y="84" text-anchor="middle">NAS（SMB2/3）</text>
+<text x="145" y="108" text-anchor="middle">DLNA サーバー（MiniDLNA など）</text>
+<text x="145" y="132" text-anchor="middle">インターネット（HTTP / HTTPS）</text>
+<rect class="ext" x="20" y="166" width="250" height="104" rx="8"/>
+<text class="head" x="145" y="192" text-anchor="middle">パソコン・スマートフォン</text>
+<text x="145" y="220" text-anchor="middle">ブラウザー（Web 画面で操作）</text>
+<text x="145" y="246" text-anchor="middle">WinSCP（SFTP でファイル転送）</text>
+<rect class="ext" x="20" y="304" width="250" height="40" rx="8"/>
+<text class="head" x="145" y="330" text-anchor="middle">NTP サーバー（時刻）</text>
+<rect class="main" x="360" y="30" width="400" height="496" rx="12"/>
+<text class="head" x="560" y="60" text-anchor="middle">本体：ESP32-S3 DevKit（N16R8）</text>
+<rect class="part" x="378" y="84" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="105.0" text-anchor="middle">WiFi</text>
+<text class="small" x="464" y="124.0" text-anchor="middle">2.4 GHz</text>
+<rect class="part" x="378" y="156" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="177.0" text-anchor="middle">Web サーバー</text>
+<text class="small" x="464" y="196.0" text-anchor="middle">操作画面・診断画面・API</text>
+<rect class="part" x="378" y="228" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="249.0" text-anchor="middle">SFTP サーバー</text>
+<text class="small" x="464" y="268.0" text-anchor="middle">設定・Web 画面の差し替え</text>
+<rect class="part" x="378" y="300" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="321.0" text-anchor="middle">時刻合わせ</text>
+<text class="small" x="464" y="340.0" text-anchor="middle">NTP</text>
+<rect class="part" x="378" y="372" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="393.0" text-anchor="middle">スリープ</text>
+<text class="small" x="464" y="412.0" text-anchor="middle">無音 3分、または長押し</text>
+<rect class="part" x="378" y="444" width="172" height="48" rx="6"/>
+<text class="name2" x="464" y="465.0" text-anchor="middle">スイッチ入力</text>
+<text class="small" x="464" y="484.0" text-anchor="middle">GPIO 割り込み</text>
+<rect class="part" x="570" y="84" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="105.0" text-anchor="middle">デコード</text>
+<text class="small" x="656" y="124.0" text-anchor="middle">MP3・FLAC・AAC・M4A</text>
+<rect class="part" x="570" y="156" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="177.0" text-anchor="middle">I2S 出力</text>
+<text class="small" x="656" y="196.0" text-anchor="middle">マスター、32 bit</text>
+<rect class="part" x="570" y="228" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="249.0" text-anchor="middle">音声の解析（FFT）</text>
+<text class="small" x="656" y="268.0" text-anchor="middle">Web のスペクトラムにも使用</text>
+<rect class="part" x="570" y="300" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="321.0" text-anchor="middle">RGB LED</text>
+<text class="small" x="656" y="340.0" text-anchor="middle">音に合わせて色が変わる</text>
+<rect class="part" x="570" y="372" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="393.0" text-anchor="middle">FATFS（フラッシュ）</text>
+<text class="small" x="656" y="412.0" text-anchor="middle">設定・曲一覧・ログ</text>
+<rect class="part" x="570" y="444" width="172" height="48" rx="6"/>
+<text class="name2" x="656" y="465.0" text-anchor="middle">LED 出力</text>
+<text class="small" x="656" y="484.0" text-anchor="middle">PWM</text>
+<rect class="part" x="378" y="562" width="172" height="56" rx="6"/>
+<text class="name2" x="464" y="587.0" text-anchor="middle">スイッチ ×5</text>
+<text class="small" x="464" y="606.0" text-anchor="middle">曲送り・音量・再生/一時停止</text>
+<rect class="part" x="570" y="562" width="172" height="56" rx="6"/>
+<text class="name2" x="656" y="587.0" text-anchor="middle">白色 LED ×2</text>
+<text class="small" x="656" y="606.0" text-anchor="middle">WiFi 接続・再生中</text>
+<polyline class="ctrl" points="464,562 464,494" marker-end="url(#ac)"/>
+<polyline class="ctrl" points="656,492 656,560" marker-end="url(#ac)"/>
+<rect class="part" x="860" y="134" width="340" height="92" rx="8"/>
+<text class="head" x="1030" y="164" text-anchor="middle">PCM5102A（DAC）</text>
+<text x="1030" y="190" text-anchor="middle">デジタル → アナログ</text>
+<text class="small" x="1030" y="212" text-anchor="middle">32 bit、最大 96 kHz</text>
+<polyline class="data" points="270,108 376,108" marker-end="url(#ad)"/>
+<text class="small" x="323" y="98" text-anchor="middle">音楽</text>
+<polyline class="data" points="550,108 568,108" marker-end="url(#ad)"/>
+<polyline class="data" points="656,132 656,154" marker-end="url(#ad)"/>
+<polyline class="data" points="742,180 858,180" marker-end="url(#ad)"/>
+<text class="small" x="800" y="170" text-anchor="middle">I2S</text>
+<polyline class="ctrl" points="656,276 656,298" marker-end="url(#ac)"/>
+<polyline class="ctrl" points="270,192 376,192" marker-end="url(#ac)"/>
+<polyline class="ctrl" points="270,250 376,250" marker-end="url(#ac)"/>
+<text class="small" x="323" y="182" text-anchor="middle">WiFi</text>
+<polyline class="ctrl" points="270,324 376,324" marker-end="url(#ac)"/>
+<rect class="ext" x="860" y="410" width="340" height="82" rx="8"/>
+<text class="head" x="1030" y="440" text-anchor="middle">USB 電源（5 V）</text>
+<text class="small" x="1030" y="466" text-anchor="middle">PCM5102A は、ESP32-S3 の 3.3 V から供給</text>
+<polyline class="ctrl" points="860,450 762,450" marker-end="url(#ac)"/>
+<text class="small" x="811" y="440" text-anchor="middle">電源</text>
+<polyline class="data" points="30,690 80,690"/>
+<text x="90" y="695" text-anchor="start">音声（WiFi・I2S）</text>
+<polyline class="ctrl" points="330,690 380,690"/>
+<text x="390" y="695" text-anchor="start">操作・設定・通信・電源</text>
+</svg>
