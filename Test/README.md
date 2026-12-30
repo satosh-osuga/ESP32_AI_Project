@@ -204,6 +204,12 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 - シリアル（115200 bps）で `df` を送ると、FATFSの空き容量とファイル一覧を出力する
 - 起動のたびに `/Log/boot.log` へ時刻と起動理由を追記する
 
+### Web画面
+
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage1.jpg" alt="プレーヤー画面" width="240"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage2.jpg" alt="フォルダーの一覧を開いたところ" width="400"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage3.jpg" alt="診断画面" width="240">
+
+左から、プレーヤー画面、フォルダーの一覧（一覧ボタン、または画面の左端からのスワイプで開く）、診断画面（プレーヤー画面の下の「診断 開く」から移る）。
+
 ### Web API
 
 `/api/status`、`/api/spectrum`、`/api/next`、`/api/prev`、`/api/pause`、`/api/rescan`、`/api/folders`、`/api/folder?i=N`、`/api/prevfolder`、`/api/nextfolder`、`/api/tracks?f=N`、`/api/track?i=N`、`/api/seek?ms=N&t=ID`、`/api/mode?v=0-3`、`/api/volume?v=0-100`、`/api/diag`、`/api/diag?cpu=1`
