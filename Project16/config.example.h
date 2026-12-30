@@ -20,4 +20,11 @@ const IPAddress SECONDARY_DNS(8, 8, 8, 8);
 // ========== Webサーバー設定 ==========
 const uint16_t HTTP_PORT = 80;
 
+// ========== 時刻同期（NTP） ==========
+// 棋譜の日時とファイル名に使う
+const char* NTP_SERVER1 = "ntp.nict.jp";
+const char* NTP_SERVER2 = "ntp.jst.mfeed.ad.jp";
+const char* NTP_TIMEZONE = "JST-9";                   // 日本標準時（UTC+9）
+const uint32_t NTP_SYNC_INTERVAL_MS = 3600000;        // 再同期の間隔（1時間）
+
 #endif // CONFIG_H

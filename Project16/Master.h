@@ -9,6 +9,7 @@
 #include "Link.h"
 #include "Think.h"
 #include "Match.h"
+#include "Kifu.h"
 #include "Web.h"
 
 static HardwareSerial& childUart = Serial1;
@@ -42,7 +43,8 @@ static void repliesPoll() {
     pingMs = millis();
     linkSend(childUart, LINK_PING);
   }
-  if (childConnected && millis() - pongMs >= PONG_TIMEOUT_MS) {
+  // 終局で棋譜を書いた時間は数えないように、最初に読んだ時刻と比べる（pongMs の方が新しければ負）
+  if (childConnected && (long)(pollMs - pongMs) >= (long)PONG_TIMEOUT_MS) {
     childConnected = false;
     Serial.println("ESP32 disconnected (no reply)");
   }
@@ -55,6 +57,7 @@ static void roleSetup() {
   // 親だけが再起動したとき、子に残っている前回の返事や、開いたままの画面の番号と重ならないようにする
   seq = esp_random();
   revision = esp_random() >> 1;
+  kifuBegin();
   webBegin();
 }
 

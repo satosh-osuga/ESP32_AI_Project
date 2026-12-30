@@ -9,6 +9,7 @@
 #include <WebServer.h>
 #include "config.h"
 #include "Match.h"
+#include "Kifu.h"
 #include "IndexHtml.h"
 
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -91,7 +92,7 @@ static const char* handleStart() {
   uint32_t sente, gote, seconds;
   if (!numberArg("sente", KIND_COUNT - 1, sente) || !numberArg("gote", KIND_COUNT - 1, gote) || !numberArg("think", 10, seconds)) return BAD_ARGUMENT;
   for (const uint32_t allowed : THINK_SECONDS) {
-    if (seconds == allowed) return matchStart((Kind)sente, (Kind)gote, seconds);
+    if (seconds == allowed) return matchStart((Kind)sente, (Kind)gote, seconds, millis());
   }
   return BAD_ARGUMENT;
 }
@@ -118,6 +119,59 @@ static const char* handleMove() {
   return numberArg("move", UINT16_MAX, move) ? matchHumanMove(move) : BAD_ARGUMENT;
 }
 
+// ---------- 保存した棋譜 ----------
+const unsigned long LIST_LIMIT_MS = 10000;  // 受け取りの遅い相手に、一覧を送り続ける時間の上限
+
+// 件数が多くても RAM を使わないように、分けて送る。並べ替えは画面で行う
+static void sendKifuList() {
+  const unsigned long beginMs = millis();
+  NetworkClient& client = server.client();
+  client.setNoDelay(true);
+  server.sendHeader("Cache-Control", "no-store");
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "application/json", "");
+
+  char text[1024];
+  size_t length = snprintf(text, sizeof(text), "{\"error\":\"%s\",\"free\":%u,\"files\":[", kifuMounted ? "" : KIFU_NOT_MOUNTED,
+                           kifuMounted ? (unsigned)FFat.freeBytes() : 0);
+  const char* comma = "";
+  File dir = kifuMounted ? FFat.open(KIFU_DIR) : File();
+  while (File file = dir.openNextFile()) {
+    const char* name = file.name();
+    if (file.isDirectory() || !kifuNameOk(name, strlen(name))) continue;
+    length += snprintf(text + length, sizeof(text) - length, "%s[\"%s\",%u]", comma, name, (unsigned)file.size());
+    comma = ",";
+    if (length < sizeof(text) - 64) continue;
+    server.sendContent(text, length);
+    length = 0;
+    if (!client.connected() || millis() - beginMs > LIST_LIMIT_MS) {
+      client.stop();  // 途中までの一覧を、全部だと思わせない
+      return;
+    }
+  }
+  length += snprintf(text + length, sizeof(text) - length, "]}");
+  server.sendContent(text, length);
+  server.sendContent("");
+}
+
+static void sendKifuFile() {
+  const String name = server.arg("name");
+  File file = kifuOpen(name);
+  if (!file) {
+    sendText(404, "その棋譜はありません");
+    return;
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.sendHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
+  server.streamFile(file, "text/plain; charset=utf-8");
+}
+
+static const char* handleKifuDelete() {
+  const String name = server.arg("name");
+  if (!kifuOpen(name)) return "その棋譜はありません";
+  return FFat.remove(kifuPath(name)) ? nullptr : "棋譜を削除できません";
+}
+
 static void startWebServer() {
   static const char* headers[] = { CONTROL_HEADER };
   server.collectHeaders(headers, 1);
@@ -128,6 +182,9 @@ static void startWebServer() {
   onControl("/api/resign", handleResign);
   onControl("/api/undo", handleUndo);
   onControl("/api/move", handleMove);
+  onRead("/api/kifu", sendKifuList);
+  onRead("/api/kifu/file", sendKifuFile);
+  onControl("/api/kifu/delete", handleKifuDelete);
   server.onNotFound([]() { sendText(404, "404 Not Found"); });
   server.begin();
   serverStarted = true;
@@ -156,7 +213,10 @@ static void handleWiFi() {
       if (WiFi.status() == WL_CONNECTED) {
         wifiPhase = WIFI_PHASE_CONNECTED;
         Serial.println("WiFi connected");
-        if (!serverStarted) startWebServer();
+        if (!serverStarted) {
+          startNtp();
+          startWebServer();
+        }
       } else if (millis() - wifiPhaseStartMs > WIFI_CONNECT_TIMEOUT_MS) {
         Serial.println("WiFi connection timed out. Retrying later...");
         WiFi.disconnect();

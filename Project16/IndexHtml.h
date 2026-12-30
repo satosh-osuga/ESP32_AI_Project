@@ -30,12 +30,13 @@ section{min-width:0}
 button,select{font:inherit;color:var(--text);background:#3a444b;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:6px 12px}
 button{cursor:pointer}
 button:disabled,select:disabled{opacity:.45;cursor:default}
-button:focus-visible,select:focus-visible,#kifu:focus-visible{outline:3px solid #6cc4ff;outline-offset:1px}
+button:focus-visible,select:focus-visible,#kifu:focus-visible,summary:focus-visible,#saved a:focus-visible{outline:3px solid #6cc4ff;outline-offset:1px}
 #start{background:var(--go);font-weight:700}
 #turn{font-size:17px;font-weight:700}
 #note{min-height:24px;font-size:14px;color:var(--mark)}
 #err{font-size:14px;background:#5a2024;border-radius:8px;padding:8px 10px;margin-top:6px}
-#err:empty{display:none}
+#err:empty,#saveErr:empty,#savedErr:empty{display:none}
+#saveErr,#savedErr{font-size:14px;color:#ffb4a8}
 /* 盤：左上から右下へ、段の数字の列を右に付けた10列 */
 .table{container-type:inline-size;width:100%;max-width:min(560px,calc(100vh - 210px));min-width:min(100%,300px);margin:8px auto 0}
 #files,#board{display:grid;grid-template-columns:repeat(9,1fr) 18px}
@@ -71,6 +72,12 @@ tbody th{text-align:left}
 #kifu{list-style:none;height:260px;overflow:auto;font-size:14px;font-variant-numeric:tabular-nums}
 #kifu li{padding:1px 4px}
 #kifu li:last-child{background:#3d484f}
+summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--dim);line-height:44px;margin:-10px 0}
+#free{font-size:13px;color:var(--dim);margin-top:12px}
+#savedList{list-style:none;max-height:300px;overflow:auto}
+#savedList li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--line);font-size:14px}
+#savedList a{color:#9fd4ff;overflow-wrap:anywhere;min-height:44px;display:grid;align-content:center;flex:1}
+#savedList small{color:var(--dim);font-size:13px}
 dialog{margin:auto;border:0;border-radius:12px;padding:18px;background:var(--card);color:var(--text)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog p{margin-bottom:12px}
@@ -81,7 +88,7 @@ dialog p{margin-bottom:12px}
 <header><h1>将棋 ESP32-S3</h1><span id="child">接続中…</span></header>
 <main>
 <section aria-label="対局">
-<div role="status"><p id="turn">読み込み中…</p><p id="note"></p></div>
+<div role="status"><p id="turn">読み込み中…</p><p id="note"></p><p id="saveErr"></p></div>
 <p id="err" role="alert"></p>
 <div class="hand" id="handTop"></div>
 <div class="table"><div id="files" aria-hidden="true"></div><div id="board" role="group" aria-label="将棋盤"></div></div>
@@ -102,6 +109,7 @@ dialog p{margin-bottom:12px}
 <tbody><tr><th scope="row" id="name0"></th><td id="d0"></td><td id="n0"></td><td id="s0"></td></tr><tr><th scope="row" id="name1"></th><td id="d1"></td><td id="n1"></td><td id="s1"></td></tr></tbody></table>
 </section>
 <section class="card"><h2>棋譜</h2><ol id="kifu" tabindex="0" aria-label="棋譜"></ol></section>
+<details class="card" id="saved"><summary>保存した棋譜</summary><p id="free" role="status"></p><p id="savedErr" role="alert"></p><ul id="savedList" aria-label="保存した棋譜"></ul></details>
 </div>
 </main>
 <dialog id="promote" aria-labelledby="ask"><p id="ask">成りますか？</p><div class="row"><button id="yes">成る</button><button id="no">成らない</button></div></dialog>
@@ -199,7 +207,7 @@ function text(id,t){if($(id).textContent!==t)$(id).textContent=t}
 function show(state,raw){
   if(raw===shown)return;
   shown=raw;
-  const first=!S,moved=first||S.rev!==state.rev;
+  const first=!S,moved=first||S.rev!==state.rev,saved=!first&&S.saves!==state.saves;
   S=state;
   if(moved){
     G=replay(S.moves);sel=0;
@@ -212,6 +220,8 @@ function show(state,raw){
   const playing=S.phase==='play',active=playing||S.phase==='paused',human=S.kinds.includes(0);
   text('turn',S.phase==='ready'?'対局者を選んで「対局開始」を押してください':S.phase==='over'?'終局':S.moves.length+1+'手目　'+SIDES[S.side]+'（'+KINDS[S.kinds[S.side]]+'）の番'+(S.check?'　王手':''));
   text('note',S.message||(playing&&!canMove()?'考えています…':''));
+  text('saveErr',S.saveError&&'棋譜を保存できません（'+S.saveError+'）');
+  if(saved)loadSaved();
   text('child','ESP32（子）：'+(S.child?'接続中':'未接続'));
   $('pause').textContent=S.phase==='paused'?'再開':'一時停止';
   $('pause').disabled=!active;
@@ -266,6 +276,50 @@ function tapSquare(s){
   }else if(moves.length)send(moves[0]);
   else{sel=s!==sel&&G.board[s]&&G.board[s]>>4===S.side?s:0;draw()}
 }
+
+// 保存した棋譜。開いたとき、保存、削除のときだけ読む。時刻の無い名前（notime_）は最後に並べる
+let listing=0;
+const size=n=>n<1024*1024?(n/1024).toFixed(1)+' KB':(n/1024/1024).toFixed(1)+' MB';
+const isTimed=name=>!name.startsWith('notime_');
+const newer=([a],[b])=>isTimed(b)-isTimed(a)||b.slice(0,-4).localeCompare(a.slice(0,-4),'en',{numeric:true});
+async function loadSaved(){
+  if(!$('saved').open)return;
+  const my=++listing;
+  let list;
+  try{
+    const r=await fetch('/api/kifu',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    if(!r.ok)throw 0;
+    list=await r.json();
+  }catch(e){list={error:'一覧を読めません'}}
+  if(my!==listing)return;
+  text('savedErr',list.error);
+  if(!list.files)return;
+  text('free',list.error?'':list.files.length+'局　空き '+size(list.free));
+  $('savedList').replaceChildren(...list.files.sort(newer).map(savedRow));
+}
+function savedRow([name,bytes]){
+  const li=document.createElement('li'),a=document.createElement('a'),s=document.createElement('small'),b=document.createElement('button');
+  a.href='/api/kifu/file?name='+name;a.download=name;a.textContent=name;
+  s.textContent=size(bytes);a.append(s);
+  b.textContent='削除';b.setAttribute('aria-label',name+' を削除');
+  let timer=0;
+  const reset=()=>{clearTimeout(timer);timer=0;b.textContent='削除';b.setAttribute('aria-label',name+' を削除')};
+  b.onclick=async()=>{
+    if(!timer){
+      b.textContent='もう一度押すと削除';b.setAttribute('aria-label','もう一度押すと '+name+' を削除');
+      timer=setTimeout(reset,3000);
+      return;
+    }
+    reset();b.disabled=true;
+    const e=await call('/api/kifu/delete?name='+name);
+    await loadSaved();
+    if(e){text('savedErr',e);b.disabled=false}
+    else $('saved').firstElementChild.focus();
+  };
+  li.append(a,b);
+  return li;
+}
+$('saved').ontoggle=loadSaved;
 
 function disarm(){clearTimeout(armed);armed=0;$('start').textContent='対局開始'}
 $('start').onclick=()=>{

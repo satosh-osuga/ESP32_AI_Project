@@ -19,6 +19,8 @@ enum Kind : uint8_t { KIND_HUMAN, KIND_S3, KIND_ESP32, KIND_COUNT };
 enum Phase : uint8_t { PHASE_READY, PHASE_PLAY, PHASE_PAUSED, PHASE_OVER };
 
 static void sendJob(Kind kind, const Job& job);  // 思考の依頼を送る。Master.h で定義する
+// 終わった対局（game）を棋譜に残す。1局につき1回だけ呼ぶ。result は KIF 形式の結果の語。Kifu.h で定義する
+static void saveKifu(const char* result, int winner, const char* reason);
 
 static Game game;
 static Phase phase = PHASE_READY;
@@ -27,6 +29,9 @@ static uint32_t thinkMs = 3000;
 static char message[128] = "";                   // 一時停止の理由、対局の結果
 static uint32_t revision = 0;                    // 局面が変わるたびに増える。画面が古いままの操作を断る
 static bool childConnected = false;
+static uint32_t startMs = 0;                     // 対局を始めた時刻
+static uint32_t saves = 0;                       // 棋譜を保存した回数。画面が一覧を読み直す合図
+static const char* saveError = "";               // 直近の保存ができなかった理由
 
 static Reply lastReply[2];                       // 両側の直近の思考（depth が 0 なら無し）
 static uint32_t seq = 0;
@@ -69,10 +74,11 @@ static void pauseMatch(const char* reason) {
   snprintf(message, sizeof(message), "%s", reason);
 }
 
-static void finishMatch(int winner, const char* reason) {
+static void finishMatch(int winner, const char* reason, const char* result) {
   dropRequest();
   phase = PHASE_OVER;
   snprintf(message, sizeof(message), "%s（%d手、%s）", winner < 0 ? "引き分け" : winner == 0 ? "先手の勝ち" : "後手の勝ち", game.count, reason);
+  if (game.count > 0) saveKifu(result, winner, reason);
 }
 
 static void afterMove() {
@@ -82,20 +88,22 @@ static void afterMove() {
   const int side = game.pos.side;
   const Repetition result = repetition(game, 3);
   if (legalMoves(game, list) == 0) {
-    finishMatch(side ^ 1, game.check[game.count] ? "詰み" : "指せる手なし");
+    finishMatch(side ^ 1, game.check[game.count] ? "詰み" : "指せる手なし", "詰み");
   } else if (result == REP_DRAW) {
-    finishMatch(-1, "千日手");
+    finishMatch(-1, "千日手", "千日手");
   } else if (result != REP_NONE) {
-    finishMatch(result == REP_WIN ? side : side ^ 1, "連続王手の千日手");
+    finishMatch(result == REP_WIN ? side : side ^ 1, "連続王手の千日手", result == REP_WIN ? "反則勝ち" : "反則負け");
   } else if (game.count >= MAX_MOVES) {
-    finishMatch(-1, "手数の上限");
+    finishMatch(-1, "手数の上限", "持将棋");
   }
 }
 
 // ---------- 操作 ----------
 // できないときは理由を返す。成功なら nullptr
-static const char* matchStart(Kind sente, Kind gote, uint32_t seconds) {
+static const char* matchStart(Kind sente, Kind gote, uint32_t seconds, uint32_t nowMs) {
   if (!childConnected && (sente == KIND_ESP32 || gote == KIND_ESP32)) return "ESP32 が接続されていません";
+  if ((phase == PHASE_PLAY || phase == PHASE_PAUSED) && game.count > 0) saveKifu("中断", -1, "中断");
+  startMs = nowMs;
   kinds[0] = sente;
   kinds[1] = gote;
   thinkMs = seconds * 1000;
@@ -122,7 +130,7 @@ static const char* matchPause(bool on) {
 
 static const char* matchResign() {
   if (phase != PHASE_PLAY || turnKind() != KIND_HUMAN) return "投了は、人の手番のときだけできます";
-  finishMatch(game.pos.side ^ 1, "投了");
+  finishMatch(game.pos.side ^ 1, "投了", "投了");
   return nullptr;
 }
 
@@ -211,7 +219,7 @@ static void stateAddMoves(const char* name, const Move* moves, int count) {
   stateAdd("]");
 }
 
-// message には、JSON で特別な意味になる文字を使わない
+// message と saveError には、JSON で特別な意味になる文字を使わない
 static const char* matchState() {
   static const char* const PHASES[] = { "ready", "play", "paused", "over" };
   static Move legal[MAX_LEGAL];
@@ -225,6 +233,7 @@ static const char* matchState() {
     stateAdd("%s{\"depth\":%d,\"nodes\":%u,\"score\":%d}", i ? "," : "", r.depth, (unsigned)r.nodes, r.score);
   }
   stateAdd("]");
+  stateAdd(",\"saves\":%u,\"saveError\":\"%s\"", (unsigned)saves, saveError);
   stateAddMoves("moves", game.moves, game.count);
   stateAddMoves("legal", legal, phase == PHASE_PLAY && turnKind() == KIND_HUMAN ? legalMoves(game, legal) : 0);
   stateAdd("}");
