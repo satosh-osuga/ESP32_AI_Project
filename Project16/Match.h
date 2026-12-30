@@ -12,8 +12,8 @@
 #include <stdlib.h>
 #include "Ai.h"
 
-const uint32_t REPLY_MARGIN_MS = 2000;  // 考慮時間を過ぎてから、返事を待つ時間
-const uint32_t THINK_SECONDS[] = { 1, 3, 5, 10 };
+const uint32_t REPLY_MARGIN_MS = 2000;  // 思考時間を過ぎてから、返事を待つ時間
+const uint32_t THINK_TIMES_MS[] = { 300, 1000, 3000, 5000, 10000, 30000 };  // 選べる思考時間
 
 enum Kind : uint8_t { KIND_HUMAN, KIND_S3, KIND_ESP32, KIND_COUNT };
 enum Phase : uint8_t { PHASE_READY, PHASE_PLAY, PHASE_PAUSED, PHASE_OVER };
@@ -100,13 +100,13 @@ static void afterMove() {
 
 // ---------- 操作 ----------
 // できないときは理由を返す。成功なら nullptr
-static const char* matchStart(Kind sente, Kind gote, uint32_t seconds, uint32_t nowMs) {
+static const char* matchStart(Kind sente, Kind gote, uint32_t newThinkMs, uint32_t nowMs) {
   if (!childConnected && (sente == KIND_ESP32 || gote == KIND_ESP32)) return "ESP32 が接続されていません";
   if ((phase == PHASE_PLAY || phase == PHASE_PAUSED) && game.count > 0) saveKifu("中断", -1, "中断");
   startMs = nowMs;
   kinds[0] = sente;
   kinds[1] = gote;
-  thinkMs = seconds * 1000;
+  thinkMs = newThinkMs;
   gameInit(game);
   memset(lastReply, 0, sizeof(lastReply));
   message[0] = '\0';
@@ -225,7 +225,7 @@ static const char* matchState() {
   static Move legal[MAX_LEGAL];
   stateLength = 0;
   stateAdd("{\"rev\":%u,\"phase\":\"%s\",\"message\":\"%s\",\"kinds\":[%d,%d],\"think\":%u,\"child\":%s,\"side\":%d,\"check\":%s", (unsigned)revision,
-           PHASES[phase], message, kinds[0], kinds[1], (unsigned)(thinkMs / 1000), childConnected ? "true" : "false", game.pos.side,
+           PHASES[phase], message, kinds[0], kinds[1], (unsigned)thinkMs, childConnected ? "true" : "false", game.pos.side,
            game.check[game.count] ? "true" : "false");
   stateAdd(",\"info\":[");
   for (int i = 0; i < 2; i++) {

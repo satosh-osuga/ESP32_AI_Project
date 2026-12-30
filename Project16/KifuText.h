@@ -40,7 +40,7 @@ static void kifuText(const char* result, int winner, const char* reason, const s
   add("先手：%s\r\n", KINDS[kinds[0]]);
   add("後手：%s\r\n", KINDS[kinds[1]]);
   add("%s\r\n", "手数----指手---------消費時間--");
-  if (kinds[0] != KIND_HUMAN || kinds[1] != KIND_HUMAN) add("*考慮時間：%u秒\r\n", (unsigned)(thinkMs / 1000));
+  if (kinds[0] != KIND_HUMAN || kinds[1] != KIND_HUMAN) add("*思考時間：%g秒\r\n", thinkMs / 1000.0);
 
   static Game replay;  // 駒の種類を知るために、最初から並べ直す
   gameInit(replay);

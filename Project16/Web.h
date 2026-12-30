@@ -89,10 +89,10 @@ static const char* checkRevision() {
 }
 
 static const char* handleStart() {
-  uint32_t sente, gote, seconds;
-  if (!numberArg("sente", KIND_COUNT - 1, sente) || !numberArg("gote", KIND_COUNT - 1, gote) || !numberArg("think", 10, seconds)) return BAD_ARGUMENT;
-  for (const uint32_t allowed : THINK_SECONDS) {
-    if (seconds == allowed) return matchStart((Kind)sente, (Kind)gote, seconds, millis());
+  uint32_t sente, gote, thinkTime;
+  if (!numberArg("sente", KIND_COUNT - 1, sente) || !numberArg("gote", KIND_COUNT - 1, gote) || !numberArg("think", UINT32_MAX, thinkTime)) return BAD_ARGUMENT;
+  for (const uint32_t allowed : THINK_TIMES_MS) {
+    if (thinkTime == allowed) return matchStart((Kind)sente, (Kind)gote, thinkTime, millis());
   }
   return BAD_ARGUMENT;
 }
