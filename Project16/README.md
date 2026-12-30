@@ -29,6 +29,10 @@
 
 ブラウザーで `http://<固定IP>/` を開きます。固定 IP は `config.h` で設定します。
 
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/Project16_Shogi_PC.png" alt="対局中の画面（パソコンの幅）。飛車を選び、指せるマスに印が付いている" width="600"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/Project16_Shogi_Phone.png" alt="対局中の画面（スマートフォンの幅）" width="160">
+
+左はパソコン、右はスマートフォンの幅で表示した例です（PC のテスト環境で撮影）。
+
 | 操作 | 動作 |
 |---|---|
 | 対局開始 | 選んだ対局者と思考時間（0.3、1、3、5、10、30秒）で始める。対局中は、3秒以内に2回押すと最初から始める |
