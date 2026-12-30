@@ -16,7 +16,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="theme-color" content="#20262b">
 <title>将棋 ESP32-S3</title>
 <style>
-:root{--bg:#20262b;--card:#2b3339;--line:#49545c;--text:#f1efe9;--dim:#b4bdc3;--go:#2f7d5b;--wood:#e3b96b;--ink:#2a1c08;--mark:#f7e08a;--red:#b3131b}
+:root{--bg:#20262b;--card:#2b3339;--line:#49545c;--text:#f1efe9;--dim:#b4bdc3;--go:#2f7d5b;--wood:#cf9f4c;--koma:#f8e3b4;--edge:#5f3d10;--ink:#2a1c08;--mark:#f7e08a;--red:#b3131b}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;color:var(--text);background:var(--bg);padding:12px;line-height:1.5}
 main{max-width:980px;margin:0 auto;display:grid;gap:14px}
@@ -37,20 +37,28 @@ button:focus-visible,select:focus-visible,#kifu:focus-visible{outline:3px solid 
 #err{font-size:14px;background:#5a2024;border-radius:8px;padding:8px 10px;margin-top:6px}
 #err:empty{display:none}
 /* 盤：左上から右下へ、段の数字の列を右に付けた10列 */
-.table{width:100%;max-width:min(560px,calc(100vh - 210px));min-width:min(100%,300px);margin:8px auto 0}
+.table{container-type:inline-size;width:100%;max-width:min(560px,calc(100vh - 210px));min-width:min(100%,300px);margin:8px auto 0}
 #files,#board{display:grid;grid-template-columns:repeat(9,1fr) 18px}
 #files span,.rank{font-size:12px;color:var(--dim);display:grid;place-items:center}
-#board button{min-height:0;min-width:0;aspect-ratio:10/11;padding:0;border-radius:0;border:1px solid #8b6526;margin:0 -1px -1px 0;background:var(--wood);color:var(--ink);position:relative}
-#board button:focus-visible{z-index:1}
-.koma{font-family:'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP',serif;font-weight:700;font-size:clamp(20px,6.6vw,36px);line-height:1;display:block}
+#board button{min-height:0;min-width:0;aspect-ratio:10/11;padding:0;border-radius:0;border:1px solid #6b4715;margin:0 -1px -1px 0;background:var(--wood);color:var(--ink);position:relative}
+#board button:focus-visible{z-index:2}
+/* 駒：clip-path は縁取りも切るので、濃い5角形の上に、少し小さい明るい5角形を重ねる */
+.koma{font-family:'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP',serif;font-weight:700;font-size:6.1cqw;line-height:1;position:absolute;inset:5% 6%;padding-top:12%;display:grid;place-items:center;z-index:1;color:var(--ink)}
+.koma:empty{display:none}
+.koma::before,.koma::after{content:"";position:absolute;inset:0;z-index:-1;clip-path:polygon(50% 0,85% 15%,100% 100%,0 100%,15% 15%);background:var(--edge)}
+.koma::after{inset:2px;background:var(--koma)}
 .away{transform:rotate(180deg)}
 .nari{color:var(--red)}
-#board .last{background:var(--mark)}
-#board .sel,.hand .sel{background:#8ed0a8;color:var(--ink)}
+#board .last{background:#ffec5c}
+#board .sel,.hand .sel{background:#45b87f;color:var(--ink)}
 #board .to::after{content:"";position:absolute;inset:0;margin:auto;width:34%;aspect-ratio:1;border-radius:50%;background:rgba(20,110,70,.6)}
+/* 取れる駒は、文字が読めるように、丸を文字の下に描く */
+#board .to .koma::after{background:radial-gradient(circle at 50% 56%,#5cc48a 46%,var(--koma) 48%)}
 .hand{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-height:48px;max-width:560px;margin:6px auto 0}
 .hand b{font-size:14px;margin-right:6px}
-.hand button{min-width:44px;padding:2px 8px;background:var(--wood);color:var(--ink);font-weight:700;font-size:19px}
+.hand button{min-width:44px;padding:2px 4px;background:none;border-color:transparent;font-weight:700}
+.hand button:not([hidden]){display:flex;align-items:center;justify-content:center}
+.hand .koma{position:relative;inset:0;width:34px;height:38px;padding-top:4px;font-size:21px}
 .hand button:disabled{opacity:1}
 .hand small{font-size:14px;margin-left:2px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -66,7 +74,7 @@ tbody th{text-align:left}
 dialog{margin:auto;border:0;border-radius:12px;padding:18px;background:var(--card);color:var(--text)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog p{margin-bottom:12px}
-@media (min-width:760px){main{grid-template-columns:minmax(0,1fr) 320px}.koma{font-size:clamp(20px,3.6vw,36px)}}
+@media (min-width:760px){main{grid-template-columns:minmax(0,1fr) 320px}}
 </style>
 </head>
 <body>
@@ -148,7 +156,9 @@ function build(){
     $(id).append(document.createElement('b'));
     for(let t=7;t>0;t--){
       const e=document.createElement('button');
-      e.append(NAMES[t],document.createElement('small'));
+      const k=document.createElement('span');
+      k.className='koma';k.textContent=NAMES[t];
+      e.append(k,document.createElement('small'));
       e.dataset.type=t;
       e.onclick=()=>{sel=sel===256+t?0:256+t;draw()};
       $(id).append(e);
