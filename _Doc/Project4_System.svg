@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1220" height="720" viewBox="0 0 1220 720" role="img" aria-label="Project4 システム構成図">
 <style>
+:root { max-width: 100%; height: auto; }
 text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, system-ui, sans-serif; }
 .head { font-size: 17px; font-weight: bold; }
 .name2 { font-size: 15px; font-weight: bold; }

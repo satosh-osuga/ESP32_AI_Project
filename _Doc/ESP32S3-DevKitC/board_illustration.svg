@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1384" viewBox="0 0 1220 1384" role="img" aria-label="基板の部品の配置と、スイッチとLEDの機能">
 <style>
+:root { max-width: 100%; height: auto; }
 text { font-size: 19px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, system-ui, sans-serif; }
 .title { font-size: 26px; font-weight: bold; }
 .part { font-size: 19px; fill: #c3cbd6; text-anchor: middle; }

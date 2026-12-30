@@ -212,7 +212,7 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 ### Web画面
 
-<img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage1.jpg" alt="プレーヤー画面" width="240"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage2.jpg" alt="フォルダーの一覧を開いたところ" width="400"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage3.jpg" alt="診断画面" width="240">
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage1.jpg" alt="プレーヤー画面" width="190"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage2.jpg" alt="フォルダーの一覧を開いたところ" width="330"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage3.jpg" alt="診断画面" width="190">
 
 左から、プレーヤー画面、フォルダーの一覧（一覧ボタン、または画面の左端からのスワイプで開く）、診断画面（プレーヤー画面の下の「診断 開く」から移る）。
 
