@@ -48,6 +48,7 @@ button:focus-visible,select:focus-visible,#kifu:focus-visible,summary:focus-visi
 #err{background:#5a1f1c;border-radius:4px;padding:8px 10px;margin-top:6px}
 #err:empty,#saveErr:empty,#savedErr:empty{display:none}
 #saveErr,#savedErr{color:#ffb4a8}
+#note,#savedErr{overflow-wrap:anywhere}
 /* 棋譜の再生：操作は盤の上に置き、持ち駒の段が増えても、ボタンが動かないようにする */
 .replaying #turn{width:fit-content;padding:2px 14px;border-radius:2px;background:var(--gold);color:#1a1308}
 #player{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px auto 0;max-width:560px}
@@ -138,7 +139,7 @@ dialog p{font-size:20px;letter-spacing:.08em;text-align:center;margin-bottom:16p
 <tbody><tr><th scope="row" id="name0"></th><td id="d0"></td><td id="n0"></td><td id="s0"></td></tr><tr><th scope="row" id="name1"></th><td id="d1"></td><td id="n1"></td><td id="s1"></td></tr></tbody></table>
 </section>
 <section class="card"><h2>棋譜</h2><ol id="kifu" tabindex="0" aria-label="棋譜"></ol></section>
-<details class="card" id="saved"><summary>保存した棋譜</summary><p id="free" role="status"></p><p id="savedErr" role="alert"></p><ul id="savedList" aria-label="保存した棋譜"></ul></details>
+<details class="card" id="saved"><summary>保存した棋譜</summary><button id="openFile">PCの棋譜を開く</button><input type="file" id="file" accept=".txt" hidden><p id="free" role="status"></p><p id="savedErr" role="alert"></p><ul id="savedList" aria-label="保存した棋譜"></ul></details>
 </div>
 </main>
 <dialog id="promote" aria-labelledby="ask"><p id="ask">成りますか？</p><div class="row"><button id="yes">成る</button><button id="no">成らない</button></div></dialog>
@@ -416,16 +417,20 @@ $('saved').ontoggle=loadSaved;
 // ---- 棋譜の再生 ----
 const MATCH_CONTROLS=['sente','gote','think','start','pause','undo','resign'];
 let opening=0;
+const KIFU_SIZE_MAX=16*1024;  // Kifu.h と同じ
 // 本体が最後まで調べて、正しいときだけ指し手が届く。エラーのときは、今の画面を変えない
-async function openReplay(name){
+// file は PC の棋譜。中身だけを送り、本体には保存しない。無ければ、本体に保存した name を再生する
+async function openReplay(name,file){
   const my=++opening;
   let k,e;
-  try{
-    const r=await fetch('/api/kifu/moves?name='+name,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  text('savedErr','');
+  if(file&&file.size>KIFU_SIZE_MAX)e='再生できません（ファイルが大きすぎます）';
+  else try{
+    const r=await fetch(file?'/api/kifu/check':'/api/kifu/moves?name='+name,{...(file&&{method:'POST',headers:{'X-Shogi':'1'},body:file}),cache:'no-store',signal:AbortSignal.timeout(15000)});
     const body=await r.text();
     if(r.ok){k=JSON.parse(body);if(k.error)e='棋譜データにエラーがあるため再生できません（'+(k.line?k.line+'行目：':'')+k.error+'）'}
     else e='再生できません（'+(body||'エラー '+r.status)+'）';
-  }catch(x){e='再生できません（ESP32-S3 から棋譜を読めません）'}
+  }catch(x){e=file?'再生できません（ファイルを読めないか、ESP32-S3 と通信できません）':'再生できません（ESP32-S3 から棋譜を読めません）'}
   if(my!==opening)return;
   text('savedErr',e?name+'：'+e:'');
   if(e){$('savedErr').scrollIntoView({block:'nearest'});return}
@@ -448,6 +453,12 @@ async function openReplay(name){
   $('next').focus({preventScroll:true});
   $('turn').scrollIntoView();
 }
+$('openFile').onclick=()=>$('file').click();
+$('file').onchange=()=>{
+  const f=$('file').files[0];
+  $('file').value='';  // 同じファイルを選び直しても、onchange が起きるようにする
+  if(f)openReplay(f.name,f);
+};
 function stopAuto(){
   if(R){clearInterval(R.timer);R.timer=0}
   $('auto').textContent='自動再生';

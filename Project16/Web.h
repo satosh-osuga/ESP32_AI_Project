@@ -48,14 +48,18 @@ static void sendState() {
   server.send(200, "application/json", matchState());
 }
 
+// 操作の API の確認。通らなければ、断る返事を送る
+static bool checkControl() {
+  if (!checkHost()) return false;
+  if (server.header(CONTROL_HEADER) == "1") return true;
+  sendText(403, "403 Forbidden: X-Shogi header is required");
+  return false;
+}
+
 // 操作。handler は、できないときに理由を返す
 static void onControl(const char* path, const char* (*handler)()) {
   server.on(path, HTTP_GET, [handler]() {
-    if (!checkHost()) return;
-    if (server.header(CONTROL_HEADER) != "1") {
-      sendText(403, "403 Forbidden: X-Shogi header is required");
-      return;
-    }
+    if (!checkControl()) return;
     const char* error = handler();
     if (error) {
       sendText(409, error);
@@ -167,16 +171,8 @@ static void sendKifuFile() {
   server.streamFile(file, "text/plain; charset=utf-8");
 }
 
-// 再生に使う指し手の列。最後まで調べて、エラーがあれば、指し手は返さずに行と理由を返す
-static void sendKifuMoves() {
-  const unsigned long beginMs = millis();
-  File file = kifuOpen(server.arg("name"));
-  if (!file) {
-    sendText(404, "その棋譜はありません");
-    return;
-  }
-  KifuRecord k = {};
-  const char* error = kifuLoad(file, k);
+// 棋譜を調べた結果。正しければ、再生に使う指し手の列（kifuGame）を、エラーがあれば、指し手は返さずに行と理由を返す
+static void sendKifuResult(const char* error, const KifuRecord& k, unsigned long beginMs) {
   Serial.printf("kifu: check %s (%lu ms)\n", error ? error : "OK", millis() - beginMs);
   // stateText は送るたびに作り直すので、ここでも使える。ファイルの中の文字列は、決まった形と分かったもの（日時）だけを入れる
   stateLength = 0;
@@ -190,6 +186,59 @@ static void sendKifuMoves() {
   stateAdd("}");
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", stateText);
+}
+
+static void sendKifuMoves() {
+  const unsigned long beginMs = millis();
+  File file = kifuOpen(server.arg("name"));
+  if (!file) {
+    sendText(404, "その棋譜はありません");
+    return;
+  }
+  KifuRecord k = {};
+  const char* error = kifuLoad(file, k);
+  sendKifuResult(error, k, beginMs);
+}
+
+// ---------- PCの棋譜 ----------
+// 調べるだけで、保存はしない。普通の POST は、本文を大きさに関係なく全部メモリに取るので、分けて受け取り、大きすぎれば始めに止める
+static char* kifuBody = nullptr;  // 受け取った本文。全部届いたときだけ checkKifuBody に渡る
+
+static void receiveKifuBody() {
+  const HTTPRaw& raw = server.raw();  // multipart のときは、いつも RAW_ABORTED
+  const int length = server.clientContentLength();
+  if (raw.status == RAW_START) {
+    if (length >= 0 && length <= (int)KIFU_SIZE_MAX) {
+      kifuBody = (char*)malloc(length + 1);
+    } else {
+      // 切ると、この後の本文の読み取りも、すぐに終わる（RAW_ABORTED）
+      server.client().print("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      server.client().stop();
+    }
+  } else if (raw.status == RAW_WRITE && kifuBody) {
+    memcpy(kifuBody + raw.totalSize - raw.currentSize, raw.buf, raw.currentSize);  // totalSize は、今回の分を含む
+  } else if (raw.status == RAW_ABORTED) {
+    free(kifuBody);
+    kifuBody = nullptr;
+  }
+}
+
+static void checkKifuBody() {
+  const unsigned long beginMs = millis();
+  char* text = kifuBody;
+  kifuBody = nullptr;
+  if (checkControl()) {
+    if (text) {
+      const size_t size = server.clientContentLength();
+      text[size] = '\0';
+      KifuRecord k = {};
+      const char* error = kifuCheck(text, size, k);
+      sendKifuResult(error, k, beginMs);
+    } else {
+      sendText(400, "棋譜を受け取れません");  // メモリが足りないか、multipart
+    }
+  }
+  free(text);
 }
 
 static const char* handleKifuDelete() {
@@ -222,6 +271,7 @@ static void startWebServer() {
   onRead("/api/kifu", sendKifuList);
   onRead("/api/kifu/file", sendKifuFile);
   onRead("/api/kifu/moves", sendKifuMoves);
+  server.on("/api/kifu/check", HTTP_POST, checkKifuBody, receiveKifuBody);
   onRead(SOUND_PATH, sendSound);
   onControl("/api/kifu/delete", handleKifuDelete);
   server.onNotFound([]() { sendText(404, "404 Not Found"); });
