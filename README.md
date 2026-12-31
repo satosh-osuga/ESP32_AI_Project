@@ -18,7 +18,7 @@ ESP32-S3 の Arduino IDE スケッチ集。
 | [`Project16/`](Project16/README.md) | Web 画面の将棋（ESP32-S3 DevKit 用。ESP32-WROOM-32 を追加すると2枚で対戦） |
 | [`Test/`](Test/README.md) | Project1～Project6（ESP32-S3 DevKit 用） |
 | `libraries/` | 同梱ライブラリ（`esp_audio_codec`: Project7 と Project9、`ESP32-A2DP`: Project10、`usb_host_msc`: UsbMemoryTest） |
-| `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)） |
+| `tools/` | 補助ツール（[再生テスト用の音声ファイル変換](tools/convert_audio/README.md)、[将棋の評価の点を求める道具](tools/shogi_eval/README.md)） |
 | `_Doc/` | ボードの仕様まとめ、画像などの資料 |
 
 ## Project7 - ネットワーク音楽プレーヤー
