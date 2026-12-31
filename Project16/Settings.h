@@ -10,7 +10,7 @@
 // ========== 共通 ==========
 const int SERIAL_BAUDRATE = 115200;
 const uint32_t LINK_BAUD = 2000000;                 // 親と子の UART の速度。両方のボードで合わせる
-const uint32_t THINK_STACK = 16384;                 // 思考タスクのスタック（バイト）。最も深い再帰で約 5KB
+const uint32_t THINK_STACK = 16384;                 // 思考タスクのスタック（バイト）。最も深い再帰で約 9KB
 const unsigned long THINK_YIELD_MS = 1000;          // 考えている間も、この間隔でコア0 の IDLE を動かす（タスクウォッチドッグは 5秒）
 
 #if CONFIG_IDF_TARGET_ESP32S3

@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "EvalTable.h"
 
 const int MAX_MOVES = 400;       // この手数で引き分け
 const int MAX_PLY = 32;          // 先読みの深さの上限（静止探索を含む）
@@ -43,11 +44,14 @@ struct Position {
   uint8_t side;                  // 手番
   int score;                     // 駒と位置の評価の合計（先手から見て）
   uint64_t key;                  // 盤、持ち駒、手番のハッシュ
+  int16_t safety[2];             // 玉の安全：玉の位置と、まわりの両方の駒の点の合計
+  uint8_t handWeight[2];         // 持ち駒の、攻めの強さの合計
 };
 
 struct Undo {
   uint64_t key;
   int score;
+  int16_t safety[2];
   uint8_t captured;
 };
 
@@ -57,15 +61,12 @@ struct Game {
   int count;                                // 指した手数
   Move moves[MAX_MOVES + MAX_PLY];
   uint64_t keys[MAX_MOVES + MAX_PLY + 1];   // [n] は n 手目の後の局面
-  bool check[MAX_MOVES + MAX_PLY + 1];      // その局面で、手番の側が王手をかけられているか
+  uint8_t check[MAX_MOVES + MAX_PLY + 1];   // その局面で、手番の側に王手をかけている駒のマス（両王手はその1つ）。無ければ 0
 };
 
 // ---------- 表 ----------
 // 方向は 0 左上、1 上、2 右上、3 左、4 右、5 左下、6 下、7 右下。反対は 7 - d
 static const int8_t DELTA[8] = { -11, -10, -9, -1, 1, 9, 10, 11 };
-
-static const int16_t PIECE_VALUE[16] = { 0, 100, 300, 350, 500, 550, 800, 1000, 0, 550, 530, 540, 550, 0, 1150, 1350 };
-static const int16_t HAND_VALUE[8] = { 0, 110, 330, 370, 530, 590, 880, 1100 };
 
 static uint8_t stepMask[32];     // 1マスだけ進める方向
 static uint8_t slideMask[32];    // どこまでも進める方向
@@ -74,18 +75,16 @@ static uint64_t pieceKey[32][SQUARE_RANGE];
 static uint64_t handKey[2][8];
 static uint64_t sideKey;
 
-// 位置の評価（先手から見た段と列）
-static int squareBonus(int type, int row, int col) {
-  static const int8_t KING_COL[9] = { 25, 30, 20, 5, 0, 0, 10, 30, 25 };
-  switch (type) {
-    case FU: return (6 - row) * 4 + (row == 5 && col == 2 ? 15 : 0) + (col == 7 ? (6 - row) * 6 : 0);  // 角道と飛車先
-    case KE: return row == 8 ? 0 : 5;
-    case GI: return (row < 4 ? 4 : 8 - row) * 6 + (col == 0 || col == 8 ? -10 : 0);
-    case KI: return row == 7 ? 8 : row < 7 ? (row - 7) * 3 : 0;
-    case OU: return row >= 7 ? KING_COL[col] + (row == 8 ? 5 : 0) : (row - 7) * 25;
-    default: return 0;
-  }
-}
+// 2つのマスの位置関係。gap（段の差 * 17 + 列の差 + 144）で引く
+const uint8_t LINE = 15;         // 縦横と斜めの方向 + 1
+const uint8_t NEXT_TO = 16;      // 隣のマス
+const uint8_t KNIGHT_UP = 32;    // 先手の桂馬の動き
+const uint8_t KNIGHT_DOWN = 64;
+static uint8_t wide[SQUARES];
+static uint8_t relation[289];
+static uint8_t nearZone[289];    // 玉から3マス以内なら 1〜28（EvalTable.h の表の列）、ほかは 0
+
+static inline int gap(int from, int to) { return wide[to] - wide[from] + 144; }
 
 static uint64_t nextKey() {
   static uint64_t state = 88172645463325252ULL;
@@ -110,12 +109,22 @@ static void tablesInit() {
     for (int row = 0; row < 9; row++) {
       for (int col = 0; col < 9; col++) {
         const int s = squareOf(row, col) - SQUARE_BASE;
-        pieceScore[t][s] = PIECE_VALUE[t] + squareBonus(t, row, col);
-        pieceScore[t | GOTE][s] = -(PIECE_VALUE[t] + squareBonus(t, 8 - row, 8 - col));
+        pieceScore[t][s] = PIECE_VALUE[t] + SQUARE_VALUE[VALUE_ROW[t]][row * 9 + col];
+        pieceScore[t | GOTE][s] = -(PIECE_VALUE[t] + SQUARE_VALUE[VALUE_ROW[t]][80 - row * 9 - col]);
         pieceKey[t][s] = nextKey();
         pieceKey[t | GOTE][s] = nextKey();
       }
     }
+  }
+  for (int square = 0; square < SQUARES; square++) wide[square] = square / 10 * 17 + square % 10;
+  for (int d = 0; d < 8; d++) {
+    const int dy = d < 3 ? -1 : d < 5 ? 0 : 1, dx = DELTA[d] - dy * 10;
+    for (int n = 1; n <= 8; n++) relation[144 + n * (dy * 17 + dx)] = (d + 1) | (n == 1 ? NEXT_TO : 0);
+  }
+  relation[144 - 35] = relation[144 - 33] = KNIGHT_UP;
+  relation[144 + 35] = relation[144 + 33] = KNIGHT_DOWN;
+  for (int dy = -3; dy <= 3; dy++) {
+    for (int dx = -3; dx <= 3; dx++) nearZone[144 + dy * 17 + dx] = 1 + (dy + 3) * 4 + (dx < 0 ? -dx : dx);
   }
   for (auto& side : handKey) {
     for (uint64_t& key : side) key = nextKey();
@@ -125,10 +134,30 @@ static void tablesInit() {
 
 // ---------- 局面 ----------
 // ハッシュは足し算で合計するので、持ち駒の枚数もそのまま表せる
+// king の側の玉から見た、square の駒の点。守りの駒なら足し、攻めの駒なら引く
+static inline int nearValue(const Position& p, int king, int square, uint8_t piece) {
+  const int g = gap(p.king[king], square), zone = nearZone[king == 0 ? g : 288 - g], row = VALUE_ROW[piece & 15];
+  return piece >> 4 == king ? GUARD_VALUE[row][zone] : -ATTACK_VALUE[row][zone];
+}
+
+// 玉が動いたときに、まわりの駒を数え直す
+static void kingMoved(Position& p, int side) {
+  const int row = rowOf(p.king[side]), col = colOf(p.king[side]);
+  p.safety[side] = KING_VALUE[side == 0 ? row * 9 + col : 80 - row * 9 - col];
+  for (int y = row < 3 ? 0 : row - 3; y <= row + 3 && y < 9; y++) {
+    for (int x = col < 3 ? 0 : col - 3; x <= col + 3 && x < 9; x++) {
+      const int square = squareOf(y, x);
+      const uint8_t piece = p.sq[square];
+      if (piece != EMPTY) p.safety[side] += nearValue(p, side, square, piece);
+    }
+  }
+}
+
 static inline void putPiece(Position& p, int square, uint8_t piece) {
   p.sq[square] = piece;
   p.key += pieceKey[piece][square - SQUARE_BASE];
   p.score += pieceScore[piece][square - SQUARE_BASE];
+  for (int king = 0; king < 2; king++) p.safety[king] += nearValue(p, king, square, piece);
 }
 
 static inline void removePiece(Position& p, int square) {
@@ -136,10 +165,12 @@ static inline void removePiece(Position& p, int square) {
   p.sq[square] = EMPTY;
   p.key -= pieceKey[piece][square - SQUARE_BASE];
   p.score -= pieceScore[piece][square - SQUARE_BASE];
+  for (int king = 0; king < 2; king++) p.safety[king] -= nearValue(p, king, square, piece);
 }
 
 static inline void addHand(Position& p, int side, int type, int n) {
   p.hand[side][type] += n;
+  p.handWeight[side] += n * HAND_WEIGHT[type];
   p.key += n > 0 ? handKey[side][type] : -handKey[side][type];
   p.score += side == 0 ? n * HAND_VALUE[type] : -n * HAND_VALUE[type];
 }
@@ -149,6 +180,7 @@ static void doMove(Position& p, Move m, Undo& u) {
   u.key = p.key;
   u.score = p.score;
   u.captured = p.sq[to];
+  memcpy(u.safety, p.safety, sizeof(u.safety));
   uint8_t piece;
   if (m & MOVE_DROP) {
     piece = moveFrom(m) | us << 4;
@@ -164,6 +196,7 @@ static void doMove(Position& p, Move m, Undo& u) {
     if ((piece & 15) == OU) p.king[us] = to;
   }
   putPiece(p, to, piece);
+  if ((piece & 15) == OU) kingMoved(p, us);
   p.side ^= 1;
   p.key += us == 0 ? sideKey : -sideKey;
 }
@@ -173,20 +206,25 @@ static void undoMove(Position& p, Move m, const Undo& u) {
   if (m & MOVE_DROP) {
     p.sq[to] = EMPTY;
     p.hand[us][moveFrom(m)]++;
+    p.handWeight[us] += HAND_WEIGHT[moveFrom(m)];
   } else {
     uint8_t piece = p.sq[to];
     if (m & MOVE_PROMOTE) piece &= ~PROMOTED;
     p.sq[moveFrom(m)] = piece;
     p.sq[to] = u.captured;
-    if (u.captured) p.hand[us][u.captured & 7]--;
+    if (u.captured) {
+      p.hand[us][u.captured & 7]--;
+      p.handWeight[us] -= HAND_WEIGHT[u.captured & 7];
+    }
     if ((piece & 15) == OU) p.king[us] = moveFrom(m);
   }
   p.key = u.key;
   p.score = u.score;
+  memcpy(p.safety, u.safety, sizeof(u.safety));
 }
 
-// by の側の駒が target に利いているか
-static bool attacked(const Position& p, int target, int by) {
+// target に利いている by の側の駒を1つ探して、そのマスを返す。無ければ 0
+static int attacked(const Position& p, int target, int by) {
   for (int d = 0; d < 8; d++) {
     int s = target + DELTA[d];
     uint8_t piece = p.sq[s];
@@ -196,14 +234,14 @@ static bool attacked(const Position& p, int target, int by) {
       while (piece == EMPTY);
       mask = slideMask[piece];
     }
-    if (piece >> 4 == by && mask >> (7 - d) & 1) return true;
+    if (piece >> 4 == by && mask >> (7 - d) & 1) return s;
   }
   const int back = by == 0 ? 20 : -20;
   const uint8_t knight = KE | by << 4;
-  return p.sq[target + back - 1] == knight || p.sq[target + back + 1] == knight;
+  return p.sq[target + back - 1] == knight ? target + back - 1 : p.sq[target + back + 1] == knight ? target + back + 1 : 0;
 }
 
-static inline bool inCheck(const Position& p) {
+static inline int inCheck(const Position& p) {
   return attacked(p, p.king[p.side], p.side ^ 1);
 }
 
@@ -287,12 +325,37 @@ static bool hasLegalMove(Position& p) {
   });
 }
 
+// 王手になるかもしれない手か（空き王手は、玉と同じ線にいたことだけを見る）
+static bool mayCheck(const Position& p, Move m) {
+  const int king = p.king[p.side ^ 1], from = moveFrom(m);
+  const bool drop = m & MOVE_DROP;
+  if (!drop && relation[gap(from, king)] & LINE) return true;
+  uint8_t piece = drop ? from | p.side << 4 : p.sq[from];
+  if (m & MOVE_PROMOTE) piece |= PROMOTED;
+  const uint8_t rel = relation[gap(moveTo(m), king)];
+  if (rel & LINE) return (slideMask[piece] | (rel & NEXT_TO ? stepMask[piece] : 0)) >> ((rel & LINE) - 1) & 1;
+  return (piece == KE && rel == KNIGHT_UP) || (piece == (KE | GOTE) && rel == KNIGHT_DOWN);
+}
+
+// checker の王手を防げるかもしれない手か：玉が動く、checker を取る、間に入る
+static bool mayEvade(const Position& p, Move m, int checker) {
+  const int king = p.king[p.side], to = moveTo(m);
+  if (to == checker || (!(m & MOVE_DROP) && moveFrom(m) == king)) return true;
+  const int line = relation[gap(king, checker)] & LINE;
+  if (line == 0 || (relation[gap(king, to)] & LINE) != line) return false;
+  return checker > king ? to < checker : to > checker;
+}
+
 // forEachMove の手を指す。反則なら何もせずに false
 static bool tryMove(Game& g, Move m, Undo& u) {
   Position& p = g.pos;
+  const int king = p.king[p.side], from = moveFrom(m);
+  // 利きを調べるのは重いので、王手放置や王手になり得ない手では省く
+  const bool safe = !g.check[g.count] && (m & MOVE_DROP || (from != king && !(relation[gap(king, from)] & LINE)));
+  const bool checks = mayCheck(p, m);
   doMove(p, m, u);
-  bool legal = !attacked(p, p.king[p.side ^ 1], p.side);
-  const bool check = legal && inCheck(p);
+  bool legal = safe || !attacked(p, p.king[p.side ^ 1], p.side);
+  const int check = legal && checks ? inCheck(p) : 0;
   if (check && (m & MOVE_DROP) && moveFrom(m) == FU) legal = hasLegalMove(p);  // 打ち歩詰め
   if (!legal) {
     undoMove(p, m, u);
@@ -322,6 +385,7 @@ static void gameSetup(Game& g, const char* sfen, int side, int blackPawns, int b
   Position& p = g.pos;
   memset(&p, 0, sizeof(p));
   memset(p.sq, WALL, sizeof(p.sq));
+  p.king[0] = p.king[1] = squareOf(4, 4);  // 玉を置くまでの仮の位置
   for (int row = 0; row < 9; row++) {
     for (int col = 0; col < 9; col++) p.sq[squareOf(row, col)] = EMPTY;
   }
@@ -341,6 +405,8 @@ static void gameSetup(Game& g, const char* sfen, int side, int blackPawns, int b
   }
   for (int i = 0; i < blackPawns; i++) addHand(p, 0, FU, 1);
   for (int i = 0; i < blackGolds; i++) addHand(p, 0, KI, 1);
+  kingMoved(p, 0);
+  kingMoved(p, 1);
   p.side = side;
   if (side == 1) p.key += sideKey;
   g.keys[0] = p.key;
@@ -392,9 +458,20 @@ static uint32_t perft(Game& g, int depth) {
 
 static bool shogiTest(Game& g) {
   gameInit(g);
-  const uint64_t key = g.pos.key;
+  const Position before = g.pos;
   if (perft(g, 1) != 30 || perft(g, 2) != 900 || perft(g, 3) != 25470) return false;
-  if (g.pos.key != key || g.count != 0) return false;
+  if (memcmp(&g.pos, &before, sizeof(before)) != 0 || g.count != 0) return false;
+
+  // 玉の安全の差分計算は、数え直した値と同じになる（▲７六歩 △３四歩 ▲２二角成 △同銀 ▲５八玉 △４五角打）
+  const int moves[6][2] = { { squareOf(6, 2), squareOf(5, 2) }, { squareOf(2, 6), squareOf(3, 6) }, { squareOf(7, 1), squareOf(1, 7) },
+                            { squareOf(0, 6), squareOf(1, 7) }, { squareOf(8, 4), squareOf(7, 4) }, { KA, squareOf(4, 5) } };
+  for (int i = 0; i < 6; i++) {
+    if (!playMove(g, moves[i][1] | moves[i][0] << 7 | (i == 2 ? MOVE_PROMOTE : i == 5 ? MOVE_DROP : 0))) return false;
+  }
+  Position counted = g.pos;
+  kingMoved(counted, 0);
+  kingMoved(counted, 1);
+  if (memcmp(counted.safety, g.pos.safety, sizeof(counted.safety)) != 0) return false;
 
   // 二歩：５筋に歩があるので、歩を打てるのは残りの8筋の、一段目を除く 64 マス
   gameSetup(g, "4k4/9/9/9/9/9/4P4/9/4K4", 0, 1, 0);
