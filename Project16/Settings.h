@@ -21,6 +21,11 @@ const int CHILD_TX_PIN = 14;                        // → 子の GPIO16
 const unsigned long PING_INTERVAL_MS = 1000;
 const unsigned long PONG_TIMEOUT_MS = 3000;         // 返事がこれだけ無ければ切断とみなす
 
+// ========== LED（使わないので、起動時に消す） ==========
+const int RGB_LED_PIN = 48;                         // 基板の WS2812。DevKitC-1 v1.0 は 48、v1.1 は 38
+const int PLAY_LED_PIN = 1;                         // Project4 の再生中の表示。LOW で点灯
+const int WIFI_LED_PIN = 2;                         // Project4 の WiFi の表示。LOW で点灯
+
 #else
 
 // ========== 親との通信 ==========

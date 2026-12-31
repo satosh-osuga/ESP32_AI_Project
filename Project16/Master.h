@@ -53,6 +53,13 @@ static void repliesPoll() {
 }
 
 static void roleSetup() {
+  // WS2812 はリセットしても最後の色を保つので、前に書き込んだ Project4 の点灯が残らないように消す
+  rgbLedWrite(RGB_LED_PIN, 0, 0, 0);
+  pinMode(PLAY_LED_PIN, OUTPUT);
+  digitalWrite(PLAY_LED_PIN, HIGH);
+  pinMode(WIFI_LED_PIN, OUTPUT);
+  digitalWrite(WIFI_LED_PIN, HIGH);
+
   linkBegin(childUart, CHILD_RX_PIN, CHILD_TX_PIN);
   gameInit(game);
   // 親だけが再起動したとき、子に残っている前回の返事や、開いたままの画面の番号と重ならないようにする
