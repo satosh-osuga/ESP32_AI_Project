@@ -18,13 +18,14 @@ const char DEFAULT_DIAG_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <style>
 :root{--bg:#0F0F23;--card:#1B1B30;--line:#312E81;--text:#E8E8FF;--dim:#A5A8D6;--sky:#7DD3FC;--ok:#22C55E;--warn:#FBBF24;--ng:#FB7185}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;color:var(--text);background:var(--bg);min-height:100vh;padding:16px}
-main{max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:radial-gradient(800px 500px at 10% 0%,rgba(67,56,202,.25),transparent 60%),radial-gradient(700px 500px at 100% 100%,rgba(99,102,241,.12),transparent 60%),var(--bg)}
+main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:14px}
 a{display:inline-flex;align-items:center;min-height:44px;color:var(--sky);text-decoration:none;font-size:14px}
 h1{font-size:18px}
-section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 18px}
+section{border:1px solid var(--line);border-radius:16px;padding:14px}
 h2{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--dim);margin-bottom:10px}
-.v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .s{margin-top:6px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .bar{height:10px;margin-top:8px;background:var(--bg);border-radius:99px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--sky);border-radius:99px;transition:width .3s}
