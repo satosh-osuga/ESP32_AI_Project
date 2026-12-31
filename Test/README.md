@@ -212,9 +212,9 @@ PWM（5kHz、8bit）で駆動し、LOW点灯なのでデューティを反転し
 
 ### Web画面
 
-<img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage1.jpg" alt="プレーヤー画面" width="190"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage2.jpg" alt="フォルダーの一覧を開いたところ" width="330"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage3.jpg" alt="診断画面" width="190">
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage1.jpg" alt="プレーヤー画面" width="230"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage2.jpg" alt="フォルダーの一覧を開いたところ" width="230"> <img src="../_Doc/ESP32S3-DevKitC/sampleImage/WebImage3.jpg" alt="診断画面" width="230">
 
-左から、プレーヤー画面、フォルダーの一覧（一覧ボタンで開く。画像は以前の表示で、今はシークバーから下の場所に重ねて出る）、診断画面（プレーヤー画面の下の「診断 開く」から移る）。
+左から、プレーヤー画面、フォルダーの一覧（一覧ボタンで開く。シークバーから下の場所に重ねて出る）、診断画面（プレーヤー画面の下の「診断 開く」から移る）。
 
 長い曲名は1行で左へ流れる。音量の下の「フォルダー・曲一覧 ▲/▼」で、曲の一覧を表示／非表示にできる（ブラウザごとに覚える）。
 
