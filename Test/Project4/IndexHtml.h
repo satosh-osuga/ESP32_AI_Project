@@ -30,28 +30,36 @@ header>span:first-child{min-width:0;overflow-wrap:anywhere}
 .badge.warn i{background:var(--warn);color:var(--warn)}
 .badge.ng i{background:var(--ng);color:var(--ng)}
 .info{text-align:center;margin-top:18px}
-#title{font-size:20px;font-weight:700;line-height:1.35;overflow-wrap:anywhere;min-height:27px}
+#title{font-size:20px;font-weight:700;line-height:1.35;min-height:27px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* 枠より長い曲名は、同じ文字を2つ並べて1つ分だけ左へ流す（動きを減らす設定では、流さずに … で切る） */
+@media (prefers-reduced-motion:reduce){#title [aria-hidden]{display:none}}
+@media (prefers-reduced-motion:no-preference){
+  #title div{display:flex;width:max-content;animation:flow 1s linear 2s infinite}
+  #title div span{display:block;flex:none;padding-right:40px}
+}
+@keyframes flow{to{transform:translateX(-50%)}}
 #sub{margin-top:6px;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 #sub:empty{display:none}
-.meta{margin-top:12px;font-size:11px;color:var(--dim)}
-.meta div{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
-.meta div+div{margin-top:8px}
-.meta span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}
-/* 狭い幅でも、2行目の長い名前どうしが横に並ぶように詰める */
-@media (max-width:379px){.meta div{gap:6px}.meta span{padding:3px 7px}}
+.meta{display:flex;justify-content:center;gap:8px;margin-top:12px;font-size:11px;color:var(--dim)}
+.meta span{flex:none;white-space:nowrap;border:1px solid var(--line);border-radius:99px;padding:3px 10px}
+/* 入らない幅では、再生モードだけを縮める */
+.meta #modeTxt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:379px){.meta{gap:4px}.meta span{padding:3px 6px}}
 #spec{display:block;width:100%;height:78px;margin-top:14px}
 #err{display:none;margin-top:14px;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.35);color:#fecdd3}
-.ctrl{display:flex;justify-content:center;align-items:center;gap:22px;margin:22px 0 18px}
+.ctrl{display:flex;justify-content:center;align-items:center;gap:14px;margin:22px 0 18px}
+.ctrl button{flex:none;width:56px;height:56px}
+@media (max-width:420px){.ctrl{gap:8px}.ctrl button{width:50px;height:50px}}
+@media (max-width:363px){.ctrl{gap:4px}.ctrl button{width:44px;height:44px}}
 button{border:0;cursor:pointer;color:var(--text);background:var(--card);border-radius:50%;display:grid;place-items:center;transition:transform .12s,filter .12s}
 button:hover{filter:brightness(1.35)}
 button:active{transform:scale(.92)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:3px}
 button svg{width:24px;height:24px;fill:currentColor}
-.side{width:54px;height:54px;border:1px solid var(--line)}
-.mset{display:flex;flex-direction:column;gap:8px}
-.mini{width:40px;height:40px;border:1px solid var(--line);border-radius:10px}
+.side{border:1px solid var(--line)}
+.mini{border:1px solid var(--line);border-radius:10px}
 .mini svg{width:20px;height:20px}
-#play{width:74px;height:74px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
+#play{background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 30px rgba(124,92,255,.5)}
 #play svg{width:32px;height:32px}
 .seek{display:flex;align-items:center;gap:12px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
 .seek span{flex:none;min-width:34px;text-align:center}
@@ -72,12 +80,13 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 .fhead button{border-radius:99px;border:1px solid var(--line);padding:7px 9px;font:inherit;font-size:12px;white-space:nowrap}
 /* 横1列に入らない幅では、フォルダー番号を上の段にする */
 @media (max-width:449px){.fhead{flex-wrap:wrap}.fhead span{order:-1;width:100%}}
-/* フォルダー一覧：左からスライド表示 */
+/* フォルダー一覧：シークバーから下の場所（.stack）に重ねて表示 */
+.stack{position:relative}
+.dopen .stack{min-height:360px}
 #dbk{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .22s;z-index:10}
-#drw{position:fixed;top:0;left:0;bottom:0;width:min(80vw,320px);background:#000;border-right:1px solid var(--line);overflow-y:auto;z-index:11;transform:translateX(-100%);visibility:hidden;transition:transform .22s,visibility .22s;padding:8px 0}
+#drw{position:absolute;inset:0;background:#1B1B30;border:1px solid var(--line);border-radius:16px;overflow-y:auto;z-index:11;opacity:0;visibility:hidden;transition:opacity .22s,visibility .22s;padding:8px 0}
 .dopen #dbk{opacity:1;pointer-events:auto}
-.dopen #drw{transform:none;visibility:visible}
-#drw h2{font-size:12px;font-weight:600;color:var(--dim);padding:8px 16px}
+.dopen #drw{opacity:1;visibility:visible}
 #drw button{display:block;width:100%;height:auto;border-radius:0;background:none;padding:12px 16px;font:inherit;font-size:13px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #drw button:hover{background:var(--card)}
 #drw [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
@@ -87,17 +96,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radiu
 #tlist button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #tlist small{color:var(--dim);flex:none;min-width:2ch;font-variant-numeric:tabular-nums}
 #tlist [aria-current=true]{background:linear-gradient(90deg,rgba(124,92,255,.35),rgba(34,211,238,.12));box-shadow:inset 3px 0 var(--b);font-weight:700}
-.rescan{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
+.wide{display:block;width:100%;margin-top:18px;padding:11px;border-radius:12px;border:1px solid var(--line);font:inherit;font-size:13px}
 footer{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);text-align:center}
 footer b{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif}
-.ctrl{gap:18px}
-.mini{width:44px;height:44px}
 .fhead button{min-height:44px;padding:7px 10px}
 #tlist{height:220px}
 #tlist button{height:44px}
 #drw button{min-height:44px}
-.rescan{min-height:44px}
+.wide{min-height:44px}
 input[type=range]{height:44px;padding:19px 0;background-clip:content-box;background-origin:content-box;background-image:linear-gradient(90deg,#7DD3FC,#38BDF8),linear-gradient(#2a2a4a,#2a2a4a);background-size:var(--p,60%) 100%,100% 100%;background-repeat:no-repeat;background-color:transparent;position:relative}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:transparent}
 input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:transparent}
@@ -107,12 +114,9 @@ body{background:radial-gradient(800px 500px at 10% 0%,rgba(67,56,202,.25),transp
 main{background:#1B1B30;border-color:#312E81;box-shadow:0 20px 60px rgba(0,0,0,.45);backdrop-filter:none}
 button{background:#25254a}
 #play{background:#22C55E;color:#052e16;box-shadow:0 8px 24px rgba(34,197,94,.3)}
-#drw{background:#1B1B30}
 #drw button:hover,#tlist button:hover{background:#25254a}
 #drw [aria-current=true],#tlist [aria-current=true]{background:linear-gradient(90deg,rgba(99,102,241,.4),rgba(99,102,241,.08));box-shadow:inset 3px 0 #818CF8}
 #err{background:rgba(251,113,133,.12)}
-.ctrl>*{flex:none}
-@media (max-width:420px){.ctrl{gap:5px}.side{width:46px;height:46px}#play{width:62px;height:62px}}
 </style>
 </head>
 <body>
@@ -126,23 +130,22 @@ button{background:#25254a}
     <div id="title">-</div>
     <div id="sub"></div>
     <div class="meta">
-      <div><span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span></div>
-      <div><span id="modeTxt">-</span></div>
+      <span id="state">-</span><span id="track">- / -</span><span id="fmt">-</span><span id="modeTxt">-</span>
     </div>
   </div>
   <canvas id="spec" aria-hidden="true"></canvas>
   <div id="err" role="alert"></div>
 
   <div class="ctrl">
-    <button class="mini" id="fopen" aria-label="フォルダー一覧" title="フォルダー一覧"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z"/></svg></button>
+    <button class="mini" id="fopen" aria-label="フォルダー一覧" aria-expanded="false" title="フォルダー一覧"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z"/></svg></button>
     <button class="side" onclick="api('/api/prev')" aria-label="前の曲"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
     <button id="play" onclick="api('/api/pause')" aria-label="再生/一時停止"><svg viewBox="0 0 24 24"><path id="icon" d="M8 5v14l11-7z"/></svg></button>
     <button class="side" onclick="api('/api/next')" aria-label="次の曲"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
-    <div class="mset">
-      <button class="mini" id="mode" onclick="api('/api/mode')" aria-label="再生モード"><svg id="modeIcon" viewBox="0 0 24 24"></svg></button>
-    </div>
+    <button class="mini" id="mode" onclick="api('/api/mode')" aria-label="再生モード"><svg id="modeIcon" viewBox="0 0 24 24"></svg></button>
   </div>
 
+  <div class="stack">
+  <nav id="drw" aria-label="フォルダー一覧"></nav>
   <div class="seek">
     <span id="pos">0:00</span>
     <input id="seek" type="range" min="0" max="0" value="0" disabled aria-label="再生位置">
@@ -155,6 +158,8 @@ button{background:#25254a}
     <span id="volv">-</span>
   </div>
 
+  <button class="wide" id="ltoggle" aria-expanded="true" aria-controls="lists">フォルダー・曲一覧 <span id="larrow" aria-hidden="true">&#9650;</span></button>
+  <div id="lists">
   <section class="folders" aria-label="フォルダー">
     <div class="fhead">
       <button onclick="api('/api/prevfolder')">&#9664; 前フォルダー</button>
@@ -164,7 +169,9 @@ button{background:#25254a}
     <ul id="tlist" aria-label="曲名"></ul>
   </section>
 
-  <button class="rescan"onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
+  <button class="wide" onclick="api('/api/rescan')">&#8635; プレイリストを再読み込み</button>
+  </div>
+  </div>
 
   <footer>
     <div>時刻<b id="time">-</b></div>
@@ -176,7 +183,6 @@ button{background:#25254a}
   </footer>
 </main>
 <div id="dbk"></div>
-<nav id="drw" aria-label="フォルダー一覧"></nav>
 <script>
 const $ = id => document.getElementById(id);
 // 再生モード（ボタンを押すたびに切り替わる）：名前とアイコン
@@ -270,19 +276,18 @@ function markFolder(index) {
   [...$('drw').querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-current', i == index));
 }
 
-// フォルダー一覧のドロワー：ボタン、または左端から右へのスワイプで開く。背景のタップ、フォルダーの選択、左スワイプで閉じる
-const drawer = open => document.body.classList.toggle('dopen', open);
-$('fopen').onclick = () => drawer(true);
+// フォルダー一覧：ボタンで開く。背景のタップ、フォルダーの選択、Esc キーで閉じる
+function drawer(open) {
+  const d = $('drw');
+  if (!open && d.contains(document.activeElement)) $('fopen').focus();
+  document.body.classList.toggle('dopen', open);
+  $('fopen').setAttribute('aria-expanded', open);
+  const b = d.querySelector('[aria-current=true]');
+  if (open && b) d.scrollTop = b.offsetTop - (d.clientHeight - b.offsetHeight) / 2;
+}
+$('fopen').onclick = () => drawer(!document.body.classList.contains('dopen'));
 $('dbk').onclick = () => drawer(false);
-let tx = null, ty = 0;
-addEventListener('touchstart', e => { const t = e.touches[0]; tx = (document.body.classList.contains('dopen') || t.clientX <= 24) ? t.clientX : null; ty = t.clientY; }, {passive: true});
-addEventListener('touchend', e => {
-  if (tx === null) return;
-  const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
-  tx = null;
-  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-  drawer(dx > 0);
-}, {passive: true});
+addEventListener('keydown', e => { if (e.key == 'Escape') drawer(false); });
 
 async function loadFolders(ver) {
   if (loadingVer === ver) return;
@@ -312,15 +317,32 @@ const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s
 // 曲名の一覧：いま再生中のフォルダーの曲を、5曲分の高さで表示する（スクロールで残りを見る）
 let tracksKey = null, loadingTracks = null, trackStart = 0, curTrack = -1;
 
+// 一覧の中だけをスクロールして、再生中の曲を中央にする
+function centerTrack() {
+  const list = $('tlist'), li = list.children[curTrack - trackStart];
+  if (li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+}
+
 function markTrack(index) {
   const changed = index != curTrack;
   curTrack = index;
-  const list = $('tlist');
-  [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', trackStart + i == index));
-  // 曲が変わったら、一覧の中だけをスクロールして、再生中の曲を見える位置にする
-  const li = list.children[index - trackStart];
-  if (changed && li) list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+  [...$('tlist').children].forEach((li, i) => li.firstChild.setAttribute('aria-current', trackStart + i == index));
+  if (changed) centerTrack();
 }
+
+// フォルダー・曲一覧の表示／非表示（状態はブラウザに覚える）。非表示中は高さが0なので、表示したときに中央へ合わせ直す
+function showListArea(open) {
+  $('lists').hidden = !open;
+  $('ltoggle').setAttribute('aria-expanded', open);
+  $('larrow').textContent = open ? '▲' : '▼';
+  if (open) centerTrack();
+}
+$('ltoggle').onclick = () => {
+  const open = $('lists').hidden;
+  showListArea(open);
+  try { localStorage.setItem('lists', open ? '1' : '0'); } catch (e) {}
+};
+try { showListArea(localStorage.getItem('lists') !== '0'); } catch (e) {}
 
 async function loadTracks(folder, ver) {
   const key = ver + ':' + folder;
@@ -359,6 +381,26 @@ function showLists(p) {
   else markTrack(p.index - 1);
 }
 
+// 曲名：枠より長いときだけ流す。曲名か枠の幅が変わったときだけ作り直す（毎秒の更新で頭に戻さない）
+let titleText = '-', titleWidth = 0;
+function showTitle(name) {
+  const box = $('title'), width = box.getBoundingClientRect().width;
+  if (name === titleText && width === titleWidth) return;
+  titleText = name;
+  titleWidth = width;
+  const text = document.createElement('span');
+  text.textContent = box.title = name;
+  box.replaceChildren(text);
+  const len = text.getBoundingClientRect().width;
+  if (len <= width) return;
+  const run = document.createElement('div'), copy = text.cloneNode(true);
+  copy.setAttribute('aria-hidden', 'true');
+  run.append(text, copy);
+  run.style.animationDuration = (len + 40) / 40 + 's';  // 文字の間隔 40px、速さ 40px/秒
+  box.replaceChildren(run);
+}
+new ResizeObserver(() => showTitle(titleText)).observe($('title'));
+
 function show(d) {
   const p = d.player;
   showLists(p);
@@ -368,7 +410,7 @@ function show(d) {
   $('icon').setAttribute('d', p.state == 'paused' || p.state == 'idle' ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zM13 5h4v14h-4z');
 
   const name = p.url ? trackName(p.url) : '曲がありません';
-  $('title').textContent = name;
+  showTitle(name);
   $('sub').textContent = p.url ? '' : 'nas.txt か playlist.txt を設定してください';
   document.title = p.url ? name + ' - Music Player' : 'Music Player ESP32-S3 (NAS)';
 
