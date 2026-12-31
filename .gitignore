@@ -30,3 +30,6 @@ CLAUDE.md
 
 # Python virtual environment for tools/
 .venv/
+
+# 他サイトの効果音（再配布できないので公開しない）
+_Doc/ESP32S3-DevKitC/sampleImage/*.mp3
