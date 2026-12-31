@@ -5,7 +5,7 @@
 
 // 棋譜の保存（FATFS の /kifu/）と時刻同期（親だけ）。全部を loop() から使う
 //
-// FATFS には別のプログラムのファイルが残っているので、フォーマットはせず、/kifu/ の外には触らない
+// FATFS には別のプログラムのファイルが残っているので、フォーマットはせず、/kifu/ と /sound/（KomaSound.h）の外には触らない
 
 #include <Arduino.h>
 #include <FFat.h>
@@ -17,6 +17,7 @@ static const char* const KIFU_DIR = "/kifu";
 static const char* const KIFU_TEMP = "/kifu/saving.tmp";  // .txt ではないので、一覧に出ない
 const size_t KIFU_SPACE = 32 * 1024;                      // 空きがこれより少なければ保存しない。1局は最大でも約 11KB と、フォルダの分
 const time_t CLOCK_VALID = 1767225600;                    // 2026-01-01。これより前なら、時刻がまだ取れていない
+const size_t KIFU_SIZE_MAX = 16 * 1024;                   // これより大きいファイルは、調べずに断る
 static const char* const KIFU_NOT_MOUNTED = "FATFS を開けません";
 
 static bool kifuMounted = false;
@@ -107,6 +108,21 @@ static void saveKifu(const char* result, int winner, const char* reason) {
   if (!error) saves++;
   saveError = error ? error : "";
   Serial.printf("kifu: %s (%lu ms)\n", error ? error : "saved", millis() - beginMs);
+}
+
+// 保存した棋譜を調べる。できないとき、正しくないときは理由を返す
+static const char* kifuLoad(File& file, KifuRecord& k) {
+  const size_t size = file.size();
+  if (size > KIFU_SIZE_MAX) return "ファイルが大きすぎます";
+  char* text = (char*)malloc(size + 1);  // 4KB を超えるときは PSRAM に取られる
+  if (!text) return "メモリが足りません";
+  const char* error = "ファイルを読めません";
+  if (file.read((uint8_t*)text, size) == size) {
+    text[size] = '\0';
+    error = kifuCheck(text, size, k);
+  }
+  free(text);
+  return error;
 }
 
 #endif  // KIFU_H

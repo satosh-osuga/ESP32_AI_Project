@@ -13,8 +13,9 @@
 //   Think.h      思考タスク（親と子で共通）
 //   Link.h       UART の通信形式（親と子で共通）
 //   Match.h      対局の進行と審判（親）
-//   KifuText.h   棋譜の文字列（親）
-//   Kifu.h       棋譜の保存と時刻同期（親）
+//   KifuText.h   棋譜の文字列と検査（親）
+//   Kifu.h       棋譜の保存、読み込みと時刻同期（親）
+//   KomaSound.h  駒音のファイル（親）
 //   Web.h        WiFi と Web サーバー（親）
 //   IndexHtml.h  Web 画面（親）
 //   Master.h     親

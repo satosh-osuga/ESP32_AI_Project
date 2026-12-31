@@ -81,21 +81,41 @@ static void finishMatch(int winner, const char* reason, const char* result) {
   if (game.count > 0) saveKifu(result, winner, reason);
 }
 
+struct Ending {
+  int winner;                                    // 0 先手、1 後手、-1 引き分け
+  const char* reason;
+  const char* result;                            // KIF 形式の結果の語
+};
+
+// 今の局面で対局が終わるか。終わるときは e に結果を入れる
+static bool gameEnding(Game& g, Ending& e) {
+  const int side = g.pos.side;
+  const Repetition result = repetition(g, 3);
+  const bool canMove = forEachMove(g.pos, GEN_ALL, [&](Move m) {
+    Undo u;
+    if (!tryMove(g, m, u)) return false;
+    takeBack(g, u);
+    return true;
+  });
+  if (!canMove) {
+    e = { side ^ 1, g.check[g.count] ? "詰み" : "指せる手なし", "詰み" };
+  } else if (result == REP_DRAW) {
+    e = { -1, "千日手", "千日手" };
+  } else if (result != REP_NONE) {
+    e = { result == REP_WIN ? side : side ^ 1, "連続王手の千日手", result == REP_WIN ? "反則勝ち" : "反則負け" };
+  } else if (g.count >= MAX_MOVES) {
+    e = { -1, "手数の上限", "持将棋" };
+  } else {
+    return false;
+  }
+  return true;
+}
+
 static void afterMove() {
-  static Move list[MAX_LEGAL];
   dropRequest();
   revision++;
-  const int side = game.pos.side;
-  const Repetition result = repetition(game, 3);
-  if (legalMoves(game, list) == 0) {
-    finishMatch(side ^ 1, game.check[game.count] ? "詰み" : "指せる手なし", "詰み");
-  } else if (result == REP_DRAW) {
-    finishMatch(-1, "千日手", "千日手");
-  } else if (result != REP_NONE) {
-    finishMatch(result == REP_WIN ? side : side ^ 1, "連続王手の千日手", result == REP_WIN ? "反則勝ち" : "反則負け");
-  } else if (game.count >= MAX_MOVES) {
-    finishMatch(-1, "手数の上限", "持将棋");
-  }
+  Ending e;
+  if (gameEnding(game, e)) finishMatch(e.winner, e.reason, e.result);
 }
 
 // ---------- 操作 ----------

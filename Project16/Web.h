@@ -10,6 +10,7 @@
 #include "config.h"
 #include "Match.h"
 #include "Kifu.h"
+#include "KomaSound.h"
 #include "IndexHtml.h"
 
 enum WifiPhase { WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED, WIFI_PHASE_FAILED };
@@ -166,10 +167,46 @@ static void sendKifuFile() {
   server.streamFile(file, "text/plain; charset=utf-8");
 }
 
+// 再生に使う指し手の列。最後まで調べて、エラーがあれば、指し手は返さずに行と理由を返す
+static void sendKifuMoves() {
+  const unsigned long beginMs = millis();
+  File file = kifuOpen(server.arg("name"));
+  if (!file) {
+    sendText(404, "その棋譜はありません");
+    return;
+  }
+  KifuRecord k = {};
+  const char* error = kifuLoad(file, k);
+  Serial.printf("kifu: check %s (%lu ms)\n", error ? error : "OK", millis() - beginMs);
+  // stateText は送るたびに作り直すので、ここでも使える。ファイルの中の文字列は、決まった形と分かったもの（日時）だけを入れる
+  stateLength = 0;
+  if (error) {
+    stateAdd("{\"error\":\"%s\",\"line\":%d", error, k.line);
+  } else {
+    stateAdd("{\"error\":\"\",\"kinds\":[%d,%d],\"start\":\"%s\",\"end\":\"%s\",\"winner\":%d,\"reason\":\"%s\"", k.kinds[0], k.kinds[1], k.times[0], k.times[1],
+             k.ending.winner, k.ending.reason);
+    stateAddMoves("moves", kifuGame.moves, kifuGame.count);
+  }
+  stateAdd("}");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", stateText);
+}
+
 static const char* handleKifuDelete() {
   const String name = server.arg("name");
   if (!kifuOpen(name)) return "その棋譜はありません";
   return FFat.remove(kifuPath(name)) ? nullptr : "棋譜を削除できません";
+}
+
+// ---------- 駒音 ----------
+static void sendSound() {
+  File file = kifuMounted ? FFat.open(SOUND_PATH) : File();
+  if (!file || file.isDirectory() || file.size() > SOUND_SIZE_MAX) {
+    sendText(404, "駒音のファイルがないか、大きすぎます");
+    return;
+  }
+  server.sendHeader("Cache-Control", "no-cache");  // ファイルを差し替えたら、次の読み込みから新しい音になる
+  server.streamFile(file, "audio/mpeg");
 }
 
 static void startWebServer() {
@@ -184,6 +221,8 @@ static void startWebServer() {
   onControl("/api/move", handleMove);
   onRead("/api/kifu", sendKifuList);
   onRead("/api/kifu/file", sendKifuFile);
+  onRead("/api/kifu/moves", sendKifuMoves);
+  onRead(SOUND_PATH, sendSound);
   onControl("/api/kifu/delete", handleKifuDelete);
   server.onNotFound([]() { sendText(404, "404 Not Found"); });
   server.begin();

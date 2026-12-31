@@ -25,6 +25,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 :root{color-scheme:dark;--bg:#11100e;--card:#1b1916;--line:#3e3727;--gold:#c9a45c;--text:#f1eadc;--dim:#bcb09a;--wood:#cf9f4c;--ink:#21150a;--mark:#ecd08c;--red:#a3131a;--go:#1f6b48;--mincho:'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP',serif;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='660'%3E%3Cfilter id='g' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.17 .0014' numOctaves='3' seed='8'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .2 0 0 0 0 .04 1.35 0 0 0 -.5'/%3E%3C/filter%3E%3Crect width='600' height='660' filter='url(%23g)'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 body{font-family:system-ui,'Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;font-size:16px;color:var(--text);background:var(--bg);padding:14px 12px 28px;line-height:1.55}
 main{max-width:980px;margin:0 auto;display:grid;gap:22px}
 h1,h2,summary,#turn,#ask{font-family:var(--mincho);font-weight:600}
@@ -47,6 +48,14 @@ button:focus-visible,select:focus-visible,#kifu:focus-visible,summary:focus-visi
 #err{background:#5a1f1c;border-radius:4px;padding:8px 10px;margin-top:6px}
 #err:empty,#saveErr:empty,#savedErr:empty{display:none}
 #saveErr,#savedErr{color:#ffb4a8}
+/* 棋譜の再生：操作は盤の上に置き、持ち駒の段が増えても、ボタンが動かないようにする */
+.replaying #turn{width:fit-content;padding:2px 14px;border-radius:2px;background:var(--gold);color:#1a1308}
+#player{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px auto 0;max-width:560px}
+#player button{padding:6px 2px}
+#player button[aria-disabled=true]{opacity:.45;cursor:default}
+#auto,#quit{grid-column:span 2}
+#step{grid-column:1/-1;font-variant-numeric:tabular-nums;white-space:nowrap}
+#locked{margin-top:10px;font-size:15px;color:var(--dim)}
 /* 盤：1枚の板（.table）の上に、線だけのマスを置くので、木目がマスで切れない。右の列は段の数字 */
 .table{container-type:inline-size;width:100%;max-width:min(560px,calc(100vh - 210px));min-width:min(100%,300px);margin:12px auto 20px;padding:2px 0 14px 14px;border-radius:2px;background:var(--grain) 0 0/100% 100%,var(--wood);box-shadow:inset 0 1px #e8c481,0 7px #94672a,0 8px #5b3c14,0 16px 26px rgba(0,0,0,.6)}
 #files,#board{display:grid;grid-template-columns:repeat(9,1fr) 22px}
@@ -85,9 +94,11 @@ table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:ta
 th,td{padding:6px 4px;text-align:right;border-top:1px solid var(--line)}
 thead th{border:0;color:var(--dim);font-weight:600}
 tbody th{text-align:left;font-weight:600}
-#kifu{list-style:none;height:260px;overflow:auto;font-variant-numeric:tabular-nums}
+#kifu{position:relative;list-style:none;height:260px;overflow:auto;font-variant-numeric:tabular-nums}
 #kifu li{padding:2px 8px;border-left:2px solid transparent}
-#kifu li:last-child{background:#2c261a;border-color:var(--gold)}
+#kifu .now{background:#2c261a;border-color:var(--gold)}
+#kifu button{display:block;width:100%;text-align:left;background:none;border:0;padding:0}
+#kifu button:focus-visible{outline-offset:-3px}
 summary{cursor:pointer;line-height:44px;margin:-10px 0}
 #free{font-size:15px;color:var(--dim);margin-top:12px}
 #savedList{list-style:none;max-height:300px;overflow:auto}
@@ -104,8 +115,9 @@ dialog p{font-size:20px;letter-spacing:.08em;text-align:center;margin-bottom:16p
 <header><h1>将棋 ESP32-S3</h1><div class="status"><span id="child">接続中…</span><button id="sound">音 <span aria-hidden="true"></span></button></div></header>
 <main>
 <section aria-label="対局">
-<div role="status"><p id="turn">読み込み中…</p><p id="note"></p><p id="saveErr"></p></div>
+<div role="status"><p id="turn" tabindex="-1">読み込み中…</p><p id="note"></p><p id="saveErr"></p></div>
 <p id="err" role="alert"></p>
+<div id="player" role="group" aria-label="再生の操作" hidden><p id="step" role="status"></p><button id="top">最初</button><button id="prev">1手戻る</button><button id="next">1手進む</button><button id="end">最後</button><button id="auto">自動再生</button><button id="quit">再生を終わる</button></div>
 <div class="hand" id="handTop"></div>
 <div class="table"><div id="files" aria-hidden="true"></div><div id="board" role="group" aria-label="将棋盤"></div></div>
 <div class="hand" id="handBottom"></div>
@@ -118,8 +130,9 @@ dialog p{font-size:20px;letter-spacing:.08em;text-align:center;margin-bottom:16p
 <label for="think">思考時間</label><select id="think"><option value="300">0.3秒</option><option value="1000">1秒</option><option value="3000">3秒</option><option value="5000">5秒</option><option value="10000">10秒</option><option value="30000">30秒</option></select>
 </div>
 <div class="row"><button id="start">対局開始</button><button id="pause">一時停止</button><button id="undo">待った</button><button id="resign">投了</button></div>
+<p id="locked" hidden>再生を終わると、対局の操作ができます</p>
 </section>
-<section class="card">
+<section class="card" id="info">
 <h2>直近の思考</h2>
 <table><thead><tr><th></th><th scope="col">深さ</th><th scope="col">局面数</th><th scope="col">評価値</th></tr></thead>
 <tbody><tr><th scope="row" id="name0"></th><td id="d0"></td><td id="n0"></td><td id="s0"></td></tr><tr><th scope="row" id="name1"></th><td id="d1"></td><td id="n1"></td><td id="s1"></td></tr></tbody></table>
@@ -165,8 +178,9 @@ function replay(moves){
 
 let S=null,G=null,shown='',sel=0,sent=0,applied=0,armed=0,formTouched=false;
 const squares={};
-const canMove=()=>S&&S.legal.length>0;
-const flipped=()=>S&&S.kinds[1]===0&&S.kinds[0]!==0;
+let R=null;  // 再生中の棋譜。この画面の中だけで進め、対局の状態（S）は読み続ける。G は、盤に出ている方の局面
+const canMove=()=>!R&&S&&S.legal.length>0;
+const flipped=()=>!R&&S&&S.kinds[1]===0&&S.kinds[0]!==0;
 
 function build(){
   for(let i=0;i<90;i++){
@@ -191,8 +205,9 @@ function build(){
 }
 
 function draw(){
-  const flip=flipped(),last=S.moves.length?S.moves[S.moves.length-1]:0;
-  const targets=new Set(S.legal.filter(m=>source(m)===sel).map(moveTo));
+  const v=R?{moves:R.moves.slice(0,R.at),legal:[],kinds:R.kinds,side:R.at&1,phase:R.at<R.moves.length?'play':'over'}:S;
+  const flip=flipped(),last=v.moves.length?v.moves[v.moves.length-1]:0;
+  const targets=new Set(v.legal.filter(m=>source(m)===sel).map(moveTo));
   [...$('files').children].forEach((e,i)=>e.textContent=flip?i+1:9-i);
   [...$('board').children].forEach((e,i)=>{
     const row=flip?8-Math.floor(i/10):Math.floor(i/10);
@@ -206,9 +221,9 @@ function draw(){
     e.setAttribute('aria-label',place(s)+' '+(p?SIDES[side]+' '+longName(t):'空き')+(s===sel?' 選択中':'')+(targets.has(s)?' ここに指せます':'')+(last&&s===moveTo(last)?' 最後の手':''));
   });
   ['handTop','handBottom'].forEach((id,i)=>{
-    const side=(i===1)===flip?1:0,mine=canMove()&&S.side===side;
-    $(id).classList.toggle('turn',S.side===side&&(S.phase==='play'||S.phase==='paused'));
-    $(id).firstChild.textContent=(side?'△後手 ':'▲先手 ')+KINDS[S.kinds[side]];
+    const side=(i===1)===flip?1:0,mine=canMove()&&v.side===side;
+    $(id).classList.toggle('turn',v.side===side&&(v.phase==='play'||v.phase==='paused'));
+    $(id).firstChild.textContent=(side?'△後手 ':'▲先手 ')+KINDS[v.kinds[side]];
     for(const e of $(id).querySelectorAll('button')){
       const t=+e.dataset.type,n=G.hands[side][t];
       e.hidden=!n;e.disabled=!mine;
@@ -219,7 +234,8 @@ function draw(){
   });
 }
 
-// 駒音：短い雑音（打つ瞬間）に、減衰する木の響きを重ねる。最大を 0.8 にそろえて、音割れを防ぐ
+// 駒音：本体の /sound/koma.mp3 を使う。読み込むまでと、読み込めないときは、下で作る音を鳴らす
+// 作る音：短い雑音（打つ瞬間）に、減衰する木の響きを重ねる。最大を 0.8 にそろえて、音割れを防ぐ
 function komaSound(rate){
   const length=.16,wave=new Float32Array(Math.round(rate*length));
   let noise=0,peak=0;
@@ -233,7 +249,18 @@ function komaSound(rate){
   }
   return wave.map(v=>v/peak*.8);
 }
-let audio=null,clackBuffer=null,soundOn=true;
+let audio=null,clackBuffer=null,clackOffset=0,soundOn=true;
+async function loadClack(){
+  try{
+    const r=await fetch('/sound/koma.mp3',{cache:'no-cache',signal:AbortSignal.timeout(15000)});
+    if(!r.ok)return;
+    const b=await audio.decodeAudioData(await r.arrayBuffer()),wave=b.getChannelData(0);
+    // MP3 は先頭に無音が付くので、音の立ち上がりの 2ms 前から鳴らす
+    const peak=wave.reduce((m,v)=>Math.max(m,Math.abs(v)),0);
+    clackOffset=Math.max(0,wave.findIndex(v=>Math.abs(v)>peak*.05)/b.sampleRate-.002);
+    clackBuffer=b;
+  }catch(e){}
+}
 try{soundOn=localStorage.getItem('shogi-sound')!=='off'}catch(e){}
 // ブラウザは操作の中でしか音を許可しないので、操作のたびに、止まっていれば動かす
 function wakeAudio(){
@@ -244,6 +271,7 @@ function wakeAudio(){
       clackBuffer=a.createBuffer(1,wave.length,a.sampleRate);
       clackBuffer.copyToChannel(wave,0);
       audio=a;
+      loadClack();
     }
     if(audio.state!=='running')audio.resume().catch(()=>{});
   }catch(e){}
@@ -251,7 +279,7 @@ function wakeAudio(){
 function clack(){
   if(!soundOn||!audio||audio.state!=='running')return;
   const s=audio.createBufferSource();
-  s.buffer=clackBuffer;s.connect(audio.destination);s.start();
+  s.buffer=clackBuffer;s.connect(audio.destination);s.start(0,clackOffset);
 }
 function showSound(){$('sound').setAttribute('aria-pressed',soundOn);$('sound').lastChild.textContent=soundOn?'入':'切'}
 
@@ -260,25 +288,37 @@ function text(id,t){if($(id).textContent!==t)$(id).textContent=t}
 function show(state,raw){
   if(raw===shown)return;
   shown=raw;
-  const first=!S,moved=first||S.rev!==state.rev,saved=!first&&S.saves!==state.saves;
+  const old=S,moved=!old||old.rev!==state.rev;
   // 前の手の並びに続きがあるときだけ鳴らす。待った、新規対局、最初の表示では鳴らない
-  const played=!first&&state.moves.length>S.moves.length&&S.moves.every((m,i)=>m===state.moves[i]);
+  const played=old&&state.moves.length>old.moves.length&&old.moves.every((m,i)=>m===state.moves[i]);
   S=state;
+  text('saveErr',S.saveError&&'棋譜を保存できません（'+S.saveError+'）');
+  if(old&&old.saves!==S.saves)loadSaved();
+  text('child','ESP32（子）：'+(S.child?'接続中':'未接続'));
+  if(!old&&!formTouched){$('sente').value=S.kinds[0];$('gote').value=S.kinds[1];$('think').value=S.think}
+  for(const id of ['sente','gote']){
+    $(id).options[2].disabled=!S.child;
+    $(id).options[2].textContent=S.child?'ESP32':'ESP32（未接続）';
+  }
+  if(R)return;
+  render(moved);
+  if(played)clack();
+}
+
+// 対局の画面。moved は、局面が変わったとき
+function render(moved){
   if(moved){
     G=replay(S.moves);sel=0;
     if($('promote').open)$('promote').close();
     $('kifu').replaceChildren(...G.kifu.map((k,i)=>{const e=document.createElement('li');e.textContent=(i+1)+'　'+k;return e}));
+    if(S.moves.length)$('kifu').lastChild.className='now';
     $('kifu').scrollTop=$('kifu').scrollHeight;
   }
   if(!canMove())sel=0;
   draw();
-  if(played)clack();
   const playing=S.phase==='play',active=playing||S.phase==='paused',human=S.kinds.includes(0);
   text('turn',S.phase==='ready'?'対局者を選んで「対局開始」を押してください':S.phase==='over'?'終局':S.moves.length+1+'手目　'+SIDES[S.side]+'（'+KINDS[S.kinds[S.side]]+'）の番'+(S.check?'　王手':''));
   text('note',S.message||(playing&&!canMove()?'考えています…':''));
-  text('saveErr',S.saveError&&'棋譜を保存できません（'+S.saveError+'）');
-  if(saved)loadSaved();
-  text('child','ESP32（子）：'+(S.child?'接続中':'未接続'));
   $('pause').textContent=S.phase==='paused'?'再開':'一時停止';
   $('pause').disabled=!active;
   $('undo').disabled=!active||!human;
@@ -289,11 +329,6 @@ function show(state,raw){
     text('d'+i,f.depth?''+f.depth:'－');
     text('n'+i,f.depth?f.nodes.toLocaleString():'－');
     text('s'+i,!f.depth?'－':f.score>29900?'勝ち':f.score<-29900?'負け':(f.score>0?'+':'')+f.score);
-  }
-  if(first&&!formTouched){$('sente').value=S.kinds[0];$('gote').value=S.kinds[1];$('think').value=S.think}
-  for(const id of ['sente','gote']){
-    $(id).options[2].disabled=!S.child;
-    $(id).options[2].textContent=S.child?'ESP32':'ESP32（未接続）';
   }
 }
 
@@ -354,15 +389,16 @@ async function loadSaved(){
   $('savedList').replaceChildren(...list.files.sort(newer).map(savedRow));
 }
 function savedRow([name,bytes]){
-  const li=document.createElement('li'),a=document.createElement('a'),s=document.createElement('small'),b=document.createElement('button');
+  const li=document.createElement('li'),a=document.createElement('a'),s=document.createElement('small'),p=document.createElement('button'),b=document.createElement('button');
+  p.textContent='再生';p.setAttribute('aria-label',name+' を再生');p.onclick=()=>openReplay(name);
   a.href='/api/kifu/file?name='+name;a.download=name;a.textContent=name;
   s.textContent=size(bytes);a.append(s);
   b.textContent='削除';b.setAttribute('aria-label',name+' を削除');
   let timer=0;
-  const reset=()=>{clearTimeout(timer);timer=0;b.textContent='削除';b.setAttribute('aria-label',name+' を削除')};
+  const reset=()=>{clearTimeout(timer);timer=0;p.hidden=false;b.textContent='削除';b.setAttribute('aria-label',name+' を削除')};
   b.onclick=async()=>{
     if(!timer){
-      b.textContent='もう一度押すと削除';b.setAttribute('aria-label','もう一度押すと '+name+' を削除');
+      p.hidden=true;b.textContent='もう一度押すと削除';b.setAttribute('aria-label','もう一度押すと '+name+' を削除');
       timer=setTimeout(reset,3000);
       return;
     }
@@ -372,10 +408,87 @@ function savedRow([name,bytes]){
     if(e){text('savedErr',e);b.disabled=false}
     else $('saved').firstElementChild.focus();
   };
-  li.append(a,b);
+  li.append(a,p,b);
   return li;
 }
 $('saved').ontoggle=loadSaved;
+
+// ---- 棋譜の再生 ----
+const MATCH_CONTROLS=['sente','gote','think','start','pause','undo','resign'];
+let opening=0;
+// 本体が最後まで調べて、正しいときだけ指し手が届く。エラーのときは、今の画面を変えない
+async function openReplay(name){
+  const my=++opening;
+  let k,e;
+  try{
+    const r=await fetch('/api/kifu/moves?name='+name,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    const body=await r.text();
+    if(r.ok){k=JSON.parse(body);if(k.error)e='棋譜データにエラーがあるため再生できません（'+(k.line?k.line+'行目：':'')+k.error+'）'}
+    else e='再生できません（'+(body||'エラー '+r.status)+'）';
+  }catch(x){e='再生できません（ESP32-S3 から棋譜を読めません）'}
+  if(my!==opening)return;
+  text('savedErr',e?name+'：'+e:'');
+  if(e){$('savedErr').scrollIntoView({block:'nearest'});return}
+  stopAuto();disarm();
+  if($('promote').open)$('promote').close();
+  sel=0;
+  R={...k,at:0,kifu:replay(k.moves).kifu};
+  document.body.classList.add('replaying');
+  $('player').hidden=$('locked').hidden=false;
+  $('info').hidden=true;
+  for(const id of MATCH_CONTROLS)$(id).disabled=true;
+  text('turn','棋譜の再生中');
+  text('note',name+'　'+(k.start?k.start+' ～ '+k.end:'日時の記録なし')+'　'+(k.winner>=0?SIDES[k.winner]+'の勝ち（'+k.reason+'）':k.reason==='中断'?'中断':'引き分け（'+k.reason+'）'));
+  $('kifu').replaceChildren(...R.kifu.map((t,i)=>{
+    const li=document.createElement('li'),b=document.createElement('button');
+    b.textContent=(i+1)+'　'+t;b.onclick=()=>go(i+1);li.append(b);
+    return li;
+  }));
+  go(0);
+  $('next').focus({preventScroll:true});
+  $('turn').scrollIntoView();
+}
+function stopAuto(){
+  if(R){clearInterval(R.timer);R.timer=0}
+  $('auto').textContent='自動再生';
+}
+// n 手目の後の局面を出す
+function go(n){
+  n=Math.max(0,Math.min(n,R.moves.length));
+  if(n>R.at)clack();
+  R.at=n;
+  G=replay(R.moves.slice(0,n));
+  draw();
+  text('step',n+'／'+R.moves.length+'手目　'+(n?R.kifu[n-1]:'開始局面'));
+  for(const [id,edge] of [['top',0],['prev',0],['next',R.moves.length],['end',R.moves.length]])$(id).setAttribute('aria-disabled',n===edge);
+  const list=$('kifu'),old=list.querySelector('.now'),now=list.children[n-1];
+  if(old){old.className='';old.firstChild.removeAttribute('aria-current')}
+  if(!now){list.scrollTop=0;return}
+  now.className='now';now.firstChild.setAttribute('aria-current','step');
+  if(now.offsetTop<list.scrollTop||now.offsetTop+now.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=now.offsetTop-list.clientHeight/2;
+}
+// 自動再生は、ほかの操作をすると止まる
+$('player').addEventListener('click',e=>{if(e.target!==$('auto'))stopAuto()});
+$('kifu').addEventListener('click',stopAuto);
+$('top').onclick=()=>go(0);
+$('prev').onclick=()=>go(R.at-1);
+$('next').onclick=()=>go(R.at+1);
+$('end').onclick=()=>go(R.moves.length);
+$('auto').onclick=()=>{
+  if(R.timer){stopAuto();return}
+  if(R.at===R.moves.length)go(0);
+  $('auto').textContent='停止';
+  R.timer=setInterval(()=>{go(R.at+1);if(R.at===R.moves.length)stopAuto()},1000);
+};
+$('quit').onclick=()=>{
+  opening++;stopAuto();R=null;
+  document.body.classList.remove('replaying');
+  $('player').hidden=$('locked').hidden=true;
+  $('info').hidden=false;
+  for(const id of MATCH_CONTROLS)$(id).disabled=false;
+  if(S)render(true);
+  $('turn').focus();
+};
 
 function disarm(){clearTimeout(armed);armed=0;$('start').textContent='対局開始'}
 $('start').onclick=()=>{

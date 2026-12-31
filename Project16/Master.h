@@ -10,6 +10,7 @@
 #include "Think.h"
 #include "Match.h"
 #include "Kifu.h"
+#include "KomaSound.h"
 #include "Web.h"
 
 static HardwareSerial& childUart = Serial1;
@@ -58,6 +59,7 @@ static void roleSetup() {
   seq = esp_random();
   revision = esp_random() >> 1;
   kifuBegin();
+  soundBegin();
   webBegin();
 }
 
