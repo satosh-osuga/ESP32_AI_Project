@@ -198,6 +198,8 @@ aitendo の IFB-095BWNNJ9-SPI（0.95インチ、96×64ドット、カラー、SS
 
 VDD と GND の間に、0.1µF と 10µF のコンデンサを OLED の近くで入れる。ピンは `config.h` の `OLED_*_PIN` で変更できる。
 
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/OLED_Project4.jpg" alt="OLED の表示（曲名、スペクトラム、サンプリング周波数）" width="360">
+
 | 場所 | 表示 |
 |---|---|
 | 1行目 | 曲名（日本語可。全角で8文字まで。長いときは2秒止まってから左へ流れる） |
