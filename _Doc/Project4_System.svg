@@ -91,7 +91,7 @@ text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, syst
 <polyline class="ctrl" points="270,324 376,324" marker-end="url(#ac)"/>
 <rect class="part" x="860" y="258" width="340" height="120" rx="8"/>
 <text class="head" x="1030" y="288" text-anchor="middle">カラー OLED（SSD1332）</text>
-<text x="1030" y="314" text-anchor="middle">曲名・スペクトラム・サンプリング周波数</text>
+<text x="1030" y="314" text-anchor="middle">曲名・スペクトラム</text>
 <text class="small" x="1030" y="338" text-anchor="middle">一時停止中は PAUSE、音量の操作中はグラフ</text>
 <text class="small" x="1030" y="360" text-anchor="middle">0.95 インチ、96×64 ドット</text>
 <polyline class="ctrl" points="742,252 800,252 800,318 858,318" marker-end="url(#ac)"/>
