@@ -56,6 +56,13 @@
 - 著作権: Copyright 2021 The Yuji Project Authors
 - 全文: `Project16/KomaFont-OFL.txt`
 
+## Adafruit GFX の5×7フォント（Project4 の OLED の文字）
+
+- 場所: `Test/Project4/Font5x7.h`（`glcdfont.h` から ASCII の文字だけを取り出したもの）
+- 出典: https://github.com/adafruit/Adafruit-GFX-Library
+- ライセンス: BSD License（全文は `Test/Project4/Font5x7.h` の先頭）
+- 著作権: Copyright (c) 2012 Adafruit Industries
+
 ## その他のフォント配列
 
 - 場所: `Project7/Final_Frontier_28.h`、`Project7/Latin_Hiragana_24.h`

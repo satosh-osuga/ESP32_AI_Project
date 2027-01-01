@@ -121,7 +121,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <tr><td>OLED MOSI</td><td class="pin">GPIO11</td><td>SPI データ</td></tr>
 <tr><td>OLED CLK</td><td class="pin">GPIO12</td><td>SPI クロック</td></tr>
 </table>
-<p class="note">OLED は 3.3V 専用です。VDD に 5V をつながないでください（最大定格 3.5V）。0.1µF と 10µF のコンデンサは、OLED の近くで VDD と GND の間に入れます。OLED には、再生中の音声のスペクトラムを表示します。</p>
+<p class="note">OLED は 3.3V 専用です。VDD に 5V をつながないでください（最大定格 3.5V）。0.1µF と 10µF のコンデンサは、OLED の近くで VDD と GND の間に入れます。OLED には、曲名、スペクトラム、IP アドレス（一時停止中は PAUSE、音量を変えた直後は音量のグラフ）を表示します。</p>
 <p class="note">GPIO26〜37 は Flash と OPI PSRAM が使うため、スイッチや LED には使えません。GPIO48 は基板の WS2812 LED で、再生中に音声の FFT で色が変わります。</p>
 </body>
 </html>
