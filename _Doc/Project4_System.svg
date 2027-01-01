@@ -56,7 +56,7 @@ text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, syst
 <text class="small" x="656" y="196.0" text-anchor="middle">マスター、32 bit</text>
 <rect class="part" x="570" y="228" width="172" height="48" rx="6"/>
 <text class="name2" x="656" y="249.0" text-anchor="middle">音声の解析（FFT）</text>
-<text class="small" x="656" y="268.0" text-anchor="middle">Web のスペクトラムにも使用</text>
+<text class="small" x="656" y="268.0" text-anchor="middle">Web と OLED の表示にも使用</text>
 <rect class="part" x="570" y="300" width="172" height="48" rx="6"/>
 <text class="name2" x="656" y="321.0" text-anchor="middle">RGB LED</text>
 <text class="small" x="656" y="340.0" text-anchor="middle">音に合わせて色が変わる</text>
@@ -89,13 +89,20 @@ text { font-size: 15px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, syst
 <polyline class="ctrl" points="270,250 376,250" marker-end="url(#ac)"/>
 <text class="small" x="323" y="182" text-anchor="middle">WiFi</text>
 <polyline class="ctrl" points="270,324 376,324" marker-end="url(#ac)"/>
+<rect class="part" x="860" y="258" width="340" height="120" rx="8"/>
+<text class="head" x="1030" y="288" text-anchor="middle">カラー OLED（SSD1332）</text>
+<text x="1030" y="314" text-anchor="middle">曲名・スペクトラム・サンプリング周波数</text>
+<text class="small" x="1030" y="338" text-anchor="middle">一時停止中は PAUSE、音量の操作中はグラフ</text>
+<text class="small" x="1030" y="360" text-anchor="middle">0.95 インチ、96×64 ドット</text>
+<polyline class="ctrl" points="742,252 800,252 800,318 858,318" marker-end="url(#ac)"/>
+<text class="small" x="829" y="308" text-anchor="middle">SPI</text>
 <rect class="ext" x="860" y="410" width="340" height="82" rx="8"/>
 <text class="head" x="1030" y="440" text-anchor="middle">USB 電源（5 V）</text>
-<text class="small" x="1030" y="466" text-anchor="middle">PCM5102A は、ESP32-S3 の 3.3 V から供給</text>
+<text class="small" x="1030" y="466" text-anchor="middle">PCM5102A と OLED は、ESP32-S3 の 3.3 V から供給</text>
 <polyline class="ctrl" points="860,450 762,450" marker-end="url(#ac)"/>
 <text class="small" x="811" y="440" text-anchor="middle">電源</text>
 <polyline class="data" points="30,690 80,690"/>
 <text x="90" y="695" text-anchor="start">音声（WiFi・I2S）</text>
 <polyline class="ctrl" points="330,690 380,690"/>
-<text x="390" y="695" text-anchor="start">操作・設定・通信・電源</text>
+<text x="390" y="695" text-anchor="start">操作・設定・通信・表示・電源</text>
 </svg>
