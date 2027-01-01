@@ -103,14 +103,14 @@ const uint8_t SW_VOL_DOWN_PIN = 17;               // 音量下げ
 const uint8_t SW_VOL_UP_PIN = 15;                 // 音量上げ
 const uint8_t SW_PLAY_PIN = 16;                   // 再生/一時停止
 const uint8_t SW_PREV_PIN = 18;                   // 前の曲
-const uint8_t SW_NEXT_PIN = 7;                    // 次の曲
+const uint8_t SW_NEXT_PIN = 7;                    // 次の曲（長押しで OLED の時刻の表示を切り替え）
 const int SW_VOLUME_STEP = 5;                     // 1回の音量変化
 const unsigned long SW_DEBOUNCE_MS = 30;          // チャタリング除去時間
 const unsigned long SW_REPEAT_DELAY_MS = 500;     // 長押しで連続入力が始まるまで
 const unsigned long SW_REPEAT_INTERVAL_MS = 200;  // 連続入力の間隔
 const uint32_t SW_TASK_STACK = 4096;              // スイッチ処理タスクのスタック
 const UBaseType_t SW_TASK_PRIORITY = 6;           // 再生タスク(5)より高くして即応させる
-const unsigned long SW_LONG_PRESS_MS = 700;         // 再生/一時停止の長押し（スリープ）とみなす時間
+const unsigned long SW_LONG_PRESS_MS = 700;         // 再生/一時停止（スリープ）と次の曲（OLED の時刻の表示）の長押しとみなす時間
 
 // ========== 自動スリープ ==========
 #define AUTO_SLEEP_MS (3 * 60 * 1000UL)               // 音も操作も無い状態がこれを超えたらスリープする（ミリ秒。0 なら自動ではスリープしない）

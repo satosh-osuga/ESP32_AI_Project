@@ -5,6 +5,7 @@
 
 // 押しボタン（内蔵プルアップ、押下でLOW）：音量下げ・音量上げ・再生/一時停止・前の曲・次の曲
 // 音量は押し続けると連続して変わる。再生/一時停止は、短押し（離したとき）で再生/一時停止、長押しでスリープ。
+// 次の曲は、短押し（離したとき）で次の曲、長押しで OLED の表示（通常の画面と時刻）の切り替え。
 // GPIO割り込み（両エッジ）で専用タスクを起こして処理する。メインループがWeb/SFTPで
 // 止まっていても反応する。操作が無い間、タスクは割り込みを待って停止している。
 // Player.h の後に include する。
@@ -32,12 +33,13 @@ static Button buttons[] = {
   { SW_VOL_UP_PIN, true, true, false, false, 0, 0 },
   { SW_PLAY_PIN, false, false, false, false, 0, 0, true },  // 短押し:再生/一時停止、長押し:スリープ
   { SW_PREV_PIN, false, false, false, false, 0, 0 },
-  { SW_NEXT_PIN, false, false, false, false, 0, 0 },
+  { SW_NEXT_PIN, false, false, false, false, 0, 0, true },  // 短押し:次の曲、長押し:OLED の時刻の表示
 };
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 static TaskHandle_t buttonTaskHandle = nullptr;
 static volatile bool buttonSleepRequested = false;  // スリープの指示（実行はメインループ）
+static volatile bool buttonClockMode = false;       // OLED に時刻を出すか（表示は Oled.h のタスク）
 
 // 割り込みハンドラ：どのボタンが変化したかをビットでタスクに通知するだけ
 static void IRAM_ATTR buttonIsr(void* arg) {
@@ -68,9 +70,14 @@ static void onButton(uint8_t pin) {
   Serial.printf("SW: volume %u\n", (unsigned)playerVolume);
 }
 
-// 長押しされたときの処理（再生/一時停止：スリープ）。longFired 済みなので、離しても短押しにならない
+// 長押しされたときの処理（再生/一時停止：スリープ、次の曲：OLED の時刻の表示）。longFired 済みなので、離しても短押しにならない
 static void onLongPress(uint8_t pin) {
   activityNote();
+  if (pin == SW_NEXT_PIN) {
+    buttonClockMode = !buttonClockMode;
+    Serial.println(buttonClockMode ? "SW: clock on" : "SW: clock off");
+    return;
+  }
   buttonSleepRequested = true;
   Serial.println("SW: sleep");
 }

@@ -451,6 +451,7 @@ bool ntpStarted = false;
 
 // NTP同期完了時のコールバック（フラグのみ立てる）
 void onTimeSync(struct timeval* tv) {
+  oledTimeSynced = true;
   timeSyncEvent = true;
 }
 

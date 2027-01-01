@@ -334,8 +334,10 @@ text { font-size: 19px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, syst
 <text class="num" x="76.0" y="1154.4">5</text>
 <text class="name" x="112.0" y="1153.4">次の曲</text>
 <text class="gpio" x="582.0" y="1150.4">SW5 / GPIO7</text>
-<text class="key" x="62.0" y="1188.4">押す</text>
+<text class="key" x="62.0" y="1188.4">短押し</text>
 <text x="162.0" y="1188.4">次の曲へ</text>
+<text class="key" x="62.0" y="1216.4">長押し</text>
+<text x="162.0" y="1216.4">OLED の表示の切り替え（通常 / 時刻）</text>
 <rect class="card" x="620" y="1108.4" width="560" height="122" rx="8" stroke="#eef4ff"/>
 <circle cx="656.0" cy="1144.4" r="21" fill="#eef4ff" stroke="none" stroke-width="0"/>
 <text class="name" x="692.0" y="1153.4">LED（WiFi）</text>
