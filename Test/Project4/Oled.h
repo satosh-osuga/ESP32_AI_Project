@@ -3,19 +3,19 @@
 #ifndef OLED_H
 #define OLED_H
 
-// 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（1行目）、10本のスペクトラム、IPアドレス（最下行。一時停止中は PAUSE、
-// 音量を変えた直後は音量の棒グラフ）を表示する。文字は ASCII だけ。
+// 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（1行目）、10本のスペクトラム、サンプリング周波数（最下行。一時停止中は PAUSE、
+// 音量を変えた直後は音量の棒グラフ）を表示する。曲名は日本語フォント（TitleFont12.h）、最下行は ASCII だけ。
 // FFT はしない（WS2812 のタスクが求めたバーを spectrumWebRead() で読むだけ）。
 // SPI を使うのは oledTask だけ。OLED からの応答は待たないので、つながっていなくても動作は変わらない。
 
 #include <Arduino.h>
 #include <SPI.h>
-#include <WiFi.h>
+#include <algorithm>
 #include "config.h"
 #include "Player.h"
 #include "Spectrum.h"
 #include "Font5x7.h"
-#include "OledText.h"
+#include "TitleFont12.h"
 
 const uint32_t OLED_SPI_HZ = 4000000;          // SSD1332 のクロック周期は 250ns 以上
 const uint32_t OLED_FRAME_MS = 33;             // 約30fps
@@ -29,27 +29,28 @@ const int OLED_BAR_WIDTH = 7;
 const int OLED_BAR_PITCH = OLED_BAR_WIDTH + 2;
 const int OLED_BLOCK_HEIGHT = 3;
 const int OLED_BLOCK_PITCH = OLED_BLOCK_HEIGHT + 1;
-const int OLED_ROWS = 11;
+const int OLED_ROWS = 10;
 const int OLED_BARS_BOTTOM = 52;               // 一番下の段の下端
 const int OLED_DEAD_ROW = 33;                  // このパネルは33行目が光らない。ブロックのすき間に入れて隠す（良品のパネルでも、このままでよい）
 const int OLED_LEFT = (OLED_WIDTH - (OLED_BARS * OLED_BAR_PITCH - 2)) / 2;
 static_assert(OLED_BARS * 2 == SPECTRUM_WEB_BARS, "OLED bars do not match the spectrum");
 static_assert((OLED_BARS_BOTTOM - OLED_DEAD_ROW) % OLED_BLOCK_PITCH >= OLED_BLOCK_HEIGHT, "OLED dead row is not in a gap");
 
-// 文字の行（高さ8ドット、1文字6ドット）。色は灰色だけ
+// 文字の行。最下行は高さ8ドット、1文字6ドット。色は灰色だけ
 const int OLED_TEXT_HEIGHT = 8;
 const int OLED_CHAR_PITCH = 6;
+const size_t OLED_TITLE_MAX = 256;             // 曲名の最大の文字数（超えた分は表示しない）
 const int OLED_TITLE_Y = 0;
 const int OLED_BOTTOM_Y = OLED_HEIGHT - OLED_TEXT_HEIGHT;
+static_assert(OLED_TITLE_Y + TITLE_FONT_ROWS <= OLED_BARS_BOTTOM - (OLED_ROWS - 1) * OLED_BLOCK_PITCH - OLED_BLOCK_HEIGHT + 1, "OLED title overlaps the top block");
 const uint8_t OLED_TITLE_GREY = 0xE0;
-const uint8_t OLED_IP_GREY = 0x80;             // 動かない文字なので、焼き付きを減らすために暗くする
+const uint8_t OLED_RATE_GREY = 0x80;           // あまり変わらない文字なので、焼き付きを減らすために暗くする
 const uint8_t OLED_PAUSE_GREY = 0xE0;
 const uint8_t OLED_VOLUME_GREY = 0xE0;
 const uint8_t OLED_VOLUME_OFF_GREY = 0x48;     // 音量の、点いていないブロック
 const int OLED_TITLE_GAP = 24;                 // 流れる曲名の、終わりと次の頭の間隔
 const unsigned long OLED_TITLE_HOLD_MS = 2000; // 曲名の頭で止まる時間
 const unsigned long OLED_TITLE_READ_MS = 500;  // 曲が変わったかを調べる間隔
-const unsigned long OLED_IP_READ_MS = 1000;
 const int OLED_VOLUME_BLOCKS = 20;             // 1ブロックが 5%（スイッチの1回分）。幅3、すき間1
 const int OLED_VOLUME_PITCH = 4;
 const unsigned long OLED_VOLUME_SHOW_MS = 3000; // 最後に音量を変えてから、棒グラフを出しておく時間
@@ -59,10 +60,10 @@ const int OLED_BAR_FALL = 10;                  // 1コマで下がる量
 const int OLED_PEAK_FALL = 16;                 // ピークが1コマで下がる量
 const unsigned long OLED_PEAK_HOLD_MS = 200;   // ピークを残す時間
 
-// 段ごとの色（0xRRGGBB。下から順）。Web 画面（IndexHtml.h の SPEC_COL）の20段の配色を11段にしたもの。最上段とピークは白
+// 段ごとの色（0xRRGGBB。下から順）。Web 画面（IndexHtml.h の SPEC_COL）の20段の配色を10段にしたもの。最上段とピークは白
 const uint32_t OLED_WHITE = 0xFFFFFF;
 static const uint32_t OLED_ROW_COLORS[OLED_ROWS] = {
-  0x1432A0, 0x315AB2, 0x4E81C4, 0x6BA9D6, 0x88D0E8, 0xB0D6B4, 0xD7DB81, 0xFFE14D, 0xFFAA43, 0xFF723A, OLED_WHITE
+  0x1432A0, 0x345EB4, 0x548AC8, 0x75B6DC, 0x9AD3D1, 0xC6D998, 0xF2DF5E, 0xFFB645, 0xFF783B, OLED_WHITE
 };
 
 // 初期化コマンド（メーカーの PDF の OLED_Init から。0xA0 と 0x26 だけ違う。コントラストは明るさの設定に合わせて別に送る）
@@ -125,9 +126,9 @@ static void oledInitPanel() {
 }
 
 // ---------- 文字の行 ----------
-// 1行は 96列 x 8ドット。1列を1バイトで持ち（ビット0が上。フォントと同じ並び）、明るさは列ごとに決める
+// 1行は 96列 x 最大16ドット。1列を16ビットで持ち（ビット0が上。フォントと同じ並び）、明るさは列ごとに決める
 struct OledLine {
-  uint8_t cols[OLED_WIDTH];
+  uint16_t cols[OLED_WIDTH];
   uint8_t greys[OLED_WIDTH];
 };
 
@@ -146,15 +147,15 @@ static void oledTextCentered(const char* text, uint8_t grey, OledLine& line) {
   oledTextColumns(text, (OLED_WIDTH - ((int)strlen(text) * OLED_CHAR_PITCH - 1)) / 2, grey, line);
 }
 
-// line が表示中の内容（drawn）と違うときだけ、上端 y の行を送る
-static void oledUpdateLine(int y, const OledLine& line, OledLine& drawn) {
+// line が表示中の内容（drawn）と違うときだけ、上端 y、高さ height の行を送る
+static void oledUpdateLine(int y, int height, const OledLine& line, OledLine& drawn) {
   if (memcmp(&line, &drawn, sizeof(line)) == 0) return;
   drawn = line;
-  const uint8_t window[] = { 0x15, 0, OLED_WIDTH - 1, 0x75, (uint8_t)y, (uint8_t)(y + OLED_TEXT_HEIGHT - 1) };
+  const uint8_t window[] = { 0x15, 0, OLED_WIDTH - 1, 0x75, (uint8_t)y, (uint8_t)(y + height - 1) };
   oledCommand(window, sizeof(window));
   digitalWrite(OLED_DC_PIN, HIGH);  // ここからは画素
   digitalWrite(OLED_CS_PIN, LOW);
-  for (int row = 0; row < OLED_TEXT_HEIGHT; row++) {
+  for (int row = 0; row < height; row++) {
     uint8_t pixels[OLED_WIDTH * 2];
     for (int i = 0; i < OLED_WIDTH; i++) {
       const uint8_t level = line.cols[i] >> row & 1 ? oledGammaTable[line.greys[i]] : 0;  // 0〜63
@@ -168,9 +169,98 @@ static void oledUpdateLine(int y, const OledLine& line, OledLine& drawn) {
   digitalWrite(OLED_DC_PIN, LOW);
 }
 
-// 再生中の曲が変わっていれば、表示する曲名を title に入れて true を返す。
+// 16進の1文字の値（16進でなければ -1）
+static constexpr int oledHexValue(char c) {
+  return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+// UTF-8 の in を文字コードにして out（size 個まで）に入れ、個数を返す。percentEncoded なら %XX を戻す。
+// 壊れた並びと、16ビットに収まらない文字（絵文字など。フォントに無い）は捨てる
+static constexpr size_t oledDecodeUtf8(const char* in, bool percentEncoded, uint16_t* out, size_t size) {
+  size_t n = 0;
+  uint32_t code = 0;
+  int need = 0;  // 続きのバイト数
+  while (*in && n < size) {
+    uint8_t byte = (uint8_t)*in++;
+    if (percentEncoded && byte == '%' && oledHexValue(in[0]) >= 0 && oledHexValue(in[1]) >= 0) {
+      byte = (uint8_t)(oledHexValue(in[0]) * 16 + oledHexValue(in[1]));
+      in += 2;
+    }
+    if ((byte & 0xC0) == 0x80) {
+      if (need == 0) continue;
+      code = code << 6 | (byte & 0x3F);
+      if (--need > 0) continue;
+    } else if (byte >= 0xC0) {
+      need = byte >= 0xF0 ? 3 : byte >= 0xE0 ? 2 : 1;
+      code = byte & (0x3F >> need);
+      continue;
+    } else {
+      need = 0;
+      code = byte;
+    }
+    if (code <= 0xFFFF) out[n++] = (uint16_t)code;
+  }
+  return n;
+}
+
+// oledDecodeUtf8() の確認（コンパイル時だけ。本体では動かない）
+template <size_t SIZE = 64>
+static constexpr bool oledDecodesTo(const char* in, const char16_t* expected, bool percentEncoded = false) {
+  uint16_t out[SIZE] = {};
+  const size_t n = oledDecodeUtf8(in, percentEncoded, out, SIZE);
+  for (size_t i = 0; i < n; i++) if (out[i] != expected[i]) return false;  // 終わりの 0 とは一致しないので、expected の外は読まない
+  return expected[n] == 0;
+}
+static_assert(oledDecodesTo("竹内まりや", u"竹内まりや"));
+static_assert(oledDecodesTo("時(instrumental)", u"時(instrumental)"));
+static_assert(oledDecodesTo("", u""));
+static_assert(oledDecodesTo("Abc\xE9\xA7", u"Abc"));           // 途中で終わる
+static_assert(oledDecodesTo("\xE9" "Abc\x80" "d", u"Abcd"));    // 続きのバイトが無い、余分にある
+static_assert(oledDecodesTo("A\xF0\x9F\x8E\xB5" "B", u"AB"));   // 絵文字（4バイト）
+static_assert(oledDecodesTo("%E9%A7%85%20A%2", u"駅 A%2", true));
+static_assert(oledDecodesTo("100%20", u"100%20"));
+static_assert(oledDecodesTo<3>("竹内まりや", u"竹内ま"));       // out に入る分だけ
+
+// 表示する曲名。フォントの中の番号（TITLE_FONT_CODES の何番目か）の並びで持つ
+struct OledTitle {
+  uint16_t glyphs[OLED_TITLE_MAX];
+  size_t length;
+  int width;  // 全体の幅（ドット）
+};
+
+// UTF-8 の曲名を title に入れる。フォントに無い文字はとばす
+static void oledSetTitle(const char* text, bool percentEncoded, OledTitle& title) {
+  const size_t count = oledDecodeUtf8(text, percentEncoded, title.glyphs, OLED_TITLE_MAX);
+  const uint16_t* const end = TITLE_FONT_CODES + TITLE_FONT_COUNT;
+  title.length = 0;
+  title.width = 0;
+  for (size_t i = 0; i < count; i++) {
+    const uint16_t code = title.glyphs[i];
+    const uint16_t* found = std::lower_bound(TITLE_FONT_CODES, end, code);
+    if (found == end || *found != code) continue;
+    const uint16_t glyph = found - TITLE_FONT_CODES;
+    title.glyphs[title.length++] = glyph;
+    title.width += TITLE_FONT_WIDTHS[glyph];
+  }
+}
+
+// title を左端 x から line に描き足す（画面の外に出る分は描かない）
+static void oledTitleColumns(const OledTitle& title, int x, OledLine& line) {
+  for (size_t k = 0; k < title.length && x < OLED_WIDTH; k++) {
+    const uint16_t glyph = title.glyphs[k];
+    const int width = TITLE_FONT_WIDTHS[glyph];
+    for (int i = 0; i < width; i++) {
+      if (x + i < 0 || x + i >= OLED_WIDTH) continue;
+      line.cols[x + i] = TITLE_FONT_COLUMNS[glyph][i];
+      line.greys[x + i] = OLED_TITLE_GREY;
+    }
+    x += width;
+  }
+}
+
+// 再生中の曲が変わっていれば、表示する曲名を title に入れて true を返す（曲が無ければ空）。
 // ロックは待たず（ほかで使用中なら次の回に読む）、比べることと、変わったときのコピーの間だけ持つ
-static bool oledReadTitle(char* title, size_t size) {
+static bool oledReadTitle(OledTitle& title) {
   static String entry;
   static int index = -1, count = 0;
   if (!playerMutex || xSemaphoreTake(playerMutex, 0) != pdTRUE) return false;
@@ -190,49 +280,55 @@ static bool oledReadTitle(char* title, size_t size) {
   while (name.endsWith("/")) name.remove(name.length() - 1);
   name = name.substring(name.lastIndexOf('/') + 1);
   stripAudioExtension(name);
-  if (!titleToAscii(name.c_str(), url, title, size)) {  // 日本語だけの曲名は「番号 / 曲数」
-    if (entry.length()) snprintf(title, size, "%d / %d", index + 1, count);
-    else title[0] = '\0';
-  }
+  oledSetTitle(name.c_str(), url, title);
   return true;
 }
 
 // 曲名の行。入りきらないときは左へ流し、頭に戻るたびに少し止める
 static void oledDrawTitle() {
-  static char title[256];
+  static OledTitle title;
   static OledLine drawn;
   static unsigned long readMs, holdMs;
   static int offset;
   const unsigned long now = millis();
   if (now - readMs >= OLED_TITLE_READ_MS) {
     readMs = now;
-    if (oledReadTitle(title, sizeof(title))) {
+    if (oledReadTitle(title)) {
       offset = 0;
       holdMs = now;
     }
   }
   OledLine line = {};
-  const int width = (int)strlen(title) * OLED_CHAR_PITCH - 1;
-  if (width <= OLED_WIDTH) {
-    oledTextCentered(title, OLED_TITLE_GREY, line);
+  if (title.width <= OLED_WIDTH) {
+    oledTitleColumns(title, (OLED_WIDTH - title.width) / 2, line);
   } else {
-    const int cycle = width + OLED_TITLE_GAP;
+    const int cycle = title.width + OLED_TITLE_GAP;
     if (offset > 0 || now - holdMs >= OLED_TITLE_HOLD_MS) offset++;
     if (offset == cycle) {
       offset = 0;
       holdMs = now;
     }
-    oledTextColumns(title, -offset, OLED_TITLE_GREY, line);
-    oledTextColumns(title, cycle - offset, OLED_TITLE_GREY, line);
+    oledTitleColumns(title, -offset, line);
+    oledTitleColumns(title, cycle - offset, line);
   }
-  oledUpdateLine(OLED_TITLE_Y, line, drawn);
+  oledUpdateLine(OLED_TITLE_Y, TITLE_FONT_ROWS, line, drawn);
 }
 
-// 最下行：音量を変えた直後は棒グラフ、一時停止中は PAUSE、ほかは IPアドレス
+// 44100 を 44.1kHz のような文字列にする。0（再生していない）なら空
+static void oledRateText(uint32_t rate, char* out, size_t size) {
+  out[0] = '\0';
+  if (rate == 0) return;
+  snprintf(out, size, "%u.%03u", (unsigned)(rate / 1000), (unsigned)(rate % 1000));
+  size_t n = strlen(out);
+  while (out[n - 1] == '0') n--;  // 小数点で必ず止まる
+  if (out[n - 1] == '.') n--;
+  strlcpy(out + n, "kHz", size - n);
+}
+
+// 最下行：音量を変えた直後は棒グラフ、一時停止中は PAUSE、ほかはサンプリング周波数
 static void oledDrawBottom() {
   static OledLine drawn;
-  static char ipText[16] = "";
-  static unsigned long ipMs, volumeMs;
+  static unsigned long volumeMs;
   static uint8_t volume = playerVolume;  // 最初の値は、起動時に戻した音量（oledBegin() より前に戻してある）
   static bool volumeShown = false;
   const unsigned long now = millis();
@@ -243,15 +339,6 @@ static void oledDrawBottom() {
     volumeShown = true;
   } else if (now - volumeMs >= OLED_VOLUME_SHOW_MS) {
     volumeShown = false;
-  }
-  if (now - ipMs >= OLED_IP_READ_MS) {
-    ipMs = now;
-    if (WiFi.status() == WL_CONNECTED) {
-      const IPAddress ip = WiFi.localIP();
-      snprintf(ipText, sizeof(ipText), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-    } else {
-      strlcpy(ipText, "No WiFi", sizeof(ipText));
-    }
   }
 
   OledLine line = {};
@@ -266,9 +353,11 @@ static void oledDrawBottom() {
   } else if (playerState == PLAYER_PAUSED) {  // Web 画面（/api/status）の paused と同じ
     oledTextCentered("PAUSE", OLED_PAUSE_GREY, line);
   } else {
-    oledTextCentered(ipText, OLED_IP_GREY, line);
+    char rate[16];
+    oledRateText(playerRate, rate, sizeof(rate));
+    oledTextCentered(rate, OLED_RATE_GREY, line);
   }
-  oledUpdateLine(OLED_BOTTOM_Y, line, drawn);
+  oledUpdateLine(OLED_BOTTOM_Y, OLED_TEXT_HEIGHT, line, drawn);
 }
 
 // ---------- スペクトラム ----------
