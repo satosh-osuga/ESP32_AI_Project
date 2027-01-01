@@ -65,21 +65,22 @@ const int OLED_VOLUME_PITCH = 3;
 const int OLED_VOLUME_HEIGHT = 9;
 const unsigned long OLED_VOLUME_SHOW_MS = 3000; // 最後に音量を変えてから、棒グラフを出しておく時間
 
-// 時刻（7セグメント風の HH:MM）。色と形は Project9 と同じ
+// 時刻（7セグメント風の HH:MM）。色は Project9 と同じ
 const uint32_t OLED_CLOCK_ON = 0x87CEEB;
 const uint32_t OLED_CLOCK_OFF = 0x303030;      // 消灯したセグメント
 const int OLED_CLOCK_DIGIT_WIDTH = 19;
 const int OLED_CLOCK_GAP = 3;                  // 桁とコロンの間隔
 const int OLED_CLOCK_COLON = 4;                // コロンの点の一辺
-constexpr int OLED_CLOCK_COLON_Y[2] = { 19, 38 };  // コロンの点の上端
+constexpr int OLED_CLOCK_COLON_Y[2] = { 22, 35 };  // コロンの点の上端
 const int OLED_CLOCK_SHIFTS = 5;               // 焼き付きを減らすため、左端を時の値で 0〜4 ドットずらす
-// セグメント a b c d e f g の中心線の両端（x0, y0, x1, y1。桁の左端と画面の上端から）。太さは5で、両端は斜め
+const int OLED_CLOCK_HALF = 1;                 // セグメントの中心線から端まで。太さは OLED_CLOCK_HALF * 2 + 1 = 3
+// セグメント a b c d e f g の中心線の両端（x0, y0, x1, y1。桁の左端と画面の上端から）。両端は斜め
 static constexpr uint8_t OLED_CLOCK_LINES[7][4] = {
-  { 4, 5, 14, 5 }, { 16, 7, 16, 26 }, { 16, 34, 16, 53 }, { 4, 55, 14, 55 }, { 2, 34, 2, 53 }, { 2, 7, 2, 26 }, { 4, 30, 14, 30 }
+  { 2, 18, 16, 18 }, { 17, 19, 17, 27 }, { 17, 34, 17, 42 }, { 2, 43, 16, 43 }, { 1, 34, 1, 42 }, { 1, 19, 1, 27 }, { 2, 30, 16, 30 }
 };
 static constexpr bool oledClockAvoidsRow(int row) {
   for (const auto& line : OLED_CLOCK_LINES) {
-    const int half = line[1] == line[3] ? 2 : 0;  // 横のセグメントは上下に2行ずつ太い
+    const int half = line[1] == line[3] ? OLED_CLOCK_HALF : 0;  // 横のセグメントは上下にも太い
     if (row >= line[1] - half && row <= line[3] + half) return false;
   }
   for (int y : OLED_CLOCK_COLON_Y) if (row >= y && row < y + OLED_CLOCK_COLON) return false;
@@ -464,7 +465,7 @@ static void oledDrawClock(bool redraw) {
       if (color == drawn[i][k]) continue;
       drawn[i][k] = color;
       const uint8_t* const line = OLED_CLOCK_LINES[k];
-      for (int d = -2; d <= 2; d++) {  // 中心線から離れるほど短くして、両端を斜めにする
+      for (int d = -OLED_CLOCK_HALF; d <= OLED_CLOCK_HALF; d++) {  // 中心線から離れるほど短くして、両端を斜めにする
         const int cut = abs(d);
         if (line[0] == line[2]) oledFillRect(x + line[0] + d, line[1] + cut, x + line[0] + d, line[3] - cut, color);
         else oledFillRect(x + line[0] + cut, line[1] + d, x + line[2] - cut, line[1] + d, color);
