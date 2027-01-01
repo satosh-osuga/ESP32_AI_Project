@@ -246,6 +246,29 @@ text { font-size: 19px; fill: #e6e9ee; font-family: "Yu Gothic UI", Meiryo, syst
 <circle cx="541.7" cy="698.7" r="3.4" fill="#3a3f47" stroke="none" stroke-width="0"/>
 <circle cx="519.2" cy="676.2" r="22.8" fill="#ffb454" stroke="#000" stroke-width="2"/>
 <text class="num" x="519.2" y="686.2">5</text>
+<!-- 5方向スイッチ（1〜5 のスイッチと同じ機能） -->
+<circle cx="141.6" cy="475.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<circle cx="141.6" cy="593.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<circle cx="188.8" cy="475.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<circle cx="188.8" cy="593.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<circle cx="212.4" cy="475.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<circle cx="212.4" cy="593.6" r="7" fill="#a9b0ba" stroke="none" stroke-width="0"/>
+<rect x="115.2" y="484.6" width="100.0" height="100.0" rx="4" fill="#c9ced6" stroke="#fff" stroke-width="1.5"/>
+<circle cx="124.2" cy="493.6" r="4.5" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="124.2" cy="575.6" r="4.5" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="206.2" cy="493.6" r="4.5" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="206.2" cy="575.6" r="4.5" fill="#3a3f47" stroke="none" stroke-width="0"/>
+<circle cx="133.2" cy="534.6" r="15" fill="#ffb454" stroke="#000" stroke-width="2"/>
+<text class="num" style="font-size:20px" x="133.2" y="541.6">1</text>
+<circle cx="165.2" cy="566.6" r="15" fill="#5cc8ff" stroke="#000" stroke-width="2"/>
+<text class="num" style="font-size:20px" x="165.2" y="573.6">2</text>
+<circle cx="165.2" cy="534.6" r="15" fill="#5ee08a" stroke="#000" stroke-width="2"/>
+<text class="num" style="font-size:20px" x="165.2" y="541.6">3</text>
+<circle cx="165.2" cy="502.6" r="15" fill="#5cc8ff" stroke="#000" stroke-width="2"/>
+<text class="num" style="font-size:20px" x="165.2" y="509.6">4</text>
+<circle cx="197.2" cy="534.6" r="15" fill="#ffb454" stroke="#000" stroke-width="2"/>
+<text class="num" style="font-size:20px" x="197.2" y="541.6">5</text>
+<text class="lab" x="165.2" y="458.0">5方向スイッチ</text>
 <rect x="647.8" y="637.3" width="293.8" height="158.1" rx="6" fill="#3a1530" stroke="#7d4a6d" stroke-width="1.5"/>
 <circle cx="660.8" cy="664.4" r="5.5" fill="#8d9198" stroke="none" stroke-width="2"/>
 <text class="pin" style="text-anchor:start" x="671.8" y="668.4">SCK</text>
