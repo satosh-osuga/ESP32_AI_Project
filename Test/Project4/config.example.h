@@ -83,6 +83,8 @@ const int OLED_MOSI_PIN = 11;
 const int OLED_CLK_PIN = 12;
 const uint8_t OLED_BRIGHTNESS_PERCENT = 50;       // 明るさ（0-100。0 で表示OFF）。LedConfig.txt が無いときの初期値
 const float OLED_GAMMA = 2.2f;                     // 色の濃さ（ガンマ補正。1.0-4.0）。LedConfig.txt が無いときの初期値
+const float LEVEL_FLOOR_DB = -40.0f;               // 時刻の画面の左右のレベルバー: この大きさ(dBFS)以下を 0 にする。LedConfig.txt が無いときの初期値
+const float LEVEL_TOP_DB = -5.0f;                  // 同上: この大きさ(dBFS)以上で全点灯
 
 // ========== 状態表示LED（白色、LOWで点灯） ==========
 // 配線: 3.3V → 抵抗 → LED → GPIO

@@ -299,7 +299,7 @@ static void audioOutTask(void*) {
     feeding = true;
     memcpy(out, pcmRing + pos * 2, n * 2 * sizeof(int32_t));
 
-    // LEDのスペクトラム用（音量とフェードの適用前に渡す）。48kHzを超える場合は1つおきに間引いて、帯域の分け方をそろえる
+    // LEDとOLEDのスペクトラム・レベルバー用（音量とフェードの適用前に渡す）。48kHzを超える場合は1つおきに間引いて、帯域の分け方をそろえる
     const int skip = rate > 48000 ? 2 : 1;
     spectrumFeed(out, n, skip, rate / skip);
 

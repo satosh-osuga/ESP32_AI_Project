@@ -3,9 +3,9 @@
 #ifndef SPECTRUM_H
 #define SPECTRUM_H
 
-// 再生中の音声を3つの帯域（低・中・高）に分けた強さを求める（LEDの色用）。
-// 音声の出力タスクは spectrumFeed() で波形をコピーするだけで、FFTは LED のタスクが spectrumBands() で行う。
-// FFT は Project9 の Spectrum.h と同じ（1024点、ハン窓）。左右は平均してモノラルにする。
+// 再生中の音声を3つの帯域（低・中・高）に分けた強さ（LEDの色用）と、左右の大きさ（OLEDのレベルバー用）を求める。
+// 音声の出力タスクは spectrumFeed() で波形のコピーと2乗の加算をするだけで、FFTは LED のタスクが spectrumBands() で行う。
+// FFT は Project9 の Spectrum.h と同じ（1024点、ハン窓）。FFT の波形は、左右を平均してモノラルにする。
 
 #include <Arduino.h>
 #include <math.h>
@@ -37,17 +37,26 @@ static int16_t spectrumRing[SPECTRUM_FFT_SIZE];  // 直近の波形（リング�
 static uint32_t spectrumPos = 0;                 // 次に書く位置。spectrumMuxで保護
 static uint32_t spectrumRate = 0;                // spectrumMuxで保護
 static uint32_t spectrumSerial = 0;              // spectrumMuxで保護。波形が更新されるたびに増える
+static uint64_t spectrumSquares[2] = {};         // 前回 spectrumLevelsRead() で読んだ後の、左右の2乗の合計。spectrumMuxで保護
+static uint32_t spectrumSquareCount = 0;         // 同じ期間のサンプル数（左右1組で1）。spectrumMuxで保護
 
 // 出力タスクから呼ぶ：音量を適用する前の波形（32bit・ステレオ）を渡す。
 // skip が 2 のときは1つおきに間引く（48kHzを超える場合。帯域の分け方をそろえるため）。rate は間引いた後の値
 static void spectrumFeed(const int32_t* frames, int count, int skip, uint32_t rate) {
   portENTER_CRITICAL(&spectrumMux);
   uint32_t pos = spectrumPos;
+  uint64_t squaresL = 0, squaresR = 0;
   for (int i = 0; i < count; i += skip) {
-    spectrumRing[pos] = (int16_t)(((frames[2 * i] >> 16) + (frames[2 * i + 1] >> 16)) / 2);
+    const int32_t l = frames[2 * i] >> 16, r = frames[2 * i + 1] >> 16;
+    spectrumRing[pos] = (int16_t)((l + r) / 2);
+    squaresL += (uint32_t)(l * l);
+    squaresR += (uint32_t)(r * r);
     pos = (pos + 1) & (SPECTRUM_FFT_SIZE - 1);
+    spectrumSquareCount++;
   }
   spectrumPos = pos;
+  spectrumSquares[0] += squaresL;
+  spectrumSquares[1] += squaresR;
   spectrumRate = rate;
   spectrumSerial++;
   portEXIT_CRITICAL(&spectrumMux);
@@ -189,6 +198,23 @@ static void spectrumWebRead(uint8_t* out) {
   portENTER_CRITICAL(&spectrumMux);
   memcpy(out, spectrumWebBars, SPECTRUM_WEB_BARS);
   portEXIT_CRITICAL(&spectrumMux);
+}
+
+// 前回の呼び出しから後の、左右の大きさ（実効値の dBFS。floorDb〜topDb を 0〜255 にする）を out（左、右の順）に入れる。
+// 新しい波形が無ければ 0。出力の1回分（240フレーム）は 44.1kHz で 5.4ms、8kHz でも 30ms なので、再生中に 33ms ごとに読めば、ふつうは毎回ある
+static void spectrumLevelsRead(uint8_t* out, float floorDb, float topDb) {
+  uint64_t squares[2];
+  portENTER_CRITICAL(&spectrumMux);
+  memcpy(squares, spectrumSquares, sizeof(squares));
+  const uint32_t count = spectrumSquareCount;
+  memset(spectrumSquares, 0, sizeof(spectrumSquares));
+  spectrumSquareCount = 0;
+  portEXIT_CRITICAL(&spectrumMux);
+  for (int ch = 0; ch < 2; ch++) {
+    const float power = count ? (float)squares[ch] / count / (32768.0f * 32768.0f) : 0.0f;
+    const float db = 10.0f * log10f(power + 1e-12f);
+    out[ch] = (uint8_t)(constrain((db - floorDb) / (topDb - floorDb), 0.0f, 1.0f) * 255.0f);
+  }
 }
 
 #endif  // SPECTRUM_H

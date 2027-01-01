@@ -162,6 +162,11 @@ static const char* LED_CFG_OLED_COMMENTS =
 static const char* LED_CFG_OLED_GAMMA_COMMENTS =
   "# OledGamma: OLED の色の濃さ（ガンマ補正）。1.0〜4.0（小数可）。大きいほど色が濃く（暗い色がより暗く）なる\r\n";
 
+// OLED の時刻の画面のレベルバー（LevelFloorDb・LevelTopDb）の説明
+static const char* LED_CFG_LEVEL_COMMENTS =
+  "# LevelFloorDb: OLED の時刻の画面の、左右のレベルバーの下限（dB）。-120〜-20（小数可）。この大きさ以下は0。下げると小さい音でも点く。LevelTopDb より小さくすること\r\n"
+  "# LevelTopDb: 同じバーの上限（dB）。-60〜0（小数可）。この大きさ以上は全点灯。上げると、バーが短くなる（張り付きにくい）\r\n";
+
 // 現在の値を LedConfig.txt に書く（コメント付き）
 static void ledSaveConfig() {
   File f = FFat.open(LED_CONFIG_FILE, "w");
@@ -193,6 +198,9 @@ static void ledSaveConfig() {
   f.print("OledBrightness=" + String((int)OLED_BRIGHTNESS_PERCENT) + "\r\n");
   f.print(LED_CFG_OLED_GAMMA_COMMENTS);
   f.print("OledGamma=" + String(OLED_GAMMA, 1) + "\r\n");
+  f.print(LED_CFG_LEVEL_COMMENTS);
+  f.print("LevelFloorDb=" + String(LEVEL_FLOOR_DB, 1) + "\r\n");
+  f.print("LevelTopDb=" + String(LEVEL_TOP_DB, 1) + "\r\n");
   f.close();
 }
 
@@ -205,7 +213,7 @@ static bool ledIsDigits(const String& s) {
   return true;
 }
 
-// 数字と小数点1個だけ（例 4 / 4.5 / .5）の文字列なら true。先頭の - は可（SpecFloorDb 用）
+// 数字と小数点1個だけ（例 4 / 4.5 / .5）の文字列なら true。先頭の - は可（dB の項目用）
 static bool ledIsDecimal(const String& s) {
   if (s.length() == 0 || s.length() > 8) return false;
   int dots = 0, digits = 0;
@@ -227,7 +235,7 @@ static void ledLoadConfig() {
   }
   File f = FFat.open(LED_CONFIG_FILE, "r");
   if (!f) return;
-  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false, hasOled = false, hasOledGamma = false;  // 新しい項目の行があるか（古いファイルに追記するため）
+  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false, hasOled = false, hasOledGamma = false, hasLevelFloor = false, hasLevelTop = false;  // 新しい項目の行があるか（古いファイルに追記するため）
   while (f.available()) {
     String line = f.readStringUntil('\n');
     int hash = line.indexOf('#');
@@ -249,12 +257,22 @@ static void ledLoadConfig() {
     else if (key == "SPECTILTDB") hasTilt = true;
     else if (key == "OLEDBRIGHTNESS") hasOled = true;
     else if (key == "OLEDGAMMA") hasOledGamma = true;
+    else if (key == "LEVELFLOORDB") hasLevelFloor = true;
+    else if (key == "LEVELTOPDB") hasLevelTop = true;
     if (key == "SPECFLOORDB" || key == "SPECTOPDB" || key == "SPECTILTDB") {
       if (ledIsDecimal(val)) {
         const float v = val.toFloat();
         if (key == "SPECFLOORDB" && v >= -120.0f && v <= -20.0f) specFloorDb = v;
         else if (key == "SPECTOPDB" && v >= -60.0f && v <= 0.0f) specTopDb = v;
         else if (key == "SPECTILTDB" && v >= 0.0f && v <= 6.0f) specTiltDb = v;
+      }
+      continue;
+    }
+    if (key == "LEVELFLOORDB" || key == "LEVELTOPDB") {
+      if (ledIsDecimal(val)) {
+        const float v = val.toFloat();
+        if (key == "LEVELFLOORDB" && v >= -120.0f && v <= -20.0f) oledLevelFloorDb = v;
+        else if (key == "LEVELTOPDB" && v >= -60.0f && v <= 0.0f) oledLevelTopDb = v;
       }
       continue;
     }
@@ -287,10 +305,14 @@ static void ledLoadConfig() {
     specFloorDb = SPECTRUM_WEB_FLOOR_DB;
     specTopDb = SPECTRUM_WEB_TOP_DB;
   }
-  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f, OledBrightness=%u, OledGamma=%.1f)\n",
+  if (oledLevelFloorDb >= oledLevelTopDb) {  // 同上
+    oledLevelFloorDb = LEVEL_FLOOR_DB;
+    oledLevelTopDb = LEVEL_TOP_DB;
+  }
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f, OledBrightness=%u, OledGamma=%.1f, LevelFloorDb=%.1f, LevelTopDb=%.1f)\n",
                 LED_CONFIG_FILE, (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs, ledAvgMs,
                 (double)ledGain, (unsigned)ledBaseVPercent, (double)specFloorDb, (double)specTopDb, (double)specTiltDb,
-                (unsigned)oledBrightnessPercent, (double)oledGamma);
+                (unsigned)oledBrightnessPercent, (double)oledGamma, (double)oledLevelFloorDb, (double)oledLevelTopDb);
   if (!hasAvg || !hasGain || !hasBase) {
     // 古いファイル：既存の行は触らず、足りない項目だけ末尾に追記する
     File a = FFat.open(LED_CONFIG_FILE, "a");
@@ -334,6 +356,17 @@ static void ledLoadConfig() {
       a.print("OledGamma=" + String(OLED_GAMMA, 1) + "\r\n");
       a.close();
       Serial.println("Appended OledGamma to LedConfig.txt");
+    }
+  }
+  if (!hasLevelFloor || !hasLevelTop) {
+    File a = FFat.open(LED_CONFIG_FILE, "a");
+    if (a) {
+      a.print("\r\n");
+      a.print(LED_CFG_LEVEL_COMMENTS);
+      if (!hasLevelFloor) a.print("LevelFloorDb=" + String(LEVEL_FLOOR_DB, 1) + "\r\n");
+      if (!hasLevelTop) a.print("LevelTopDb=" + String(LEVEL_TOP_DB, 1) + "\r\n");
+      a.close();
+      Serial.println("Appended Level items to LedConfig.txt");
     }
   }
 }

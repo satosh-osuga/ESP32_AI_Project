@@ -5,8 +5,9 @@
 
 // 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（上の行）と10本のスペクトラムを表示する。音量を変えた直後は音量の棒グラフ、
 // 一時停止中は PAUSE を、スペクトラムに重ねた枠の中に出す。曲名は日本語フォント（TitleFont12.h）、PAUSE は Font5x7.h。
-// 次の曲のスイッチの長押し（Buttons.h）で、画面全体の時刻（7セグメント風の HH:MM）に切り替わる。時刻に重ねるのは音量の枠だけ。
-// FFT はしない（WS2812 のタスクが求めたバーを spectrumWebRead() で読むだけ）。
+// 次の曲のスイッチの長押し（Buttons.h）で、時刻の画面（上段に7セグメント風の HH:MM、下段に左右の音の大きさの横のバー）に切り替わる。
+// 時刻の画面で出す枠は音量だけで、出ている間は下段のバーを消す。
+// FFT はしない（WS2812 のタスクが求めたバーを spectrumWebRead() で、左右の大きさを spectrumLevelsRead() で読むだけ）。
 // SPI を使うのは oledTask だけ。OLED からの応答は待たないので、つながっていなくても動作は変わらない。
 
 #include <Arduino.h>
@@ -71,12 +72,12 @@ const uint32_t OLED_CLOCK_OFF = 0x303030;      // 消灯したセグメント
 const int OLED_CLOCK_DIGIT_WIDTH = 19;
 const int OLED_CLOCK_GAP = 3;                  // 桁とコロンの間隔
 const int OLED_CLOCK_COLON = 4;                // コロンの点の一辺
-constexpr int OLED_CLOCK_COLON_Y[2] = { 22, 35 };  // コロンの点の上端
+constexpr int OLED_CLOCK_COLON_Y[2] = { 7, 20 };  // コロンの点の上端
 const int OLED_CLOCK_SHIFTS = 5;               // 焼き付きを減らすため、左端を時の値で 0〜4 ドットずらす
 const int OLED_CLOCK_HALF = 1;                 // セグメントの中心線から端まで。太さは OLED_CLOCK_HALF * 2 + 1 = 3
 // セグメント a b c d e f g の中心線の両端（x0, y0, x1, y1。桁の左端と画面の上端から）。両端は斜め
 static constexpr uint8_t OLED_CLOCK_LINES[7][4] = {
-  { 2, 18, 16, 18 }, { 17, 19, 17, 27 }, { 17, 34, 17, 42 }, { 2, 43, 16, 43 }, { 1, 34, 1, 42 }, { 1, 19, 1, 27 }, { 2, 30, 16, 30 }
+  { 2, 3, 16, 3 }, { 17, 4, 17, 12 }, { 17, 19, 17, 27 }, { 2, 28, 16, 28 }, { 1, 19, 1, 27 }, { 1, 4, 1, 12 }, { 2, 15, 16, 15 }
 };
 static constexpr bool oledClockAvoidsRow(int row) {
   for (const auto& line : OLED_CLOCK_LINES) {
@@ -89,12 +90,23 @@ static constexpr bool oledClockAvoidsRow(int row) {
 static_assert(oledClockAvoidsRow(OLED_DEAD_ROW), "OLED dead row is in the clock");
 static_assert(4 * (OLED_CLOCK_DIGIT_WIDTH + OLED_CLOCK_GAP) + OLED_CLOCK_COLON + OLED_CLOCK_SHIFTS - 1 <= OLED_WIDTH, "OLED clock is too wide");
 
+// 時刻の画面の下段（光らない行より下）の、左右のレベルバー。色と段数（OLED_ROWS）はスペクトラムと同じ
+constexpr int OLED_METER_Y[2] = { 37, 51 };    // 左（L）、右（R）のバーの上端
+const int OLED_METER_HEIGHT = 9;
+const int OLED_METER_X = 14;
+const int OLED_METER_BLOCK_WIDTH = 6;
+const int OLED_METER_PITCH = 8;
+const int OLED_METER_LETTER_X = 4;             // L / R の文字（Font5x7）の左端。上端はバーの上端 + 1
+const uint8_t OLED_METER_LETTER_GREY = 0xE0;
+static_assert(OLED_METER_Y[0] > OLED_DEAD_ROW && OLED_METER_Y[1] >= OLED_METER_Y[0] + OLED_METER_HEIGHT && OLED_METER_Y[1] + OLED_METER_HEIGHT <= OLED_HEIGHT, "OLED meters do not fit below the dead row");
+static_assert(OLED_METER_X + (OLED_ROWS - 1) * OLED_METER_PITCH + OLED_METER_BLOCK_WIDTH <= OLED_WIDTH, "OLED meters are too wide");
+
 // バーの動き。高さは 0〜255（全高）。Project9 の速さ（全高162画素、40ms ごとに 8 / 12画素）を、全高と更新間隔の割合でそろえた値
 const int OLED_BAR_FALL = 10;                  // 1コマで下がる量
 const int OLED_PEAK_FALL = 16;                 // ピークが1コマで下がる量
 const unsigned long OLED_PEAK_HOLD_MS = 200;   // ピークを残す時間
 
-// 段ごとの色（0xRRGGBB。下から順）。Web 画面（IndexHtml.h の SPEC_COL）の20段の配色を10段にしたもの。最上段とピークは白
+// 段ごとの色（0xRRGGBB。下から順。レベルバーは左から順）。Web 画面（IndexHtml.h の SPEC_COL）の20段の配色を10段にしたもの。最上段とピークは白
 const uint32_t OLED_WHITE = 0xFFFFFF;
 static const uint32_t OLED_ROW_COLORS[OLED_ROWS] = {
   0x1432A0, 0x345EB4, 0x548AC8, 0x75B6DC, 0x9AD3D1, 0xC6D998, 0xF2DF5E, 0xFFB645, 0xFF783B, OLED_WHITE
@@ -124,6 +136,8 @@ static const uint8_t OLED_INIT[] = {
 static SPIClass oledSpi(FSPI);
 static uint8_t oledBrightnessPercent = OLED_BRIGHTNESS_PERCENT;  // 起動時に LedConfig.txt の値にする
 static float oledGamma = OLED_GAMMA;                             // 同上
+static float oledLevelFloorDb = LEVEL_FLOOR_DB;                  // 同上
+static float oledLevelTopDb = LEVEL_TOP_DB;                      // 同上
 static uint8_t oledGammaTable[256];                              // 0〜255 の色の値 → OLED に送る 0〜63。oledTask が最初に作る
 static volatile bool oledTimeSynced = false;  // NTP で時刻が合ったか（Project4.ino の onTimeSync() が true にする）
 static volatile bool oledStopRequested = false;
@@ -389,11 +403,32 @@ static bool oledDrawBox(bool cleared, bool clockShown) {
 }
 
 // ---------- スペクトラム ----------
+struct OledBar {
+  uint8_t level;  // 表示中の高さ（0〜255）
+  uint8_t peak;
+  unsigned long peakMs;
+};
+
+// 1コマ分：バーとピークを target に向けて動かす。上がるときはすぐ、下がるときは少しずつ
+static void oledMoveBar(OledBar& bar, int target, unsigned long now) {
+  bar.level = max(target, bar.level - OLED_BAR_FALL);
+  if (bar.level >= bar.peak) {
+    bar.peak = bar.level;
+    bar.peakMs = now;
+  } else if (now - bar.peakMs > OLED_PEAK_HOLD_MS) {
+    bar.peak = max((int)bar.level, bar.peak - OLED_PEAK_FALL);
+  }
+}
+
+// k 番目のブロックの色。off は点いていないブロックの色
+static uint32_t oledBlockColor(const OledBar& bar, int k, uint32_t off) {
+  const int peak = bar.peak > 0 ? min(bar.peak * OLED_ROWS / 255, OLED_ROWS - 1) : -1;
+  return k == peak ? OLED_WHITE : k < bar.level * OLED_ROWS / 255 ? OLED_ROW_COLORS[k] : off;
+}
+
 // 1コマ分：バーとピークを動かし、描いてある色と違うブロックだけを送る。boxShown の間、枠に隠れるブロックは送らない
 static void oledDrawBars(bool cleared, bool boxShown) {
-  static uint8_t bars[OLED_BARS];   // 表示中の高さ（0〜255）
-  static uint8_t peaks[OLED_BARS];
-  static unsigned long peakMs[OLED_BARS];
+  static OledBar bars[OLED_BARS];
   static uint32_t drawn[OLED_BARS][OLED_ROWS];  // 描いてある色（消灯は 0）
   if (cleared) memset(drawn, 0, sizeof(drawn));
 
@@ -402,19 +437,10 @@ static void oledDrawBars(bool cleared, bool boxShown) {
 
   const unsigned long now = millis();
   for (int i = 0; i < OLED_BARS; i++) {
-    bars[i] = max((int)max(targets[i * 2], targets[i * 2 + 1]), bars[i] - OLED_BAR_FALL);  // 上がるときはすぐ、下がるときは少しずつ
-    if (bars[i] >= peaks[i]) {
-      peaks[i] = bars[i];
-      peakMs[i] = now;
-    } else if (now - peakMs[i] > OLED_PEAK_HOLD_MS) {
-      peaks[i] = max((int)bars[i], peaks[i] - OLED_PEAK_FALL);
-    }
-
-    const int blocks = bars[i] * OLED_ROWS / 255;
-    const int peak = peaks[i] > 0 ? min(peaks[i] * OLED_ROWS / 255, OLED_ROWS - 1) : -1;
+    oledMoveBar(bars[i], max(targets[i * 2], targets[i * 2 + 1]), now);
     const int x = OLED_LEFT + i * OLED_BAR_PITCH;
     for (int k = 0; k < OLED_ROWS; k++) {
-      const uint32_t color = k == peak ? OLED_WHITE : k < blocks ? OLED_ROW_COLORS[k] : 0;
+      const uint32_t color = oledBlockColor(bars[i], k, 0);
       const int bottom = OLED_BARS_BOTTOM - k * OLED_BLOCK_PITCH;
       if (boxShown && x > OLED_BOX_X0 && x < OLED_BOX_X1 && bottom > OLED_BOX_Y0 && bottom < OLED_BOX_Y1) {
         drawn[i][k] = 0;  // 枠が上から描いた。枠を消した後は黒
@@ -428,7 +454,7 @@ static void oledDrawBars(bool cleared, bool boxShown) {
 }
 
 // ---------- 時刻 ----------
-// 変わったセグメントだけを送る。redraw なら全部を描き直す（画面を消した後と、枠に隠れた後）
+// 変わったセグメントだけを送る。redraw なら全部を描き直す（画面を消した後）
 static void oledDrawClock(bool redraw) {
   static uint32_t drawn[4][7];  // 描いてある色
   static int left = 0;
@@ -448,7 +474,8 @@ static void oledDrawClock(bool redraw) {
   }
   if (shift != left) {
     left = shift;
-    oledClear();
+    oledFillRect(0, 0, OLED_WIDTH - 1, OLED_DEAD_ROW, 0);  // 下段のバーと枠は消さない
+    delay(10);  // 塗りつぶしが終わるのを待つ
     redraw = true;
   }
 
@@ -474,10 +501,52 @@ static void oledDrawClock(bool redraw) {
   }
 }
 
+// 左右のレベルバー。変わったブロックだけを送る。boxShown の間は下段を枠だけにし、枠が消えたら全部を描き直す
+static void oledDrawMeters(bool cleared, bool boxShown, const uint8_t* levels) {
+  static OledBar bars[2];
+  static uint32_t drawn[2][OLED_ROWS];  // 描いてある色
+  static uint8_t lettersDrawn[2][5 * 7];
+  static bool hidden = false;
+  if (boxShown && !hidden) {
+    // 枠は描いた後なので、その外側（左・右・下）だけを消す。大きい塗りつぶしは、終わるのを待つ
+    oledFillRect(0, OLED_DEAD_ROW + 1, OLED_BOX_X0 - 1, OLED_HEIGHT - 1, 0);
+    delay(2);
+    oledFillRect(OLED_BOX_X1 + 1, OLED_DEAD_ROW + 1, OLED_WIDTH - 1, OLED_HEIGHT - 1, 0);
+    delay(2);
+    oledFillRect(OLED_BOX_X0, OLED_BOX_Y1 + 1, OLED_BOX_X1, OLED_HEIGHT - 1, 0);
+    delay(2);
+  }
+  hidden = boxShown;
+  if (cleared || boxShown) {
+    memset(drawn, 0, sizeof(drawn));
+    memset(lettersDrawn, 0, sizeof(lettersDrawn));
+  }
+
+  const unsigned long now = millis();
+  for (int ch = 0; ch < 2; ch++) {
+    oledMoveBar(bars[ch], levels[ch], now);
+    if (boxShown) continue;
+    const int y = OLED_METER_Y[ch];
+    uint8_t greys[5 * 7];
+    for (int i = 0; i < 5 * 7; i++) greys[i] = FONT_5X7["LR"[ch] - 0x20][i % 5] >> i / 5 & 1 ? OLED_METER_LETTER_GREY : 0;
+    oledUpdateRect(OLED_METER_LETTER_X, y + 1, 5, 7, greys, lettersDrawn[ch]);
+    for (int k = 0; k < OLED_ROWS; k++) {
+      const uint32_t color = oledBlockColor(bars[ch], k, OLED_CLOCK_OFF);
+      if (color == drawn[ch][k]) continue;
+      drawn[ch][k] = color;
+      const int x = OLED_METER_X + k * OLED_METER_PITCH;
+      oledFillRect(x, y, x + OLED_METER_BLOCK_WIDTH - 1, y + OLED_METER_HEIGHT - 1, color);
+      delayMicroseconds(100);  // スペクトラムのブロックより広いので、塗りつぶしが終わるのを待つ
+    }
+  }
+}
+
 // 1コマ分。表示の切り替えが指示されていれば、画面を消してから描く
 static void oledDrawFrame() {
-  static bool clockShown = false, boxShown = false;
-  static bool clockHidden = false;  // 時刻の一部が枠に隠れたか
+  static bool clockShown = false;
+  uint8_t levels[2];
+  spectrumLevelsRead(levels, oledLevelFloorDb, oledLevelTopDb);  // 通常の画面でも読む（時刻の画面に切り替えたとき、古い音が混ざらない）
+  if (playerState != PLAYER_PLAYING || playerPaused) levels[0] = levels[1] = 0;
   const bool cleared = buttonClockMode != clockShown;
   if (cleared) {
     clockShown = !clockShown;
@@ -485,16 +554,11 @@ static void oledDrawFrame() {
   }
   if (!clockShown) {
     oledDrawTitle(cleared);
-    boxShown = oledDrawBox(cleared, false);
-    oledDrawBars(cleared, boxShown);
+    oledDrawBars(cleared, oledDrawBox(cleared, false));
     return;
   }
-  if (cleared || !boxShown) {  // 枠が出ている間は描かない（枠を壊さない）。枠が消えたら全部を描き直す
-    oledDrawClock(cleared || clockHidden);
-    clockHidden = false;
-  }
-  boxShown = oledDrawBox(cleared, true);
-  if (boxShown) clockHidden = true;
+  oledDrawClock(cleared);
+  oledDrawMeters(cleared, oledDrawBox(cleared, true), levels);
 }
 
 static void oledTask(void*) {
