@@ -15,6 +15,7 @@
 
 const uint32_t OLED_SPI_HZ = 4000000;          // SSD1332 のクロック周期は 250ns 以上
 const uint32_t OLED_FRAME_MS = 33;             // 約30fps
+const uint32_t OLED_TEST_MS = 2000;            // 起動時の表示テストで1色を出す時間
 const uint32_t OLED_TASK_STACK = 3072;
 const UBaseType_t OLED_TASK_PRIORITY = 1;      // 音声(6)・再生(5)・スイッチ(6)より低い
 
@@ -41,25 +42,25 @@ static const uint32_t OLED_ROW_COLORS[OLED_ROWS] = {
   0xBDD8A3, 0xD7DB81, 0xF2DF5E, 0xFFCF4A, 0xFFAA43, 0xFF853D, 0xFF6036, OLED_WHITE
 };
 
-// 初期化コマンド（メーカーのサンプルの DSP_TABLE から。コントラストは明るさの設定に合わせて別に送る）
+// 初期化コマンド（メーカーの PDF の OLED_Init から。0xA0 と 0x26 だけ違う。コントラストは明るさの設定に合わせて別に送る）
 static const uint8_t OLED_INIT[] = {
   0xAE,                         // 表示OFF
   0x15, 0, OLED_WIDTH - 1,      // 列の範囲
   0x75, 0, OLED_HEIGHT - 1,     // 行の範囲
-  0xA0, 0x70,                   // 向きとデータ形式（65k色）
+  0xA0, 0x70,                   // 向きとデータ形式（65k色）。PDF は 0x74 だが、そのビットは PDF の表で予約のため 0 にする（青は正しく出る）
   0xA1, 0x00,                   // 表示開始行
   0xA2, 0x00,                   // 表示オフセット
   0xA4,                         // 通常表示
   0xA8, 0x3F,                   // マルチプレックス比（64）
   0xAD, 0x8F,                   // 外部VCC
-  0xB0, 0x12,                   // 省電力モード
+  0xB0, 0x1A,                   // 省電力モード
   0xB1, 0x74,                   // フェーズ1・2の期間
   0xB3, 0xD0,                   // 表示クロック
   0x8A, 0x81, 0x8B, 0x82, 0x8C, 0x83,  // 2回目のプリチャージ（A・B・C）
-  0xBB, 0x80, 0xBC, 0x80, 0xBD, 0x80,  // プリチャージ電圧（A・B・C）
-  0xBE, 0x3F,                   // VCOMH
+  0xBB, 0x3E,                   // プリチャージ電圧。以前の 0x80 は色が白っぽくなる原因と推定
+  0xBE, 0x3E,                   // VCOMH
   0x87, 0x0F,                   // 全体の電流
-  0x26, 0x01                    // 四角形の塗りつぶしを有効にする
+  0x26, 0x01                    // 四角形の塗りつぶしを有効にする（PDF には無い。oledFillRect() に必要）
 };
 
 static SPIClass oledSpi(FSPI);
@@ -81,21 +82,35 @@ static void oledFillRect(int x0, int y0, int x1, int y1, uint32_t rgb) {
   oledCommand(command, sizeof(command));
 }
 
+static void oledFillScreen(uint32_t rgb) {
+  oledFillRect(0, 0, OLED_WIDTH - 1, OLED_HEIGHT - 1, rgb);
+  delay(10);  // 塗りつぶしが終わるのを待つ
+}
+
 static void oledInitPanel() {
   digitalWrite(OLED_RES_PIN, LOW);
   delay(10);
   digitalWrite(OLED_RES_PIN, HIGH);
   delay(2);
   oledCommand(OLED_INIT, sizeof(OLED_INIT));
-  // サンプルのコントラスト（A・B・C）を 100% とする
+  // PDF のコントラスト（A・B・C とも 0x80）を 100% とする
   const uint8_t contrast[] = {
-    0x81, (uint8_t)((0x59 * oledBrightnessPercent + 50) / 100),
-    0x82, (uint8_t)((0x59 * oledBrightnessPercent + 50) / 100),
-    0x83, (uint8_t)((0x5A * oledBrightnessPercent + 50) / 100)
+    0x81, (uint8_t)((0x80 * oledBrightnessPercent + 50) / 100),
+    0x82, (uint8_t)((0x80 * oledBrightnessPercent + 50) / 100),
+    0x83, (uint8_t)((0x80 * oledBrightnessPercent + 50) / 100)
   };
   oledCommand(contrast, sizeof(contrast));
-  oledFillRect(0, 0, OLED_WIDTH - 1, OLED_HEIGHT - 1, 0);
-  delay(10);  // 全画面の塗りつぶしが終わるのを待つ
+  oledFillScreen(0);
+}
+
+// 起動時の表示テスト：全画面を赤・緑・青の順に塗り、黒に戻す。停止の要求が来たら途中でやめる
+static void oledColorTest() {
+  for (uint32_t rgb : { 0xFF0000, 0x00FF00, 0x0000FF }) {
+    oledFillScreen(rgb);
+    for (uint32_t ms = 0; ms < OLED_TEST_MS && !oledStopRequested; ms += 50) vTaskDelay(pdMS_TO_TICKS(50));
+    if (oledStopRequested) return;
+  }
+  oledFillScreen(0);
 }
 
 // 1コマ分：バーとピークを動かし、描いてある色と違うブロックだけを送る
@@ -138,6 +153,7 @@ static void oledTask(void*) {
     if (oledBrightnessPercent > 0) {  // 0 なら表示OFFのまま終わる
       const uint8_t on = 0xAF, off = 0xAE;
       oledCommand(&on, 1);
+      oledColorTest();
       while (!oledStopRequested) {
         oledDrawFrame();
         vTaskDelay(pdMS_TO_TICKS(OLED_FRAME_MS));
