@@ -15,7 +15,6 @@
 
 const uint32_t OLED_SPI_HZ = 4000000;          // SSD1332 のクロック周期は 250ns 以上
 const uint32_t OLED_FRAME_MS = 33;             // 約30fps
-const uint32_t OLED_TEST_MS = 2000;            // 起動時の表示テストで1色を出す時間
 const uint32_t OLED_TASK_STACK = 3072;
 const UBaseType_t OLED_TASK_PRIORITY = 1;      // 音声(6)・再生(5)・スイッチ(6)より低い
 
@@ -88,11 +87,6 @@ static void oledFillRect(int x0, int y0, int x1, int y1, uint32_t rgb) {
   oledCommand(command, sizeof(command));
 }
 
-static void oledFillScreen(uint32_t rgb) {
-  oledFillRect(0, 0, OLED_WIDTH - 1, OLED_HEIGHT - 1, rgb);
-  delay(10);  // 塗りつぶしが終わるのを待つ
-}
-
 static void oledInitPanel() {
   digitalWrite(OLED_RES_PIN, LOW);
   delay(10);
@@ -106,17 +100,8 @@ static void oledInitPanel() {
     0x83, (uint8_t)((0x80 * oledBrightnessPercent + 50) / 100)
   };
   oledCommand(contrast, sizeof(contrast));
-  oledFillScreen(0);
-}
-
-// 起動時の表示テスト：全画面を赤・緑・青の順に塗り、黒に戻す。停止の要求が来たら途中でやめる
-static void oledColorTest() {
-  for (uint32_t rgb : { 0xFF0000, 0x00FF00, 0x0000FF }) {
-    oledFillScreen(rgb);
-    for (uint32_t ms = 0; ms < OLED_TEST_MS && !oledStopRequested; ms += 50) vTaskDelay(pdMS_TO_TICKS(50));
-    if (oledStopRequested) return;
-  }
-  oledFillScreen(0);
+  oledFillRect(0, 0, OLED_WIDTH - 1, OLED_HEIGHT - 1, 0);
+  delay(10);  // 塗りつぶしが終わるのを待つ
 }
 
 // 1コマ分：バーとピークを動かし、描いてある色と違うブロックだけを送る
@@ -161,7 +146,6 @@ static void oledTask(void*) {
     if (oledBrightnessPercent > 0) {  // 0 なら表示OFFのまま終わる
       const uint8_t on = 0xAF, off = 0xAE;
       oledCommand(&on, 1);
-      oledColorTest();
       while (!oledStopRequested) {
         oledDrawFrame();
         vTaskDelay(pdMS_TO_TICKS(OLED_FRAME_MS));
