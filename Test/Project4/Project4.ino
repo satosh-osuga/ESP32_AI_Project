@@ -12,6 +12,7 @@
 #include "Sftp.h"
 #include "Player.h"
 #include "Buttons.h"
+#include "Oled.h"
 #include "Sleep.h"
 #include "BootLog.h"
 #include "DiskTool.h"
@@ -153,6 +154,10 @@ static const char* LED_CFG_SPEC_COMMENTS =
   "# SpecTopDb: Web画面のバーの上限（dB）。-60〜0（小数可）。この大きさ以上は最大の高さ。上げると、バーが低くなる（張り付きにくい）\r\n"
   "# SpecTiltDb: Web画面の高音の持ち上げ（dB/oct）。0〜6（小数可）。100Hz から高くなるほど足す。大きくすると高音が伸びる\r\n";
 
+// OLED（OledBrightness）の説明
+static const char* LED_CFG_OLED_COMMENTS =
+  "# OledBrightness: OLED（スペクトラム表示）の明るさ（%）。0〜100。大きいほど明るい。0で表示しない\r\n";
+
 // 現在の値を LedConfig.txt に書く（コメント付き）
 static void ledSaveConfig() {
   File f = FFat.open(LED_CONFIG_FILE, "w");
@@ -180,6 +185,8 @@ static void ledSaveConfig() {
   f.print("SpecFloorDb=" + String(SPECTRUM_WEB_FLOOR_DB, 1) + "\r\n");
   f.print("SpecTopDb=" + String(SPECTRUM_WEB_TOP_DB, 1) + "\r\n");
   f.print("SpecTiltDb=" + String(SPECTRUM_WEB_TILT_DB, 1) + "\r\n");
+  f.print(LED_CFG_OLED_COMMENTS);
+  f.print("OledBrightness=" + String((int)OLED_BRIGHTNESS_PERCENT) + "\r\n");
   f.close();
 }
 
@@ -214,7 +221,7 @@ static void ledLoadConfig() {
   }
   File f = FFat.open(LED_CONFIG_FILE, "r");
   if (!f) return;
-  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false;  // 新しい項目の行があるか（古いファイルに追記するため）
+  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false, hasOled = false;  // 新しい項目の行があるか（古いファイルに追記するため）
   while (f.available()) {
     String line = f.readStringUntil('\n');
     int hash = line.indexOf('#');
@@ -234,6 +241,7 @@ static void ledLoadConfig() {
     else if (key == "SPECFLOORDB") hasFloor = true;
     else if (key == "SPECTOPDB") hasTop = true;
     else if (key == "SPECTILTDB") hasTilt = true;
+    else if (key == "OLEDBRIGHTNESS") hasOled = true;
     if (key == "SPECFLOORDB" || key == "SPECTOPDB" || key == "SPECTILTDB") {
       if (ledIsDecimal(val)) {
         const float v = val.toFloat();
@@ -255,6 +263,7 @@ static void ledLoadConfig() {
     if (key == "AVGMS" && n >= 100 && n <= 10000) ledAvgMs = (unsigned long)n;
     else if (key == "BASEV" && n <= 50) ledBaseVPercent = (uint8_t)n;
     else if (key == "BRIGHTNESS" && n <= 100) ledBrightnessPercent = (uint8_t)n;
+    else if (key == "OLEDBRIGHTNESS" && n <= 100) oledBrightnessPercent = (uint8_t)n;
     else if (key == "RISEMS" && n >= 20 && n <= 5000) ledRiseMs = (unsigned long)n;
     else if (key == "FALLMS" && n >= 20 && n <= 10000) ledFallMs = (unsigned long)n;
     else if (key == "HUEMS" && n >= 20 && n <= 10000) ledHueMs = (unsigned long)n;
@@ -264,9 +273,10 @@ static void ledLoadConfig() {
     specFloorDb = SPECTRUM_WEB_FLOOR_DB;
     specTopDb = SPECTRUM_WEB_TOP_DB;
   }
-  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f)\n",
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f, OledBrightness=%u)\n",
                 LED_CONFIG_FILE, (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs, ledAvgMs,
-                (double)ledGain, (unsigned)ledBaseVPercent, (double)specFloorDb, (double)specTopDb, (double)specTiltDb);
+                (double)ledGain, (unsigned)ledBaseVPercent, (double)specFloorDb, (double)specTopDb, (double)specTiltDb,
+                (unsigned)oledBrightnessPercent);
   if (!hasAvg || !hasGain || !hasBase) {
     // 古いファイル：既存の行は触らず、足りない項目だけ末尾に追記する
     File a = FFat.open(LED_CONFIG_FILE, "a");
@@ -290,6 +300,16 @@ static void ledLoadConfig() {
       if (!hasTilt) a.print("SpecTiltDb=" + String(SPECTRUM_WEB_TILT_DB, 1) + "\r\n");
       a.close();
       Serial.println("Appended Spec items to LedConfig.txt");
+    }
+  }
+  if (!hasOled) {
+    File a = FFat.open(LED_CONFIG_FILE, "a");
+    if (a) {
+      a.print("\r\n");
+      a.print(LED_CFG_OLED_COMMENTS);
+      a.print("OledBrightness=" + String((int)OLED_BRIGHTNESS_PERCENT) + "\r\n");
+      a.close();
+      Serial.println("Appended OledBrightness to LedConfig.txt");
     }
   }
 }
@@ -814,9 +834,10 @@ void setup() {
   tzset();
   playerRestoreSettings();  // 覚えておいた音量に戻す
   const bool fsOk = FFat.begin(true);
-  if (fsOk) ledLoadConfig();  // WS2812の調整値。タスクを作る前に読む
+  if (fsOk) ledLoadConfig();  // WS2812とOLEDの調整値。タスクを作る前に読む
   spectrumWebSetRange(specFloorDb, specTopDb, specTiltDb);
   xTaskCreatePinnedToCore(statusLedTask, "statusLed", 4096, nullptr, LED_TASK_PRIORITY, &statusLedTaskHandle, 0);
+  oledBegin();
   if (!buttonsInit()) Serial.println("Button initialization failed");
   delay(500);
 
@@ -864,6 +885,7 @@ void loop() {
   if (buttonSleepRequested || silent) {
     audioOutMute();  // 以降の処理で音が途切れないように、最初に音をフェードアウトする
     ledsShutdown();
+    oledShutdown();
     closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
     bootLogSleep(buttonSleepRequested ? "Manual" : "Silence");  // 寝た理由を記録する
     enterSleep();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A）</title>
+<title>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A、OLED）</title>
 <style>
 :root { color-scheme: dark; }
 a { color: #6cb6ff; }
@@ -29,10 +29,10 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 </style>
 </head>
 <body>
-<h1>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A）</h1>
+<h1>Project4 配線図（ESP32-S3 DevKit、スイッチ、白色LED、PCM5102A、OLED）</h1>
 <p class="note">README の配線表と <code>config.h</code> のピン割り当てに基づく図です。赤字は ESP32-S3 の GPIO 番号です。スイッチは GPIO と GND の間につなぎ（内蔵プルアップ、押すと LOW）、白色 LED は 3.3V 側につなぐので、GPIO が LOW のときに点灯します。</p>
-<div class="scroll"><svg viewBox="0 0 1000 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="配線図">
-<rect x="380" y="70" width="240" height="540" class="box"/>
+<div class="scroll"><svg viewBox="0 0 1000 980" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="配線図">
+<rect x="380" y="70" width="240" height="860" class="box"/>
 <text x="500" y="56" text-anchor="middle" class="head">ESP32-S3 DevKit</text>
 
 <!-- スイッチ（左） -->
@@ -70,7 +70,7 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <text x="390" y="561" class="pin">GPIO2</text>
 
 <!-- 内蔵のLED -->
-<text x="390" y="600" class="small">GPIO48: 基板の WS2812 LED（再生中だけ、音声のFFTで色が変わる）</text>
+<text x="380" y="958" class="small">GPIO48: 基板の WS2812 LED（再生中だけ、音声のFFTで色が変わる）</text>
 
 <!-- PCM5102A（右） -->
 <rect x="760" y="100" width="210" height="400" class="box"/>
@@ -82,6 +82,21 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <polyline points="620,390 760,390"/><text x="610" y="385" text-anchor="end" class="pin">GND</text><text x="770" y="395">GND</text>
 <text x="770" y="440" class="small">SCK, FLT, DEMP, FMT → GND</text>
 <text x="770" y="465" class="small">XSMT → 3.3V（ミュート解除）</text>
+
+<!-- OLED（右下） -->
+<rect x="760" y="560" width="210" height="370" class="box"/>
+<text x="865" y="546" text-anchor="middle" class="head">OLED IFB-095BWNNJ9-SPI</text>
+<polyline points="620,590 760,590"/><text x="610" y="595" text-anchor="end" class="pin">3V3</text><text x="770" y="595">1 VDD（3.3V）</text>
+<polyline points="620,650 760,650"/><text x="610" y="655" text-anchor="end" class="pin">GND</text><text x="770" y="655">10 GND</text>
+<polyline points="620,700 760,700"/><text x="610" y="705" text-anchor="end" class="pin">GPIO8</text><text x="770" y="705">3 RES</text>
+<polyline points="620,740 760,740"/><text x="610" y="745" text-anchor="end" class="pin">GPIO9</text><text x="770" y="745">5 DC</text>
+<polyline points="620,780 760,780"/><text x="610" y="785" text-anchor="end" class="pin">GPIO10</text><text x="770" y="785">4 CS</text>
+<polyline points="620,820 760,820"/><text x="610" y="825" text-anchor="end" class="pin">GPIO11</text><text x="770" y="825">8 MOSI</text>
+<polyline points="620,860 760,860"/><text x="610" y="865" text-anchor="end" class="pin">GPIO12</text><text x="770" y="865">6 CLK</text>
+<circle cx="650" cy="590" r="3" fill="#e6e9ee"/><polyline points="650,590 650,616"/><polyline points="641,616 659,616"/><polyline points="641,623 659,623"/><polyline points="650,623 650,650"/><circle cx="650" cy="650" r="3" fill="#e6e9ee"/><text x="662" y="624" class="small">0.1µF</text>
+<circle cx="708" cy="590" r="3" fill="#e6e9ee"/><polyline points="708,590 708,616"/><polyline points="699,616 717,616"/><polyline points="699,623 717,623"/><polyline points="708,623 708,650"/><circle cx="708" cy="650" r="3" fill="#e6e9ee"/><text x="720" y="624" class="small">10µF</text>
+<text x="692" y="612" class="small">+</text>
+<text x="770" y="905" class="small">2, 9 NC / 7 MISO → つながない</text>
 </svg></div>
 
 <h2 id="switches">スイッチの位置と機能</h2>
@@ -100,7 +115,13 @@ th, td { border: 1px solid #3a414d; padding: 4px 12px; text-align: left; }
 <tr><td>SW 次の曲</td><td class="pin">GPIO7</td><td>GND（内蔵プルアップ）</td></tr>
 <tr><td>白色LED 再生中</td><td class="pin">GPIO1</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
 <tr><td>白色LED WiFi</td><td class="pin">GPIO2</td><td>3.3V → 抵抗 → LED → GPIO（LOW で点灯、PWM）</td></tr>
+<tr><td>OLED RES</td><td class="pin">GPIO8</td><td>リセット</td></tr>
+<tr><td>OLED DC</td><td class="pin">GPIO9</td><td>コマンド／データの切り替え</td></tr>
+<tr><td>OLED CS</td><td class="pin">GPIO10</td><td>SPI チップ選択</td></tr>
+<tr><td>OLED MOSI</td><td class="pin">GPIO11</td><td>SPI データ</td></tr>
+<tr><td>OLED CLK</td><td class="pin">GPIO12</td><td>SPI クロック</td></tr>
 </table>
+<p class="note">OLED は 3.3V 専用です。VDD に 5V をつながないでください（最大定格 3.5V）。0.1µF と 10µF のコンデンサは、OLED の近くで VDD と GND の間に入れます。OLED には、再生中の音声のスペクトラムを表示します。</p>
 <p class="note">GPIO26〜37 は Flash と OPI PSRAM が使うため、スイッチや LED には使えません。GPIO48 は基板の WS2812 LED で、再生中に音声の FFT で色が変わります。</p>
 </body>
 </html>

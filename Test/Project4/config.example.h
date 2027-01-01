@@ -74,6 +74,15 @@ const float SPECTRUM_WEB_TOP_DB = -15.0f;       // Web画面のバー: この大
 const float SPECTRUM_WEB_TILT_DB = 3.0f;        // Web画面のバー: 高音の持ち上げ(dB/oct。100Hz起点)
 const unsigned long LED_FX_UPDATE_MS = 25;     // WS2812とFFTの更新間隔
 
+// ========== スペクトラム表示（小型カラーOLED 96x64、SSD1332、SPI） ==========
+// 書き込み専用なので、MISO はつながない
+const int OLED_RES_PIN = 8;
+const int OLED_DC_PIN = 9;
+const int OLED_CS_PIN = 10;
+const int OLED_MOSI_PIN = 11;
+const int OLED_CLK_PIN = 12;
+const uint8_t OLED_BRIGHTNESS_PERCENT = 50;       // 明るさ（0-100。0 で表示OFF）。LedConfig.txt が無いときの初期値
+
 // ========== 状態表示LED（白色、LOWで点灯） ==========
 // 配線: 3.3V → 抵抗 → LED → GPIO
 const int PLAY_LED_PIN = 1;                       // 音楽再生中にゆっくり明暗（PWM）
