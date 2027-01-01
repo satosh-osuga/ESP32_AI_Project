@@ -63,13 +63,13 @@
 - ライセンス: BSD License（全文は `Test/Project4/Font5x7.h` の先頭）
 - 著作権: Copyright (c) 2012 Adafruit Industries
 
-## Noto Sans JP（Project4 の OLED の曲名）
+## Cubic 11（Project4 の OLED の曲名）
 
-- 場所: `Test/Project4/TitleFont16.h`（必要な文字だけを16ドットで描き、配列に変換したもの）
-- 出典: https://fonts.google.com/noto/specimen/Noto+Sans+JP
+- 場所: `Test/Project4/TitleFont12.h`（必要な文字だけを取り出し、余白を詰めて、配列に変換したもの）
+- 出典: https://github.com/ACh-K/Cubic-11 （GFX_Library_for_Arduino 収録の u8g2 形式の配列から変換）
 - ライセンス: SIL Open Font License 1.1
-- 著作権: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
-- 全文: `Test/Project4/TitleFont16-OFL.txt`
+- 著作権: もとになった M+ フォントの表示は Copyright(c) 2005 M+ FONTS PROJECT、Copyright (C) 2002-2004 COZ
+- 全文: `Test/Project4/TitleFont12-OFL.txt`
 
 ## その他のフォント配列
 

@@ -3,8 +3,8 @@
 #ifndef OLED_H
 #define OLED_H
 
-// 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（上の20行）と10本のスペクトラムを表示する。音量を変えた直後は音量の棒グラフ、
-// 一時停止中は PAUSE を、スペクトラムに重ねた枠の中に出す。曲名は日本語フォント（TitleFont16.h）、PAUSE は Font5x7.h。
+// 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（上の行）と10本のスペクトラムを表示する。音量を変えた直後は音量の棒グラフ、
+// 一時停止中は PAUSE を、スペクトラムに重ねた枠の中に出す。曲名は日本語フォント（TitleFont12.h）、PAUSE は Font5x7.h。
 // FFT はしない（WS2812 のタスクが求めたバーを spectrumWebRead() で読むだけ）。
 // SPI を使うのは oledTask だけ。OLED からの応答は待たないので、つながっていなくても動作は変わらない。
 
@@ -15,7 +15,7 @@
 #include "Player.h"
 #include "Spectrum.h"
 #include "Font5x7.h"
-#include "TitleFont16.h"
+#include "TitleFont12.h"
 
 const uint32_t OLED_SPI_HZ = 4000000;          // SSD1332 のクロック周期は 250ns 以上
 const uint32_t OLED_FRAME_MS = 33;             // 約30fps
@@ -38,7 +38,7 @@ static_assert((OLED_BARS_BOTTOM - OLED_DEAD_ROW) % OLED_BLOCK_PITCH >= OLED_BLOC
 
 // 曲名。文字と枠の色は灰色だけ
 const size_t OLED_TITLE_MAX = 256;             // 曲名の最大の文字数（超えた分は表示しない）
-const int OLED_TITLE_Y = 0;
+const int OLED_TITLE_Y = 4;                    // 画面の上端と最上段のブロックの中央
 static_assert(OLED_TITLE_Y + TITLE_FONT_ROWS <= OLED_BARS_BOTTOM - (OLED_ROWS - 1) * OLED_BLOCK_PITCH - OLED_BLOCK_HEIGHT + 1, "OLED title overlaps the top block");
 const uint8_t OLED_TITLE_GREY = 0xE0;
 const int OLED_TITLE_GAP = 24;                 // 流れる曲名の、終わりと次の頭の間隔
@@ -208,7 +208,7 @@ static_assert(oledDecodesTo("%E9%A7%85%20A%2", u"駅 A%2", true));
 static_assert(oledDecodesTo("100%20", u"100%20"));
 static_assert(oledDecodesTo<3>("竹内まりや", u"竹内ま"));       // out に入る分だけ
 
-// 表示する曲名。フォントの中の番号（TITLE_FONT_GLYPHS の何番目か）の並びで持つ
+// 表示する曲名。フォントの中の番号（TITLE_FONT_CODES の何番目か）の並びで持つ
 struct OledTitle {
   uint16_t glyphs[OLED_TITLE_MAX];
   size_t length;
@@ -218,31 +218,30 @@ struct OledTitle {
 // UTF-8 の曲名を title に入れる。フォントに無い文字はとばす
 static void oledSetTitle(const char* text, bool percentEncoded, OledTitle& title) {
   const size_t count = oledDecodeUtf8(text, percentEncoded, title.glyphs, OLED_TITLE_MAX);
-  const TitleGlyph* const end = TITLE_FONT_GLYPHS + TITLE_FONT_COUNT;
+  const uint16_t* const end = TITLE_FONT_CODES + TITLE_FONT_COUNT;
   title.length = 0;
   title.width = 0;
   for (size_t i = 0; i < count; i++) {
     const uint16_t code = title.glyphs[i];
-    const TitleGlyph* found = std::lower_bound(TITLE_FONT_GLYPHS, end, code, [](const TitleGlyph& glyph, uint16_t c) { return glyph.code < c; });
-    if (found == end || found->code != code) continue;
-    title.glyphs[title.length++] = found - TITLE_FONT_GLYPHS;
-    title.width += found->advance;
+    const uint16_t* found = std::lower_bound(TITLE_FONT_CODES, end, code);
+    if (found == end || *found != code) continue;
+    const uint16_t glyph = found - TITLE_FONT_CODES;
+    title.glyphs[title.length++] = glyph;
+    title.width += TITLE_FONT_WIDTHS[glyph];
   }
 }
 
 // title を左端 x から greys（曲名の行全体）に描き足す（画面の外に出る分は描かない）
 static void oledTitlePixels(const OledTitle& title, int x, uint8_t* greys) {
   for (size_t k = 0; k < title.length && x < OLED_WIDTH; k++) {
-    const TitleGlyph& glyph = TITLE_FONT_GLYPHS[title.glyphs[k]];
-    for (int i = 0; i < glyph.width * glyph.height; i++) {
-      const int column = x + glyph.left + i % glyph.width;
-      if (column < 0 || column >= OLED_WIDTH) continue;
-      const uint32_t at = glyph.start + i;
-      const uint8_t grey = (TITLE_FONT_PIXELS[at / 8] >> at % 8 * 4 & 0xF) * OLED_TITLE_GREY / 15;
-      uint8_t& pixel = greys[(glyph.top + i / glyph.width) * OLED_WIDTH + column];
-      pixel = max(pixel, grey);  // 隣の文字と範囲が重なることがある
+    const uint16_t glyph = title.glyphs[k];
+    const int width = TITLE_FONT_WIDTHS[glyph];
+    for (int i = 0; i < width; i++) {
+      if (x + i < 0 || x + i >= OLED_WIDTH) continue;
+      const uint16_t column = TITLE_FONT_COLUMNS[glyph][i];  // ビット0が上
+      for (int y = 0; y < TITLE_FONT_ROWS; y++) if (column >> y & 1) greys[y * OLED_WIDTH + x + i] = OLED_TITLE_GREY;
     }
-    x += glyph.advance;
+    x += width;
   }
 }
 
