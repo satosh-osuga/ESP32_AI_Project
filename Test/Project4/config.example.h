@@ -82,6 +82,7 @@ const int OLED_CS_PIN = 10;
 const int OLED_MOSI_PIN = 11;
 const int OLED_CLK_PIN = 12;
 const uint8_t OLED_BRIGHTNESS_PERCENT = 50;       // 明るさ（0-100。0 で表示OFF）。LedConfig.txt が無いときの初期値
+const float OLED_GAMMA = 2.2f;                     // 色の濃さ（ガンマ補正。1.0-4.0）。LedConfig.txt が無いときの初期値
 
 // ========== 状態表示LED（白色、LOWで点灯） ==========
 // 配線: 3.3V → 抵抗 → LED → GPIO

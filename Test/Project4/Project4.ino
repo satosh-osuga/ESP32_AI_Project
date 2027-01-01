@@ -158,6 +158,10 @@ static const char* LED_CFG_SPEC_COMMENTS =
 static const char* LED_CFG_OLED_COMMENTS =
   "# OledBrightness: OLED（スペクトラム表示）の明るさ（%）。0〜100。大きいほど明るい。0で表示しない\r\n";
 
+// OLED（OledGamma）の説明
+static const char* LED_CFG_OLED_GAMMA_COMMENTS =
+  "# OledGamma: OLED の色の濃さ（ガンマ補正）。1.0〜4.0（小数可）。大きいほど色が濃く（暗い色がより暗く）なる\r\n";
+
 // 現在の値を LedConfig.txt に書く（コメント付き）
 static void ledSaveConfig() {
   File f = FFat.open(LED_CONFIG_FILE, "w");
@@ -187,6 +191,8 @@ static void ledSaveConfig() {
   f.print("SpecTiltDb=" + String(SPECTRUM_WEB_TILT_DB, 1) + "\r\n");
   f.print(LED_CFG_OLED_COMMENTS);
   f.print("OledBrightness=" + String((int)OLED_BRIGHTNESS_PERCENT) + "\r\n");
+  f.print(LED_CFG_OLED_GAMMA_COMMENTS);
+  f.print("OledGamma=" + String(OLED_GAMMA, 1) + "\r\n");
   f.close();
 }
 
@@ -221,7 +227,7 @@ static void ledLoadConfig() {
   }
   File f = FFat.open(LED_CONFIG_FILE, "r");
   if (!f) return;
-  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false, hasOled = false;  // 新しい項目の行があるか（古いファイルに追記するため）
+  bool hasAvg = false, hasGain = false, hasBase = false, hasFloor = false, hasTop = false, hasTilt = false, hasOled = false, hasOledGamma = false;  // 新しい項目の行があるか（古いファイルに追記するため）
   while (f.available()) {
     String line = f.readStringUntil('\n');
     int hash = line.indexOf('#');
@@ -242,6 +248,7 @@ static void ledLoadConfig() {
     else if (key == "SPECTOPDB") hasTop = true;
     else if (key == "SPECTILTDB") hasTilt = true;
     else if (key == "OLEDBRIGHTNESS") hasOled = true;
+    else if (key == "OLEDGAMMA") hasOledGamma = true;
     if (key == "SPECFLOORDB" || key == "SPECTOPDB" || key == "SPECTILTDB") {
       if (ledIsDecimal(val)) {
         const float v = val.toFloat();
@@ -255,6 +262,13 @@ static void ledLoadConfig() {
       if (ledIsDecimal(val)) {
         const float g = val.toFloat();
         if (g >= 0.1f && g <= 20.0f) ledGain = g;
+      }
+      continue;
+    }
+    if (key == "OLEDGAMMA") {
+      if (ledIsDecimal(val)) {
+        const float g = val.toFloat();
+        if (g >= 1.0f && g <= 4.0f) oledGamma = g;
       }
       continue;
     }
@@ -273,10 +287,10 @@ static void ledLoadConfig() {
     specFloorDb = SPECTRUM_WEB_FLOOR_DB;
     specTopDb = SPECTRUM_WEB_TOP_DB;
   }
-  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f, OledBrightness=%u)\n",
+  Serial.printf("Loaded %s (Brightness=%u, RiseMs=%lu, FallMs=%lu, HueMs=%lu, AvgMs=%lu, Gain=%.1f, BaseV=%u, SpecFloorDb=%.1f, SpecTopDb=%.1f, SpecTiltDb=%.1f, OledBrightness=%u, OledGamma=%.1f)\n",
                 LED_CONFIG_FILE, (unsigned)ledBrightnessPercent, ledRiseMs, ledFallMs, ledHueMs, ledAvgMs,
                 (double)ledGain, (unsigned)ledBaseVPercent, (double)specFloorDb, (double)specTopDb, (double)specTiltDb,
-                (unsigned)oledBrightnessPercent);
+                (unsigned)oledBrightnessPercent, (double)oledGamma);
   if (!hasAvg || !hasGain || !hasBase) {
     // 古いファイル：既存の行は触らず、足りない項目だけ末尾に追記する
     File a = FFat.open(LED_CONFIG_FILE, "a");
@@ -310,6 +324,16 @@ static void ledLoadConfig() {
       a.print("OledBrightness=" + String((int)OLED_BRIGHTNESS_PERCENT) + "\r\n");
       a.close();
       Serial.println("Appended OledBrightness to LedConfig.txt");
+    }
+  }
+  if (!hasOledGamma) {
+    File a = FFat.open(LED_CONFIG_FILE, "a");
+    if (a) {
+      a.print("\r\n");
+      a.print(LED_CFG_OLED_GAMMA_COMMENTS);
+      a.print("OledGamma=" + String(OLED_GAMMA, 1) + "\r\n");
+      a.close();
+      Serial.println("Appended OledGamma to LedConfig.txt");
     }
   }
 }

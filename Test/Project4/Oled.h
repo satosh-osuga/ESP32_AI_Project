@@ -26,9 +26,13 @@ const int OLED_BAR_PITCH = OLED_BAR_WIDTH + 1;
 const int OLED_BLOCK_HEIGHT = 3;
 const int OLED_BLOCK_PITCH = OLED_BLOCK_HEIGHT + 1;
 const int OLED_ROWS = 16;
+const int OLED_DEAD_ROW = 33;                  // このパネルは33行目が光らない。良品のパネルなら、ここを -1、OLED_SHIFT_Y を 0 に戻せる
+const int OLED_SHIFT_Y = 1;                    // ブロックを下へずらす量。光らない行をブロックのすき間に隠す（一番下の段だけ高さ2になる）
 const int OLED_LEFT = (OLED_WIDTH - (SPECTRUM_WEB_BARS * OLED_BAR_PITCH - 1)) / 2;
 static_assert(OLED_LEFT >= 0 && OLED_LEFT + SPECTRUM_WEB_BARS * OLED_BAR_PITCH - 1 <= OLED_WIDTH, "OLED bars exceed the width");
-static_assert(OLED_ROWS * OLED_BLOCK_PITCH <= OLED_HEIGHT, "OLED blocks exceed the height");
+static_assert(OLED_SHIFT_Y >= 0 && OLED_SHIFT_Y < OLED_BLOCK_HEIGHT, "OLED shift hides the bottom block");
+static_assert((OLED_ROWS - 1) * OLED_BLOCK_PITCH + OLED_BLOCK_HEIGHT <= OLED_HEIGHT + OLED_SHIFT_Y, "OLED blocks exceed the height");
+static_assert(OLED_DEAD_ROW < 0 || (OLED_HEIGHT - 1 + OLED_SHIFT_Y - OLED_DEAD_ROW) % OLED_BLOCK_PITCH >= OLED_BLOCK_HEIGHT, "OLED dead row is not in a gap");
 
 // バーの動き。高さは 0〜255（全高）。Project9 の速さ（全高162画素、40ms ごとに 8 / 12画素）を、全高と更新間隔の割合でそろえた値
 const int OLED_BAR_FALL = 10;                  // 1コマで下がる量
@@ -65,6 +69,8 @@ static const uint8_t OLED_INIT[] = {
 
 static SPIClass oledSpi(FSPI);
 static uint8_t oledBrightnessPercent = OLED_BRIGHTNESS_PERCENT;  // 起動時に LedConfig.txt の値にする
+static float oledGamma = OLED_GAMMA;                             // 同上
+static uint8_t oledGammaTable[256];                              // 0〜255 の色の値 → OLED に送る 0〜63。oledTask が最初に作る
 static volatile bool oledStopRequested = false;
 static volatile bool oledRunning = false;  // タスクが SPI を使う可能性がある間は true
 
@@ -75,9 +81,9 @@ static void oledCommand(const uint8_t* data, size_t size) {
   digitalWrite(OLED_CS_PIN, HIGH);
 }
 
-// 四角形を塗りつぶす（両端の座標を含む）。色は 0xRRGGBB で、各6ビットにして青・緑・赤の順に送る
+// 四角形を塗りつぶす（両端の座標を含む）。色は 0xRRGGBB で、ガンマ補正した6ビットの値を青・緑・赤の順に送る
 static void oledFillRect(int x0, int y0, int x1, int y1, uint32_t rgb) {
-  const uint8_t r = (rgb >> 18) & 0x3F, g = (rgb >> 10) & 0x3F, b = (rgb >> 2) & 0x3F;
+  const uint8_t r = oledGammaTable[(rgb >> 16) & 0xFF], g = oledGammaTable[(rgb >> 8) & 0xFF], b = oledGammaTable[rgb & 0xFF];
   const uint8_t command[] = { 0x22, (uint8_t)x0, (uint8_t)y0, (uint8_t)x1, (uint8_t)y1, b, g, r, b, g, r };
   oledCommand(command, sizeof(command));
 }
@@ -140,13 +146,15 @@ static void oledDrawFrame() {
       const uint32_t color = k == peak ? OLED_WHITE : k < blocks ? OLED_ROW_COLORS[k] : 0;
       if (color == drawn[i][k]) continue;
       drawn[i][k] = color;
-      const int bottom = OLED_HEIGHT - 1 - k * OLED_BLOCK_PITCH;
-      oledFillRect(x, bottom - OLED_BLOCK_HEIGHT + 1, x + OLED_BAR_WIDTH - 1, bottom, color);
+      const int bottom = OLED_HEIGHT - 1 + OLED_SHIFT_Y - k * OLED_BLOCK_PITCH;
+      oledFillRect(x, bottom - OLED_BLOCK_HEIGHT + 1, x + OLED_BAR_WIDTH - 1, min(bottom, OLED_HEIGHT - 1), color);
     }
   }
 }
 
 static void oledTask(void*) {
+  // OLED の明るさは値にほぼ比例するので、Web 画面用の色（sRGB）のままだと薄く見える
+  for (int i = 0; i < 256; i++) oledGammaTable[i] = (uint8_t)lroundf(63.0f * powf(i / 255.0f, oledGamma));
   if (oledSpi.begin(OLED_CLK_PIN, -1, OLED_MOSI_PIN, -1)) {
     oledSpi.setFrequency(OLED_SPI_HZ);  // モード0・MSBファーストは begin() の初期値
     oledInitPanel();
@@ -167,7 +175,7 @@ static void oledTask(void*) {
   vTaskDelete(nullptr);
 }
 
-// 表示を始める。明るさの設定を読んだ後に呼ぶ
+// 表示を始める。明るさとガンマの設定を読んだ後に呼ぶ
 static void oledBegin() {
   pinMode(OLED_RES_PIN, OUTPUT);
   pinMode(OLED_DC_PIN, OUTPUT);
