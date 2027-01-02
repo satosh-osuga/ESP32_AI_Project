@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Satoshi.Osuga
 // SPDX-License-Identifier: MIT
 
-// ESP32-S3 の内蔵温度センサーの値を、小型カラーOLED（96x64、SSD1332）に7セグメント風の数字で表示する。
+// ESP32-S3 の内蔵温度センサーの値を、小型カラーOLED（96x64、SSD1332）に右に傾いた7セグメント風の数字で表示する。
 // 測るのはチップの内部の温度で、室温ではない。回路は Project4 と同じ（WiFi、ファイル、スイッチは使わない）。
 //
 // 配線（OLED → ESP32-S3 DevKit N16R8）
@@ -31,30 +31,49 @@ const uint32_t SAMPLE_MS = 100;        // 測る間隔。SAMPLES 回で1秒
 
 // ---------- 表示の配置（座標は両端を含む） ----------
 struct Rect { uint8_t x0, y0, x1, y1; };
-struct Digits { uint8_t d[3]; };      // 各桁の PATTERNS の番号。自動で作られる関数宣言より前に置く
+struct Shape { int width, height, thickness, center, half, top; bool gapUnderTop; };  // center は中央の横棒の行、half はその太さの半分
+struct Digits { uint8_t d[3]; };       // 各桁の PATTERNS の番号。構造体は、自動で作られる関数宣言より前に置く
 
 const uint32_t COLOR_ON = 0x87CEEB;    // スカイブルー
 const uint32_t COLOR_OFF = 0x303030;   // 消灯したセグメント
-constexpr int DIGIT_X[3] = { 13, 36, 67 };  // 桁の左端
-constexpr int THICKNESS[2] = { 5, 4 };      // セグメントの太さ（整数の桁、小数の桁）
-// セグメント a b c d e f g を囲む四角（x は桁の左端から）。小数の桁は高さを約2/3にして、°C の下に置く
-constexpr Rect SEGMENTS[2][7] = {
-  { { 4, 9, 15, 13 }, { 15, 13, 19, 32 }, { 15, 40, 19, 59 }, { 4, 59, 15, 63 }, { 0, 40, 4, 59 }, { 0, 13, 4, 32 }, { 4, 34, 15, 38 } },
-  { { 3, 29, 12, 32 }, { 12, 34, 15, 42 }, { 12, 49, 15, 58 }, { 3, 60, 12, 63 }, { 0, 49, 3, 58 }, { 0, 34, 3, 42 }, { 3, 44, 12, 47 } }
-};
-// いつも点灯する部分
+constexpr int DIGIT_X[3] = { 4, 29, 62 };  // 桁の左端（傾ける前）
+// 整数の桁と、小数の桁（高さを約2/3にして、°C の下に置く）。
+// 光らない行は、整数の桁では中央の横棒のすぐ上、小数の桁では上の横棒のすぐ下のすき間に入れる（gapUnderTop）
+constexpr Shape SHAPES[2] = { { 22, 55, 6, 28, 3, 9, false }, { 17, 35, 5, 18, 2, 29, true } };
+// いつも点灯する部分（傾ける前）
 constexpr Rect FIXED_PARTS[] = {
-  { 59, 59, 63, 63 },                                                        // 小数点
-  { 67, 9, 72, 10 }, { 67, 13, 72, 14 }, { 67, 11, 68, 12 }, { 71, 11, 72, 12 },  // °
-  { 75, 9, 83, 10 }, { 75, 23, 83, 24 }, { 75, 11, 76, 22 }                     // C
+  { 55, 59, 59, 63 },                                                             // 小数点
+  { 62, 9, 67, 10 }, { 62, 13, 67, 14 }, { 62, 11, 63, 12 }, { 66, 11, 67, 12 },  // °
+  { 70, 9, 78, 10 }, { 70, 23, 78, 24 }, { 70, 11, 71, 22 }                       // C
 };
 
-constexpr bool rectFits(const Rect& r, int x) {
-  return r.x0 <= r.x1 && r.y0 <= r.y1 && x + r.x1 < OLED_WIDTH && r.y1 < OLED_HEIGHT && (r.y1 < OLED_DEAD_ROW || r.y0 > OLED_DEAD_ROW);
+// 右への傾き：y の行を右へずらすドット数
+constexpr int slant(int y) { return (OLED_HEIGHT - 1 - y) / 6; }
+
+// 桁の左上から (u, v) の画素が入るセグメント（0〜6 = a〜g、すき間は -1）。端からの距離を比べて、角を斜めに切る
+constexpr int seg(int u, int v, const Shape& s) {
+  const bool upper = v < s.center;
+  const int side = u < s.width - 1 - u ? u : s.width - 1 - u;  // 左右の近い方の端から
+  const int bottom = s.height - 1 - v;
+  const int middle = upper ? s.center - v : v - s.center;
+  const int y = s.top + v;
+  if (y == OLED_DEAD_ROW) return -1;
+  if (s.gapUnderTop && y < OLED_DEAD_ROW) return side > v ? 0 : -1;
+  if (v < s.thickness && side > v) return 0;
+  if (bottom < s.thickness && side > bottom) return 3;
+  if (middle <= s.half && side > middle + 1) return 6;
+  if (side >= s.thickness || (middle <= side && middle <= s.half + 1) || (upper && !s.gapUnderTop && y > OLED_DEAD_ROW)) return -1;
+  if (upper ? !s.gapUnderTop && side >= v : side >= bottom) return -1;
+  return u == side ? (upper ? 5 : 4) : (upper ? 1 : 2);
 }
+
+constexpr bool rowFits(int x1, int y) { return x1 + slant(y) < OLED_WIDTH && y < OLED_HEIGHT && y != OLED_DEAD_ROW; }
 constexpr bool layoutFits() {
-  for (int i = 0; i < 3; i++) for (const Rect& r : SEGMENTS[i == 2]) if (!rectFits(r, DIGIT_X[i])) return false;
-  for (const Rect& r : FIXED_PARTS) if (!rectFits(r, 0)) return false;
+  for (int i = 0; i < 3; i++) {
+    const Shape& s = SHAPES[i == 2];
+    for (int v = 0; v < s.height; v++) for (int u = 0; u < s.width; u++) if (seg(u, v, s) >= 0 && !rowFits(DIGIT_X[i] + u, s.top + v)) return false;
+  }
+  for (const Rect& r : FIXED_PARTS) for (int y = r.y0; y <= r.y1; y++) if (!rowFits(r.x1, y)) return false;
   return true;
 }
 static_assert(layoutFits(), "Layout is off the screen or on the dead row");
@@ -150,21 +169,25 @@ static void oledInitPanel() {
   oledClear();
 }
 
-// 変わったセグメントだけを送る
+// 横線を、傾きの分だけ右にずらして描く
+static void drawRow(int x0, int x1, int y, uint32_t rgb) {
+  oledFillRect(x0 + slant(y), y, x1 + slant(y), y, rgb);
+}
+
+// 変わったセグメントだけを、行ごとの横線で送る
 static void drawDigits(const Digits& digits) {
-  static uint32_t drawn[3][7];  // 描いてある色
+  static int drawn[3] = { -1, -1, -1 };  // 描いてある PATTERNS の値（-1 はまだ描いていない）
   for (int i = 0; i < 3; i++) {
-    const int thickness = THICKNESS[i == 2];
-    for (int k = 0; k < 7; k++) {
-      const uint32_t color = PATTERNS[digits.d[i]] >> k & 1 ? COLOR_ON : COLOR_OFF;
-      if (color == drawn[i][k]) continue;
-      drawn[i][k] = color;
-      const Rect& s = SEGMENTS[i == 2][k];
-      const int x0 = DIGIT_X[i] + s.x0, x1 = DIGIT_X[i] + s.x1;
-      for (int d = 0; d < thickness; d++) {
-        const int cut = d == 0 || d == thickness - 1 ? 1 : 0;  // 外側の線だけ短くして、両端を斜めにする
-        if (x1 - x0 < s.y1 - s.y0) oledFillRect(x0 + d, s.y0 + cut, x0 + d, s.y1 - cut, color);
-        else oledFillRect(x0 + cut, s.y0 + d, x1 - cut, s.y0 + d, color);
+    const int pattern = PATTERNS[digits.d[i]];
+    const int changed = drawn[i] < 0 ? 127 : drawn[i] ^ pattern;
+    drawn[i] = pattern;
+    if (!changed) continue;
+    const Shape& s = SHAPES[i == 2];
+    for (int v = 0; v < s.height; v++) {
+      for (int u = 0; u < s.width;) {
+        const int start = u, k = seg(u, v, s);
+        while (++u < s.width && seg(u, v, s) == k) {}
+        if (k >= 0 && changed >> k & 1) drawRow(DIGIT_X[i] + start, DIGIT_X[i] + u - 1, s.top + v, pattern >> k & 1 ? COLOR_ON : COLOR_OFF);
       }
     }
   }
@@ -189,7 +212,7 @@ void setup() {
   if (!oledSpi.begin(OLED_CLK_PIN, -1, OLED_MOSI_PIN, -1)) Serial.println("OLED SPI initialization failed");
   oledSpi.setFrequency(OLED_SPI_HZ);  // モード0・MSBファーストは begin() の初期値
   oledInitPanel();
-  for (const Rect& r : FIXED_PARTS) oledFillRect(r.x0, r.y0, r.x1, r.y1, COLOR_ON);
+  for (const Rect& r : FIXED_PARTS) for (int y = r.y0; y <= r.y1; y++) drawRow(r.x0, r.x1, y, COLOR_ON);
   drawDigits(toDigits(TENTHS_NONE));  // 最初の測定が終わるまで
   const uint8_t on = 0xAF;
   oledCommand(&on, 1);
