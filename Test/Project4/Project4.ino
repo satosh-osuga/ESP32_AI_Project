@@ -941,13 +941,14 @@ void setup() {
 void loop() {
   const bool silent = !fatalError && silenceNeedsSleep();  // エラーの表示中は、自動では寝ない
   if (buttonSleepRequested || silent) {
+    buttonSleepRequested = true;  // 自動のときも、ここからスイッチの操作を受け付けない
     oledShowSleep();  // SLEEP を2秒出す。音は鳴ったまま
     audioOutMute();  // 以降の処理で音が途切れないように、先に音をフェードアウトする
     ledsShutdown();
     oledShutdown();
     const unsigned long screenOffMs = millis();
     closeSftpSessions();  // SFTPの接続中なら、開いているファイルを閉じる
-    bootLogSleep(silent ? "Silence" : "Manual");  // 寝た理由を記録する（待つ間に長押しされても、始めの理由のまま）
+    bootLogSleep(silent ? "Silence" : "Manual");  // 寝た理由を記録する
     enterSleep(screenOffMs);
   }
   transferPausePoll();  // 転送のために止めた再生を、転送の後で再開する

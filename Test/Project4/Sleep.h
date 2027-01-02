@@ -9,7 +9,7 @@
 // 操作（スイッチ、Web 画面）、診断画面の表示、SFTP の要求があれば、数え直す（Activity.h）。
 // 起動して最初の曲の一覧を作っている間は、寝ない。
 // 手順（手動も自動も同じ。loop() から順に呼ぶ）：OLED に SLEEP を2秒出す（音は鳴ったまま）→ 音をフェードアウト → LED を消灯 → OLED を OFF
-// → SFTP・曲・WiFi を閉じる（OFF から1秒待つのを含む）→ スイッチが離されるのを待つ → ディープスリープ。途中で操作しても、取り消さない。
+// → SFTP・曲・WiFi を閉じる（OFF から1秒待つのを含む）→ スイッチが離されるのを待つ → ディープスリープ。手順に入ったら、スイッチの操作は受け付けない（Buttons.h）。
 // 復帰は再起動と同じで、setup() から始まる（音量・再生モード・曲は Player.h が NVS に保存して引き継ぎ、曲は頭から）。
 // Buttons.h の後に include する。
 
@@ -50,7 +50,7 @@ void enterSleep(unsigned long screenOffMs) {
   if (!playerPaused) playerTogglePause();  // 再生を一時停止する
   playerRequestStop();                     // 曲の通信を閉じて、再生タスクを止める
   const bool stopped = playerWaitStopped(3000);
-  while (millis() - screenOffMs < SLEEP_SCREEN_OFF_MS) delay(10);  // ここまでの処理の時間も含めて待つ。待つ間に変えた音量も、次で保存する
+  while (millis() - screenOffMs < SLEEP_SCREEN_OFF_MS) delay(10);  // ここまでの処理の時間も含めて待つ
   // 音量・再生モードが変わっていれば書く（音は消してあるので、書き込みで途切れても聞こえない）。曲は、再生を始めるときに保存してある
   playerSaveSettings();
   // 通信を閉じている途中でWiFiを切ると異常終了するので、再生タスクが止まったときだけ切る。

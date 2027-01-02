@@ -38,7 +38,7 @@ static Button buttons[] = {
 static const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 static TaskHandle_t buttonTaskHandle = nullptr;
-static volatile bool buttonSleepRequested = false;  // スリープの指示（実行はメインループ）
+static volatile bool buttonSleepRequested = false;  // スリープの指示（実行はメインループ）。true になったら、以降の操作は受け付けない（元には戻らない）
 static volatile bool buttonClockMode = false;       // OLED に時刻を出すか（表示は Oled.h のタスク）
 
 // 割り込みハンドラ：どのボタンが変化したかをビットでタスクに通知するだけ
@@ -137,6 +137,7 @@ static void buttonTask(void*) {
     unsigned long now = millis();
     if (bits) activityNote();  // スイッチのエッジは操作（離したときも数え直す）
     for (int i = 0; i < BUTTON_COUNT; i++) {
+      if (buttonSleepRequested) vTaskSuspend(nullptr);  // スリープする：ここで止まり、残りの操作も捨てる（再開しない）
       if (bits & (1u << i)) {  // エッジのたびに安定待ちをやり直す（チャタリング除去）
         buttons[i].settling = true;
         buttons[i].changedMs = now;
