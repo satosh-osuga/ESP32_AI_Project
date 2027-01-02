@@ -4,9 +4,9 @@
 #define OLED_H
 
 // 小型カラーOLED（96x64、SSD1332、書き込み専用のSPI）に、曲名（上の行）と10本のスペクトラムを表示する。音量を変えた直後は音量の棒グラフ、
-// 一時停止中は PAUSE を、スペクトラムに重ねた枠の中に出す。曲名は日本語フォント（TitleFont12.h）、PAUSE は Font5x7.h。
+// 一時停止中は PAUSE を、スリープの前は SLEEP を、スペクトラムに重ねた枠の中に出す。曲名は日本語フォント（TitleFont12.h）、PAUSE と SLEEP は Font5x7.h。
 // 次の曲のスイッチの長押し（Buttons.h）で、時刻の画面（上段に7セグメント風の HH:MM、下段に左右の音の大きさの横のバー）に切り替わる。
-// 時刻の画面で出す枠は音量だけで、出ている間は下段のバーを消す。
+// 時刻の画面で出す枠は音量と SLEEP だけで、出ている間は下段のバーを消す。
 // FFT はしない（WS2812 のタスクが求めたバーを spectrumWebRead() で、左右の大きさを spectrumLevelsRead() で読むだけ）。
 // SPI を使うのは oledTask だけ。OLED からの応答は待たないので、つながっていなくても動作は変わらない。
 
@@ -48,7 +48,7 @@ const int OLED_TITLE_GAP = 24;                 // 流れる曲名の、終わり
 const unsigned long OLED_TITLE_HOLD_MS = 2000; // 曲名の頭で止まる時間
 const unsigned long OLED_TITLE_READ_MS = 500;  // 曲が変わったかを調べる間隔
 
-// 音量と PAUSE の枠。スペクトラムに重ねる。端はブロックのすき間に置き、光らない行を避ける
+// 音量と PAUSE・SLEEP の枠。スペクトラムに重ねる。端はブロックのすき間に置き、光らない行を避ける
 const int OLED_BOX_X0 = 12, OLED_BOX_X1 = 83;  // 両端を含む
 const int OLED_BOX_Y0 = 37, OLED_BOX_Y1 = 57;
 const int OLED_BOX_WIDTH = OLED_BOX_X1 - OLED_BOX_X0 + 1;
@@ -58,13 +58,14 @@ static_assert((OLED_BOX_X0 - OLED_LEFT) % OLED_BAR_PITCH >= OLED_BAR_WIDTH && (O
 static_assert((OLED_BARS_BOTTOM - OLED_BOX_Y0) % OLED_BLOCK_PITCH >= OLED_BLOCK_HEIGHT && (OLED_BARS_BOTTOM - OLED_BOX_Y1) % OLED_BLOCK_PITCH >= OLED_BLOCK_HEIGHT, "OLED box top or bottom is not in a gap");
 static_assert(OLED_DEAD_ROW < OLED_BOX_Y0 || OLED_DEAD_ROW > OLED_BOX_Y1, "OLED dead row is in the box");
 const uint8_t OLED_BOX_GREY = 0x80;
-const uint8_t OLED_PAUSE_GREY = 0xE0;
+const uint8_t OLED_BOX_TEXT_GREY = 0xE0;       // PAUSE と SLEEP の文字
 const uint8_t OLED_VOLUME_GREY = 0xE0;
 const uint8_t OLED_VOLUME_OFF_GREY = 0x48;     // 音量の、点いていないブロック
 const int OLED_VOLUME_BLOCKS = 20;             // 1ブロックが 5%（スイッチの1回分）。幅2、すき間1
 const int OLED_VOLUME_PITCH = 3;
 const int OLED_VOLUME_HEIGHT = 9;
 const unsigned long OLED_VOLUME_SHOW_MS = 3000; // 最後に音量を変えてから、棒グラフを出しておく時間
+const unsigned long OLED_SLEEP_SHOW_MS = 2000; // スリープの前に SLEEP を出しておく時間
 
 // 時刻（7セグメント風の HH:MM）。色は Project9 と同じ
 const uint32_t OLED_CLOCK_ON = 0x87CEEB;
@@ -138,6 +139,7 @@ static float oledLevelFloorDb = LEVEL_FLOOR_DB;                  // 同上
 static float oledLevelTopDb = LEVEL_TOP_DB;                      // 同上
 static uint8_t oledGammaTable[256];                              // 0〜255 の色の値 → OLED に送る 0〜63。oledTask が最初に作る
 static volatile bool oledTimeSynced = false;  // NTP で時刻が合ったか（Project4.ino の onTimeSync() が true にする）
+static volatile bool oledSleepShown = false;  // SLEEP を出す（スリープの前。元には戻らない）
 static volatile bool oledStopRequested = false;
 static volatile bool oledRunning = false;  // タスクが SPI を使う可能性がある間は true
 
@@ -347,7 +349,8 @@ static void oledDrawTitle(bool cleared) {
   oledUpdateRect(0, OLED_TITLE_Y, OLED_WIDTH, TITLE_FONT_ROWS, greys, drawn);
 }
 
-// 音量を変えた直後は棒グラフ、一時停止中は PAUSE を枠の中に出す（時刻の画面では音量だけ）。出している間は true を返す
+// スリープの前は SLEEP、音量を変えた直後は棒グラフ、一時停止中は PAUSE を、この優先順で枠の中に出す（時刻の画面では PAUSE は出さない）。
+// 出している間は true を返す
 static bool oledDrawBox(bool cleared, bool clockShown) {
   static uint8_t greys[OLED_BOX_WIDTH * OLED_BOX_HEIGHT], drawn[sizeof(greys)];
   static unsigned long volumeMs;
@@ -364,7 +367,14 @@ static bool oledDrawBox(bool cleared, bool clockShown) {
     volumeShown = false;
   }
 
-  const bool shown = volumeShown || (!clockShown && playerState == PLAYER_PAUSED);  // PAUSED は Web 画面（/api/status）の paused と同じ
+  const char* text = nullptr;
+  if (oledSleepShown) {
+    text = "SLEEP";
+    volumeShown = false;
+  } else if (!volumeShown && !clockShown && playerState == PLAYER_PAUSED) {  // PAUSED は Web 画面（/api/status）の paused と同じ
+    text = "PAUSE";
+  }
+  const bool shown = volumeShown || text;
   memset(greys, 0, sizeof(greys));  // 枠を出さないときは全部黒（消した後の跡が残らない）
   if (shown) {
     // 枠線：角の丸みの中心からの距離が半径と同じになる画素
@@ -385,15 +395,14 @@ static bool oledDrawBox(bool cleared, bool clockShown) {
       if (x % OLED_VOLUME_PITCH == OLED_VOLUME_PITCH - 1) continue;  // すき間
       for (int y = 0; y < OLED_VOLUME_HEIGHT; y++) origin[y * OLED_BOX_WIDTH + x] = x / OLED_VOLUME_PITCH < lit ? OLED_VOLUME_GREY : OLED_VOLUME_OFF_GREY;
     }
-  } else if (shown) {
-    // Font5x7（1文字は5列と、すき間1列。高さ7）を縦横2倍にする
-    static const char text[] = "PAUSE";
-    const int width = ((sizeof(text) - 1) * 6 - 1) * 2, height = 7 * 2;
+  } else if (text) {
+    // Font5x7（1文字は5列と、すき間1列。高さ7）
+    const int width = strlen(text) * 6 - 1, height = 7;
     uint8_t* const origin = greys + (OLED_BOX_HEIGHT - height) / 2 * OLED_BOX_WIDTH + (OLED_BOX_WIDTH - width) / 2;
     for (int x = 0; x < width; x++) {
-      if (x / 2 % 6 == 5) continue;
-      const uint8_t column = FONT_5X7[text[x / 12] - 0x20][x / 2 % 6];
-      for (int y = 0; y < height; y++) if (column >> y / 2 & 1) origin[y * OLED_BOX_WIDTH + x] = OLED_PAUSE_GREY;
+      if (x % 6 == 5) continue;
+      const uint8_t column = FONT_5X7[text[x / 6] - 0x20][x % 6];
+      for (int y = 0; y < height; y++) if (column >> y & 1) origin[y * OLED_BOX_WIDTH + x] = OLED_BOX_TEXT_GREY;
     }
   }
   oledUpdateRect(OLED_BOX_X0, OLED_BOX_Y0, OLED_BOX_WIDTH, OLED_BOX_HEIGHT, greys, drawn);
@@ -594,6 +603,13 @@ static void oledBegin() {
     oledRunning = false;
     Serial.println("OLED task creation failed");
   }
+}
+
+// スリープの前：SLEEP を出して、OLED_SLEEP_SHOW_MS 待つ。OLED を使っていなければ（明るさが 0、初期化に失敗）、待たない
+static void oledShowSleep() {
+  if (!oledRunning) return;
+  oledSleepShown = true;
+  delay(OLED_SLEEP_SHOW_MS);
 }
 
 // スリープの前：表示OFFはタスク自身が送る（SPI を2つのタスクで同時に使わないため）。終わるまで最大 500ms 待つ
