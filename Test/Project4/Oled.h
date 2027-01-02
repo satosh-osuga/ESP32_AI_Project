@@ -105,7 +105,7 @@ const int OLED_BAR_FALL = 10;                  // 1コマで下がる量
 const int OLED_PEAK_FALL = 16;                 // ピークが1コマで下がる量
 const unsigned long OLED_PEAK_HOLD_MS = 200;   // ピークを残す時間
 
-// 段ごとの色（0xRRGGBB。下から順。レベルバーは左から2ブロックずつ）。Web 画面（IndexHtml.h の SPEC_COL）の20段の配色を10段にしたもの。最上段とピークは白
+// 段ごとの色（0xRRGGBB。下から順。レベルバーは左から2ブロックずつ）。Web 画面（IndexHtml.h の SPEC_COL）と同じ。最上段とピークは白
 const uint32_t OLED_WHITE = 0xFFFFFF;
 static const uint32_t OLED_ROW_COLORS[OLED_ROWS] = {
   0x1432A0, 0x345EB4, 0x548AC8, 0x75B6DC, 0x9AD3D1, 0xC6D998, 0xF2DF5E, 0xFFB645, 0xFF783B, OLED_WHITE

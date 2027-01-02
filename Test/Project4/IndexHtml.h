@@ -457,8 +457,9 @@ async function poll() {
 poll();
 
 // スペクトラム：再生中だけ 100ms ごとに /api/spectrum を取得する（直列。非表示のタブでは止める）。
+// 見た目と動きは OLED（Oled.h の oledMoveBar / oledBlockColor）と同じ。値は 0〜255。
 // 上昇は即時、下降は描画側で少しずつ。ピークは少し保持してから落とす
-const BARS = 20, ROWS = 20;
+const BARS = 10, ROWS = 10;
 let specPlaying = false, specBusy = false, specFail = false;
 const specTarget = new Array(BARS).fill(0), specShown = new Array(BARS).fill(0);
 const specPeak = new Array(BARS).fill(0), specHold = new Array(BARS).fill(0);
@@ -469,7 +470,7 @@ async function specFetch() {
   specBusy = true;
   try {
     const d = await (await fetch('/api/spectrum', {signal: AbortSignal.timeout ? AbortSignal.timeout(2000) : undefined})).json();
-    d.bars.forEach((v, i) => { if (i < BARS) specTarget[i] = v / 255; });
+    for (let i = 0; i < BARS; i++) specTarget[i] = Math.max(d.bars[i * 2], d.bars[i * 2 + 1]);  // 隣り合う2本を1本にする
     if (!d.playing) specTarget.fill(0);
     specFail = false;
   } catch (e) {
@@ -482,13 +483,8 @@ async function specFetch() {
 // 取得に失敗している間は、1秒おきに再試行する
 (function specLoop() { specFetch(); setTimeout(specLoop, specFail ? 1000 : 100); })();
 
-// 段ごとの色：0=濃い青、.4=スカイブルー、.7=黄、1=赤
-const SPEC_COL = Array.from({length: ROWS}, (_, j) => {
-  const t = j / (ROWS - 1), S = [[0, [20, 50, 160]], [.4, [136, 208, 232]], [.7, [255, 225, 77]], [1, [255, 59, 48]]];
-  let k = 1; while (t > S[k][0]) k++;
-  const [t0, a] = S[k - 1], [t1, b] = S[k], f = (t - t0) / (t1 - t0);
-  return 'rgb(' + a.map((v, n) => Math.round(v + (b[n] - v) * f)).join() + ')';
-});
+// 段ごとの色（下から順。Oled.h の OLED_ROW_COLORS と同じ）。最上段とピークは白
+const SPEC_COL = ['#1432A0', '#345EB4', '#548AC8', '#75B6DC', '#9AD3D1', '#C6D998', '#F2DF5E', '#FFB645', '#FF783B', '#FFFFFF'];
 const specCv = $('spec'), specCtx = specCv.getContext('2d');
 let specLast = 0;
 function specDraw(now) {
@@ -499,34 +495,31 @@ function specDraw(now) {
   if (specCv.width != Math.round(w * r) || specCv.height != Math.round(h * r)) { specCv.width = Math.round(w * r); specCv.height = Math.round(h * r); }
   let active = false;
   for (let i = 0; i < BARS; i++) {
-    specShown[i] = Math.max(specTarget[i], specShown[i] - dt * 0.002);
-    if (specShown[i] >= specPeak[i]) { specPeak[i] = specShown[i]; specHold[i] = 600; }
-    else if (specHold[i] > 0) specHold[i] -= dt;
-    else specPeak[i] = Math.max(specShown[i], specPeak[i] - dt * 0.0008);
-    if (specPeak[i] > 0.001) active = true;
+    // OLED は 33ms ごとに、バー -10、ピーク -16
+    specShown[i] = Math.max(specTarget[i], specShown[i] - dt * 10 / 33);
+    if (specShown[i] >= specPeak[i]) { specPeak[i] = specShown[i]; specHold[i] = 200; }
+    else if ((specHold[i] -= dt) < 0) specPeak[i] = Math.max(specShown[i], specPeak[i] - dt * 16 / 33);
+    if (specPeak[i] > 0) active = true;
   }
   if (!active && !specDraw.dirty) return;  // 全部 0 になったら、描き直さない
   specDraw.dirty = active;
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   specCtx.clearRect(0, 0, specCv.width, specCv.height);
-  // ブロック描画：20段。座標は実ピクセル（整数）で計算してにじみを防ぐ
+  // ブロック描画：10段。座標は実ピクセル（整数）で計算してにじみを防ぐ
   specCtx.setTransform(1, 0, 0, 1, 0, 0);
   const W = specCv.width, H = specCv.height;
-  const gap = Math.max(1, Math.round(r * 2)), gx = Math.max(2, Math.round(r * 3));  // 段の隙間は2CSS px
-  const slot = W / BARS, bh = Math.round(r * 2);  // ブロック高さは2CSS px（20*2+19*2=78px）
+  const slot = W / BARS, gx = slot * 2 / 9;  // 横は OLED と同じ 幅7：すき間2
+  const gap = Math.max(1, Math.floor(r * 2)), bh = Math.floor((H - (ROWS - 1) * gap) / ROWS);  // 段のすき間 2、高さ 6 CSS px（10*6+9*2=78px）
   for (let i = 0; i < BARS; i++) {
     const x0 = Math.round(i * slot + gx / 2), bw = Math.round((i + 1) * slot - gx / 2) - x0;
-    const lit = Math.ceil(specShown[i] * ROWS - 0.001), pk = Math.ceil(specPeak[i] * ROWS - 0.001);
+    const lit = Math.floor(specShown[i] * ROWS / 255);
+    const pk = specPeak[i] > 0 ? Math.min(Math.floor(specPeak[i] * ROWS / 255), ROWS - 1) : -1;
     for (let j = 0; j < ROWS; j++) {
-      const y = H - (j + 1) * bh - j * gap, hh = bh;
-      const col = SPEC_COL[j];  // 下から 濃い青 → スカイブルー → 黄 → 赤。最上段とピークは白
-      if (j < lit) { specCtx.fillStyle = j === ROWS - 1 ? '#FFFFFF' : col; specCtx.globalAlpha = .85; }
-      else if (j === pk - 1) { specCtx.fillStyle = '#FFFFFF'; specCtx.globalAlpha = .9; }
-      else { specCtx.fillStyle = col; specCtx.globalAlpha = .08; }
-      specCtx.fillRect(x0, y, bw, hh);
+      if (j !== pk && j >= lit) continue;
+      specCtx.fillStyle = j === pk ? '#FFFFFF' : SPEC_COL[j];
+      specCtx.fillRect(x0, H - (j + 1) * bh - j * gap, bw, bh);
     }
   }
-  specCtx.globalAlpha = 1;
 }
 requestAnimationFrame(specDraw);
 </script>
