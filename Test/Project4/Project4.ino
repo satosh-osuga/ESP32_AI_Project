@@ -855,10 +855,35 @@ void handleSftp() {
 }
 
 // ========== シリアルのコマンド ==========
+// rm：FATFS のファイルを1つ、確認なしで消す
+static void removeFile(const String& name) {
+  const String path = sftpNormalize(name);  // 先頭の / が無ければ補う
+  SftpStat st;
+  sftpHandles = nullptr;  // どの接続が開いているファイルも、消さない（次の SFTP の要求で設定し直される）
+  if (!sftpStat(path, st)) Serial.printf("Not found: %s\n", path.c_str());
+  else if (st.isDir) Serial.printf("Not a file: %s\n", path.c_str());
+  else if (sftpUsedByOther(path)) Serial.printf("Delete failed: %s (in use by SFTP)\n", path.c_str());
+  else Serial.printf("%s: %s\n", FFat.remove(path.c_str()) ? "Deleted" : "Delete failed", path.c_str());
+}
+
+// reset：音とファイルを閉じてから再起動する。戻らない。起動の途中で失敗していても使える（再生タスクが無ければ、3秒待つだけ）
+static void resetDevice() {
+  Serial.println("Resetting");
+  audioOutMute();
+  closeSftpSessions();
+  playerRequestStop();
+  playerWaitStopped(3000);
+  playerSaveSettings();  // 曲は、再生を始めるときに保存してある
+  Serial.flush();
+  ESP.restart();
+}
+
 // 届いている文字だけを読み（待たない）、1行そろったら実行する。改行は CR、LF、CRLF のどれでもよい。
-//   df    FATFS の容量とファイルの一覧を出す
+//   df         FATFS の容量とファイルの一覧を出す
+//   rm <file>  ファイルを1つ消す（例：rm /index.html）。確認はしない。フォルダは消さない
+//   reset      再起動する
 void handleSerial() {
-  static char line[16];
+  static char line[256];
   static size_t length = 0;  // line より長い行は、改行まで読み捨てる
   while (Serial.available() > 0) {
     const char c = (char)Serial.read();
@@ -871,7 +896,13 @@ void handleSerial() {
     length = 0;
     command.trim();
     if (command == "df") printDiskUsage();
-    else if (command.length() > 0) Serial.println("Unknown command. Available: df");
+    else if (command == "rm") Serial.println("Usage: rm <file>");
+    else if (command.startsWith("rm ")) {
+      command.remove(0, 3);
+      command.trim();
+      removeFile(command);
+    } else if (command == "reset") resetDevice();
+    else if (command.length() > 0) Serial.println("Unknown command. Available: df, rm <file>, reset");
   }
 }
 
