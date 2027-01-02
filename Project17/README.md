@@ -6,6 +6,8 @@ ESP32-S3 の内蔵温度センサーの値を、小型カラー OLED（96×64）
 
 表示するのはチップ内部の温度です。室温より高い値になります。
 
+<img src="../_Doc/ESP32S3-DevKitC/sampleImage/OLED_Project17.jpg" alt="OLED の表示（25.7℃）" width="400">
+
 ## 配線
 
 Project4 の回路をそのまま使用します。使用するのは OLED だけです。接続は [Project4 の OLED の説明](../Test/README.md) を参照してください。
