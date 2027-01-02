@@ -26,25 +26,28 @@ const int OLED_DEAD_ROW = 33;          // このパネルは33行目が光らな
 const int OLED_BRIGHTNESS_PERCENT = 50;
 const float OLED_GAMMA = 2.2f;
 
-const int SAMPLES = 10;                // 平均する回数
+const int SAMPLES = 10;                // 1秒分の測定の回数
 const uint32_t SAMPLE_MS = 100;        // 測る間隔。SAMPLES 回で1秒
+const int AVERAGE_SECONDS = 20;        // 表示するのは、直近のこの秒数の平均
 
 // ---------- 表示の配置（座標は両端を含む） ----------
 struct Rect { uint8_t x0, y0, x1, y1; };
-struct Shape { int width, height, thickness, center, half, top; bool gapUnderTop; };  // center は中央の横棒の行、half はその太さの半分
+struct Shape { int width, height, thickness, center, half, top; };  // center は中央の横棒の行、half はその太さの半分
 struct Digits { uint8_t d[3]; };       // 各桁の PATTERNS の番号。構造体は、自動で作られる関数宣言より前に置く
 
 const uint32_t COLOR_ON = 0x87CEEB;    // スカイブルー
 const uint32_t COLOR_OFF = 0x303030;   // 消灯したセグメント
 constexpr int DIGIT_X[3] = { 4, 29, 62 };  // 桁の左端（傾ける前）
-// 整数の桁と、小数の桁（高さを約2/3にして、°C の下に置く）。
-// 光らない行は、整数の桁では中央の横棒のすぐ上、小数の桁では上の横棒のすぐ下のすき間に入れる（gapUnderTop）
-constexpr Shape SHAPES[2] = { { 22, 55, 6, 28, 3, 9, false }, { 17, 35, 5, 18, 2, 29, true } };
+// 整数の桁と、小数の桁（°C の下に置く）。光らない行は、整数の桁では中央の横棒のすぐ上のすき間に入れ、小数の桁はその下に置く
+constexpr Shape SHAPES[2] = { { 22, 55, 6, 28, 3, 9 }, { 15, 30, 4, 15, 2, 34 } };
 // いつも点灯する部分（傾ける前）
 constexpr Rect FIXED_PARTS[] = {
-  { 55, 59, 59, 63 },                                                             // 小数点
-  { 62, 9, 67, 10 }, { 62, 13, 67, 14 }, { 62, 11, 63, 12 }, { 66, 11, 67, 12 },  // °
-  { 70, 9, 78, 10 }, { 70, 23, 78, 24 }, { 70, 11, 71, 22 }                       // C
+  { 55, 59, 59, 63 },  // 小数点
+  // °
+  { 63, 9, 66, 9 }, { 62, 10, 67, 10 }, { 62, 11, 63, 12 }, { 66, 11, 67, 12 }, { 62, 13, 67, 13 }, { 63, 14, 66, 14 },
+  // C
+  { 71, 9, 74, 9 }, { 70, 10, 76, 10 }, { 69, 11, 71, 11 }, { 75, 11, 76, 11 }, { 69, 12, 70, 17 },
+  { 69, 18, 71, 18 }, { 75, 18, 76, 18 }, { 70, 19, 76, 19 }, { 71, 20, 75, 20 }
 };
 
 // 右への傾き：y の行を右へずらすドット数
@@ -58,12 +61,11 @@ constexpr int seg(int u, int v, const Shape& s) {
   const int middle = upper ? s.center - v : v - s.center;
   const int y = s.top + v;
   if (y == OLED_DEAD_ROW) return -1;
-  if (s.gapUnderTop && y < OLED_DEAD_ROW) return side > v ? 0 : -1;
   if (v < s.thickness && side > v) return 0;
   if (bottom < s.thickness && side > bottom) return 3;
   if (middle <= s.half && side > middle + 1) return 6;
-  if (side >= s.thickness || (middle <= side && middle <= s.half + 1) || (upper && !s.gapUnderTop && y > OLED_DEAD_ROW)) return -1;
-  if (upper ? !s.gapUnderTop && side >= v : side >= bottom) return -1;
+  if (side >= s.thickness || side >= (upper ? v : bottom) || (middle <= side && middle <= s.half + 1)) return -1;
+  if (upper && s.top < OLED_DEAD_ROW && y > OLED_DEAD_ROW) return -1;  // 整数の桁の b と f は、光らない行の上で終わる
   return u == side ? (upper ? 5 : 4) : (upper ? 1 : 2);
 }
 
@@ -193,6 +195,21 @@ static void drawDigits(const Digits& digits) {
   }
 }
 
+// 1秒分の値を加えて、直近 AVERAGE_SECONDS 個（たまるまでは、たまった分）の平均を返す。NaN なら、ためた値を捨てる
+static float movingAverage(float celsius) {
+  static float values[AVERAGE_SECONDS];
+  static int count = 0;  // 加えた数
+  if (isnan(celsius)) {
+    count = 0;
+    return NAN;
+  }
+  values[count++ % AVERAGE_SECONDS] = celsius;
+  const int n = min(count, AVERAGE_SECONDS);
+  float sum = 0;  // 誤差がたまらないように、毎回足し直す
+  for (int i = 0; i < n; i++) sum += values[i];
+  return sum / n;
+}
+
 void setup() {
   Serial.begin(115200);
   // WS2812 はリセットしても最後の色を保つので、前に書き込んだ Project4 の点灯が残らないように消す
@@ -224,7 +241,7 @@ void loop() {
     sum += temperatureRead();
     delay(SAMPLE_MS);
   }
-  const int tenths = toTenths(sum / SAMPLES);
+  const int tenths = toTenths(movingAverage(sum / SAMPLES));
   drawDigits(toDigits(tenths));
   if (tenths == TENTHS_NONE) Serial.println("Temp: --.- C");
   else Serial.printf("Temp: %.1f C\n", tenths / 10.0);
