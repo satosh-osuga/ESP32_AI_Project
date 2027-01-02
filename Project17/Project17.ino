@@ -22,7 +22,7 @@ const uint8_t LED_PINS[] = { 1, 2 };
 const uint32_t OLED_SPI_HZ = 4000000;  // SSD1332 のクロック周期は 250ns 以上
 const int OLED_WIDTH = 96;
 const int OLED_HEIGHT = 64;
-const int OLED_DEAD_ROW = 33;          // このパネルは33行目が光らない。縦のセグメントと中央の横棒のすき間に入れて隠す
+const int OLED_DEAD_ROW = 33;          // このパネルは33行目が光らない。セグメントのすき間に入れて隠す
 const int OLED_BRIGHTNESS_PERCENT = 50;
 const float OLED_GAMMA = 2.2f;
 
@@ -35,24 +35,25 @@ struct Digits { uint8_t d[3]; };      // 各桁の PATTERNS の番号。自動�
 
 const uint32_t COLOR_ON = 0x87CEEB;    // スカイブルー
 const uint32_t COLOR_OFF = 0x303030;   // 消灯したセグメント
-const int THICKNESS = 5;               // セグメントの太さ
-constexpr int DIGIT_X[3] = { 1, 24, 55 };  // 桁の左端
-// セグメント a b c d e f g を囲む四角（x は桁の左端から）
-constexpr Rect SEGMENTS[7] = {
-  { 4, 9, 15, 13 }, { 15, 13, 19, 32 }, { 15, 40, 19, 59 }, { 4, 59, 15, 63 }, { 0, 40, 4, 59 }, { 0, 13, 4, 32 }, { 4, 34, 15, 38 }
+constexpr int DIGIT_X[3] = { 13, 36, 67 };  // 桁の左端
+constexpr int THICKNESS[2] = { 5, 4 };      // セグメントの太さ（整数の桁、小数の桁）
+// セグメント a b c d e f g を囲む四角（x は桁の左端から）。小数の桁は高さを約2/3にして、°C の下に置く
+constexpr Rect SEGMENTS[2][7] = {
+  { { 4, 9, 15, 13 }, { 15, 13, 19, 32 }, { 15, 40, 19, 59 }, { 4, 59, 15, 63 }, { 0, 40, 4, 59 }, { 0, 13, 4, 32 }, { 4, 34, 15, 38 } },
+  { { 3, 29, 12, 32 }, { 12, 34, 15, 42 }, { 12, 49, 15, 58 }, { 3, 60, 12, 63 }, { 0, 49, 3, 58 }, { 0, 34, 3, 42 }, { 3, 44, 12, 47 } }
 };
 // いつも点灯する部分
 constexpr Rect FIXED_PARTS[] = {
-  { 47, 59, 51, 63 },                                                        // 小数点
-  { 78, 9, 83, 10 }, { 78, 13, 83, 14 }, { 78, 11, 79, 12 }, { 82, 11, 83, 12 },  // °
-  { 86, 9, 94, 10 }, { 86, 23, 94, 24 }, { 86, 11, 87, 22 }                     // C
+  { 59, 59, 63, 63 },                                                        // 小数点
+  { 67, 9, 72, 10 }, { 67, 13, 72, 14 }, { 67, 11, 68, 12 }, { 71, 11, 72, 12 },  // °
+  { 75, 9, 83, 10 }, { 75, 23, 83, 24 }, { 75, 11, 76, 22 }                     // C
 };
 
 constexpr bool rectFits(const Rect& r, int x) {
   return r.x0 <= r.x1 && r.y0 <= r.y1 && x + r.x1 < OLED_WIDTH && r.y1 < OLED_HEIGHT && (r.y1 < OLED_DEAD_ROW || r.y0 > OLED_DEAD_ROW);
 }
 constexpr bool layoutFits() {
-  for (int x : DIGIT_X) for (const Rect& r : SEGMENTS) if (!rectFits(r, x)) return false;
+  for (int i = 0; i < 3; i++) for (const Rect& r : SEGMENTS[i == 2]) if (!rectFits(r, DIGIT_X[i])) return false;
   for (const Rect& r : FIXED_PARTS) if (!rectFits(r, 0)) return false;
   return true;
 }
@@ -153,14 +154,15 @@ static void oledInitPanel() {
 static void drawDigits(const Digits& digits) {
   static uint32_t drawn[3][7];  // 描いてある色
   for (int i = 0; i < 3; i++) {
+    const int thickness = THICKNESS[i == 2];
     for (int k = 0; k < 7; k++) {
       const uint32_t color = PATTERNS[digits.d[i]] >> k & 1 ? COLOR_ON : COLOR_OFF;
       if (color == drawn[i][k]) continue;
       drawn[i][k] = color;
-      const Rect& s = SEGMENTS[k];
+      const Rect& s = SEGMENTS[i == 2][k];
       const int x0 = DIGIT_X[i] + s.x0, x1 = DIGIT_X[i] + s.x1;
-      for (int d = 0; d < THICKNESS; d++) {
-        const int cut = d == 0 || d == THICKNESS - 1 ? 1 : 0;  // 外側の線だけ短くして、両端を斜めにする
+      for (int d = 0; d < thickness; d++) {
+        const int cut = d == 0 || d == thickness - 1 ? 1 : 0;  // 外側の線だけ短くして、両端を斜めにする
         if (x1 - x0 < s.y1 - s.y0) oledFillRect(x0 + d, s.y0 + cut, x0 + d, s.y1 - cut, color);
         else oledFillRect(x0 + cut, s.y0 + d, x1 - cut, s.y0 + d, color);
       }
