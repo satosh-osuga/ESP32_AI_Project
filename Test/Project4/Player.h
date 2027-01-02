@@ -8,7 +8,8 @@
 // 未設定なら PLAYLIST_FILE（1行1URL）を使う。どちらもSFTPで更新すると自動的に読み直す。
 // 再生は専用タスク（core 1）で動かし、メインループ（Web/SFTP）とは独立して動作する。
 // WiFi が切れて再生できなくなった曲は、つなぎ直した後に、同じ曲を頭から再生する（playerTask）。
-// 音量は NVS に覚えて、電源の入れ直しの後も引き継ぐ（音が途切れないよう、音が出ていないところで書く）。
+// 音量・再生モード・再生中の曲は NVS に覚えて、スリープ・リセット・電源の入れ直しの後も引き継ぐ（曲は頭から）。
+// 音が途切れないよう、音が出ていないところで書く。
 
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -17,6 +18,7 @@
 #include <Preferences.h>
 #include <vector>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <esp_audio_simple_dec.h>  // FLAC・AAC・M4A（libraries/esp_audio_codec）
 #include <esp_flac_dec.h>
 #include <esp_aac_dec.h>
@@ -100,46 +102,69 @@ static unsigned long lastPlaylistCheckMs = 0;
 
 const int PLAYLIST_MAX_ENTRIES = 100;                  // playlist.txt の最大行数
 
-// ========== 音量の記憶（NVS） ==========
-// 電源の入れ直しやリセットの後も、音量を引き継ぐ。フラッシュの書き込み中は処理が一時的に止まって音が途切れるので、
+// ========== 音量・再生モード・曲の記憶（NVS） ==========
+// スリープ・リセット・電源の入れ直しの後も引き継ぐ。フラッシュの書き込み中は処理が一時的に止まって音が途切れるので、
 // 値が変わっているときだけ、音が出ていないところで書く：
-//   曲のつなぎ目（再生タスク）、停止・一時停止中に音量を変えて VOLUME_SAVE_DELAY_MS たったとき（メインループ）
-// 再生タスクとメインループの両方から呼ばれるので、排他する（書き込みは1回で、値は取りこぼさない）
+//   曲：開けた後、音を出し始める前（再生タスク。playerSaveTrack）
+//   音量・再生モード：曲のつなぎ目（再生タスク）、停止・一時停止中に変えて SETTINGS_SAVE_DELAY_MS たったとき（メインループ）
+// 音量・再生モードは再生タスクとメインループの両方から書くので、排他する（書き込みは1回で、値は取りこぼさない）
 static const char* const PLAYER_PREF_NAMESPACE = "player";
 static const char* const VOL_PREF_KEY = "vol";
-static const unsigned long VOLUME_SAVE_DELAY_MS = 3000;  // 停止・一時停止中に、最後に音量を変えてから書くまで
-static SemaphoreHandle_t volSaveMutex = nullptr;
-// ========== スリープをまたぐ引き継ぎ ==========
-// 再生モードと再生中の曲は、ディープスリープ中も残る RTC メモリーに置く。電源の入れ直しやリセットでは初期化される
-struct SleepResume {
-  bool valid;
-  uint8_t mode;
-  char track[512];  // 再生中の曲（NASのパスまたはURL）。長すぎる場合は空
-};
-static RTC_DATA_ATTR SleepResume sleepResume;
-static String resumeTrack;  // 復帰後、一覧を読み込んだら再生する曲（起動後は再生タスクだけが書き換える）
+static const char* const MODE_PREF_KEY = "mode";
+static const char* const TRACK_PREF_KEY = "track";
+static const size_t TRACK_PREF_MAX = 511;                  // 覚える曲（NASのパスまたはURL）の最大バイト数（NVS の文字列の上限は約4000）
+static const unsigned long SETTINGS_SAVE_DELAY_MS = 3000;  // 停止・一時停止中に、最後に音量・再生モードを変えてから書くまで
+static SemaphoreHandle_t settingsMutex = nullptr;
 
-static uint8_t volStored = DEFAULT_VOLUME;              // NVS に書いてある値（無いときは、初期値と同じとみなす）
-static volatile unsigned long volChangedMs = 0;          // 最後に音量が変わった時刻
+// NVS に書いてある値（無いときは、初期値と同じとみなす）
+static uint8_t volStored = DEFAULT_VOLUME;
+static uint8_t modeStored = PLAYMODE_NORMAL;
+static String trackStored;                                // 起動後は再生タスクだけが使う
+static String resumeTrack;  // 起動後、一覧を読み込んだら再生する曲（起動後は再生タスクだけが書き換える）
+static volatile unsigned long settingsChangedMs = 0;      // 最後に音量・再生モードが変わった時刻
 
-static bool playerVolumeUnsaved() { return playerVolume != volStored; }
+static bool playerSettingsUnsaved() { return playerVolume != volStored || playerMode != modeStored; }
 
-// 音量が NVS の値と違っていれば、書く。書き込み中に音量が変わっても、次に呼んだときに書く
-static void playerSaveVolume() {
-  if (!volSaveMutex) return;
-  xSemaphoreTake(volSaveMutex, portMAX_DELAY);
-  const uint8_t v = playerVolume;  // 排他の中で読む（待っている間に、他のタスクが書いたかもしれない）
-  if (v != volStored) {
+// 音量・再生モードが NVS の値と違っていれば、書く。書き込み中に変わっても、次に呼んだときに書く
+static void playerSaveSettings() {
+  if (!settingsMutex) return;
+  xSemaphoreTake(settingsMutex, portMAX_DELAY);
+  const uint8_t v = playerVolume, m = playerMode;  // 排他の中で読む（待っている間に、他のタスクが書いたかもしれない）
+  if (v != volStored || m != modeStored) {
     Preferences prefs;
-    if (prefs.begin(PLAYER_PREF_NAMESPACE, false) && prefs.putUChar(VOL_PREF_KEY, v)) {
-      volStored = v;
-      Serial.printf("Volume saved: %u\n", (unsigned)v);
-    } else {
-      Serial.println("Failed to save the volume");
+    bool ok = prefs.begin(PLAYER_PREF_NAMESPACE, false);
+    if (ok && v != volStored) {
+      if (prefs.putUChar(VOL_PREF_KEY, v)) volStored = v;
+      else ok = false;
+    }
+    if (ok && m != modeStored) {
+      if (prefs.putUChar(MODE_PREF_KEY, m)) modeStored = m;
+      else ok = false;
     }
     prefs.end();
+    if (ok) Serial.printf("Settings saved: volume %u, mode %u\n", (unsigned)v, (unsigned)m);
+    else Serial.println("Failed to save the volume and mode");
   }
-  xSemaphoreGive(volSaveMutex);
+  xSemaphoreGive(settingsMutex);
+}
+
+// 再生する曲が NVS の値と違っていれば、書く。再生タスクが、曲を開けた後、音を出し始める前に呼ぶ
+// （開けない曲では呼ばない。NASが止まっている間に、次々と失敗する曲で上書きしないため）。
+// 直前の曲は出し終えていて、DMAに残った音は書き込み中も割り込みで出し続けるので、途切れない
+static void playerSaveTrack() {
+  if (nasFallback) return;  // playlist.txt で代替中：NASの曲を残す（引き継ぎ待ちの曲も、ここで残る）
+  // currentUrl を書き換えるのは再生タスクだけなので、ここでの読み出しに排他は不要
+  const String track = currentUrl.length() <= TRACK_PREF_MAX ? currentUrl : String();  // 長すぎる曲は覚えない（次は先頭の曲から）
+  if (track == trackStored) return;
+  Preferences prefs;
+  // putString は空の文字列だと成功でも 0 を返すので、空にするときはキーを消す
+  if (prefs.begin(PLAYER_PREF_NAMESPACE, false) &&
+      (track.length() ? prefs.putString(TRACK_PREF_KEY, track) > 0 : prefs.remove(TRACK_PREF_KEY))) {
+    trackStored = track;
+  } else {
+    Serial.println("Failed to save the track");
+  }
+  prefs.end();
 }
 
 // ========== プレイリストファイル ==========
@@ -372,11 +397,11 @@ static void reloadFallbackList(int& cur) {
   cur = -1;
 }
 
-void playerSaveVolumeWhenSettled();  // 下で定義
+void playerSaveSettingsWhenSettled();  // 下で定義
 
 // メインループから定期的に呼ぶ：プレイリスト・NAS設定の更新を検知して読み直しを依頼する
 void playerPoll() {
-  playerSaveVolumeWhenSettled();
+  playerSaveSettingsWhenSettled();
   if (millis() - lastPlaylistCheckMs < PLAYLIST_CHECK_INTERVAL_MS) return;
   lastPlaylistCheckMs = millis();
   ensureNasConfigFile();  // 動作中に消されたら、初期値で作り直す（読み直しは1回で済むよう、署名を取る前に作る）
@@ -442,19 +467,20 @@ static bool playerAutoPaused() {
 }
 void playerSetVolume(int v) {
   const uint8_t volume = constrain(v, 0, 100);
-  if (volume != playerVolume) volChangedMs = millis();
+  if (volume != playerVolume) settingsChangedMs = millis();
   playerVolume = volume;
 }
-// メインループから定期的に呼ぶ：停止・一時停止中に音量を変えて、操作が落ち着いたら保存する
+// メインループから定期的に呼ぶ：停止・一時停止中に音量・再生モードを変えて、操作が落ち着いたら保存する
 // （再生中は、曲のつなぎ目まで待つ。一時停止のフェードアウト中は、音がとぎれないように待つ）
-void playerSaveVolumeWhenSettled() {
-  if (!playerVolumeUnsaved() || millis() - volChangedMs < VOLUME_SAVE_DELAY_MS) return;
+void playerSaveSettingsWhenSettled() {
+  if (!playerSettingsUnsaved() || millis() - settingsChangedMs < SETTINGS_SAVE_DELAY_MS) return;
   if (playerPaused && !audioOutPauseDone()) return;
-  if (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR) playerSaveVolume();
+  if (playerState == PLAYER_PAUSED || playerState == PLAYER_IDLE || playerState == PLAYER_ERROR) playerSaveSettings();
 }
 // 再生モード：指定した番号にする。範囲外なら次のモードへ（通常 → フォルダーリピート → フォルダーランダム → 1曲リピート → 通常）
 void playerSetMode(int mode) {
   playerMode = (mode >= 0 && mode < PLAYMODE_COUNT) ? (uint8_t)mode : (uint8_t)((playerMode + 1) % PLAYMODE_COUNT);
+  settingsChangedMs = millis();
 }
 
 // フォルダー操作：移動先の先頭の曲から再生する（一時停止中なら再開する）
@@ -481,35 +507,26 @@ void playerStepFolder(int step) {  // -1: 前のフォルダー、+1: 次のフ�
   playerResume();
 }
 
-// 起動時に呼ぶ（再生タスクの起動前）：NVS に覚えた音量に戻す
+// 起動時に呼ぶ（再生タスクの起動前）：NVS に覚えた音量・再生モード・曲に戻す
 void playerRestoreSettings() {
-  volSaveMutex = xSemaphoreCreateMutex();
+  settingsMutex = xSemaphoreCreateMutex();
   Preferences prefs;
   if (prefs.begin(PLAYER_PREF_NAMESPACE, true)) {  // 一度も書いていなければ、開けない
     const uint8_t v = prefs.getUChar(VOL_PREF_KEY, 255);  // 無ければ 255
     if (v <= 100) volStored = v;                          // 範囲外や無いときは、初期値のまま
+    const uint8_t m = prefs.getUChar(MODE_PREF_KEY, 255);
+    if (m < PLAYMODE_COUNT) modeStored = m;
+    if (prefs.isKey(TRACK_PREF_KEY)) trackStored = prefs.getString(TRACK_PREF_KEY);
     prefs.end();
   }
   playerSetVolume(volStored);
-  Serial.printf("Volume restored: %u\n", (unsigned)playerVolume);
-  if (sleepResume.valid) {  // スリープからの復帰：再生モードと曲を引き継ぐ（電源の入れ直しやリセットでは引き継がない）
-    sleepResume.valid = false;
-    playerSetMode(sleepResume.mode);
-    resumeTrack = sleepResume.track;
-    Serial.printf("Resumed after sleep: mode %u, track %s\n", (unsigned)playerMode, resumeTrack.c_str());
-  }
-}
-
-// スリープの直前に呼ぶ：復帰後に引き継ぐ再生モードと曲を保存する
-void playerSaveForSleep() {
-  if (!playerMutex) return;
-  xSemaphoreTake(playerMutex, portMAX_DELAY);
-  // 引き継ぎ待ちの曲があれば（NASにまだつながらず playlist.txt を再生中など）、その曲を残す
-  const String track = resumeTrack.length() ? resumeTrack : currentUrl;
-  xSemaphoreGive(playerMutex);
-  sleepResume.mode = playerMode;
-  strlcpy(sleepResume.track, track.length() < sizeof(sleepResume.track) ? track.c_str() : "", sizeof(sleepResume.track));
-  sleepResume.valid = true;
+  playerSetMode(modeStored);
+  // 異常終了の後は、曲を引き継がない（その曲が原因のとき、異常終了を繰り返さないため）
+  const esp_reset_reason_t reason = esp_reset_reason();
+  const bool crashed = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+  if (!crashed) resumeTrack = trackStored;
+  Serial.printf("Settings restored: volume %u, mode %u, track %s\n", (unsigned)playerVolume, (unsigned)playerMode,
+                crashed ? "(not resumed after a crash)" : resumeTrack.c_str());
 }
 
 static const char* stateName(PlayerState s) {
@@ -793,6 +810,7 @@ static bool aacProbeDuration(AudioSource& src, uint32_t audioStart, uint32_t res
 // 1曲をデコードして出力する。曲の終わり・中断要求で true、失敗で false を返す。
 // 形式は中身の先頭で判定する（"fLaC" なら FLAC、"ftyp" なら M4A、ADTSの同期語なら AAC、それ以外は MP3）
 static bool decodeStream(AudioSource& src) {
+  playerSaveTrack();
   mp3dec_init(&mp3d);
   const size_t cap = STREAM_BUFFER_SIZE;
   size_t bufLen = 0, bufPos = 0;
@@ -1472,7 +1490,7 @@ static void playerTask(void*) {
         }
       }
       replayEntry = "";  // 1回だけ（また WiFi が切れて失敗したら、覚え直す）
-      // スリープからの復帰後、一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する。
+      // 起動後、一覧ができたとき：操作で曲が指定されていなければ、前の曲から再生する。
       // NASにつながらず playlist.txt で代替している間は、曲が見つからなくても覚えておく
       if (resumeTrack.length()) {
         auto it = std::find(playlist.begin(), playlist.end(), resumeTrack);
@@ -1500,7 +1518,7 @@ static void playerTask(void*) {
     }
     cur = idx;
 
-    playerSaveVolume();  // 曲のつなぎ目は音が途切れても目立たないので、音量が変わっていれば、ここで書く
+    playerSaveSettings();  // 曲のつなぎ目は音が途切れても目立たないので、音量・再生モードが変わっていれば、ここで書く
     playerState = PLAYER_CONNECTING;
     bool ok = playTrack(url, nasMode);
     lastPlayOk = ok;

@@ -890,7 +890,7 @@ void setup() {
   // NTPを始める前にタイムゾーンを設定する（無いとUTCで表示される）
   setenv("TZ", NTP_TIMEZONE, 1);
   tzset();
-  playerRestoreSettings();  // 覚えておいた音量に戻す
+  playerRestoreSettings();  // 覚えておいた音量・再生モード・曲に戻す
   const bool fsOk = FFat.begin(true);
   if (fsOk) ledLoadConfig();  // WS2812とOLEDの調整値。タスクを作る前に読む
   spectrumWebSetRange(specFloorDb, specTopDb, specTiltDb);
